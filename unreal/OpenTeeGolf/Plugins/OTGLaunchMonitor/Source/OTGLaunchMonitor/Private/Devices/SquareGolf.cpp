@@ -20,7 +20,7 @@ class FOTGSquareDevice : public FOTGBridgeDevice
 		return I;
 	}
 	virtual FString Source() const override { return TEXT("square"); }
-	virtual FOTGBridgeProgram Program() const override { return { TEXT("Square Golf"), TEXT("allsquare-frp-windows-x86_64.exe"), TEXT("allsquare-frp-linux-x86_64") }; }
+	virtual FOTGBridgeProgram Program() const override { return { TEXT("Square Golf"), TEXT("allsquare-frp-windows-x86_64.exe"), TEXT("allsquare-frp-linux-x86_64"), TEXT("allsquare-frp-macos-arm64") }; }
 	// The bridge's club until the game names one over FRP (its own codes)
 	virtual TArray<FString> Args() const override
 	{

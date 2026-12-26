@@ -25,7 +25,7 @@
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "IPAddress.h"
-#if PLATFORM_UNIX
+#if PLATFORM_UNIX || PLATFORM_MAC
 #include <sys/stat.h>
 #endif
 
@@ -244,6 +244,12 @@ FString UOTGHelperSubsystem::HelperDir(bool* bDev) const
 	if (Has(D)) { if (bDev) *bDev = true; return D; }
 	D = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::RootDir(), TEXT("Helper")));
 	if (Has(D)) return D;
+#if PLATFORM_MAC
+	// (inside the app itself, OpenTeeGolf.app/Contents/UE/Helper, wherever Unreal thinks its root is: a
+	// downloaded app may run from a folder of macOS's own, with nothing of ours beside it)
+	D = FPaths::ConvertRelativePathToFull(FPaths::GetPath(FPlatformProcess::ExecutablePath()), TEXT("../UE/Helper"));
+	if (Has(D)) return D;
+#endif
 	return FString();
 }
 
@@ -254,11 +260,11 @@ FString UOTGHelperSubsystem::NodeExe(const FString& Dir) const
 #else
 	const TCHAR* NodeName = TEXT("node");
 #endif
-	// (its own: node\node.exe on Windows, node/bin/node - the official Linux tarball's layout - or node/node)
+	// (its own: node\node.exe on Windows, node/bin/node - the official Linux and Mac tarballs' layout - or node/node)
 	for (const FString& Own : { FPaths::Combine(Dir, TEXT("node"), NodeName), FPaths::Combine(Dir, TEXT("node"), TEXT("bin"), NodeName) })
 	{
 		if (!OnDisk(Own)) continue;
-#if PLATFORM_UNIX
+#if PLATFORM_UNIX || PLATFORM_MAC
 		chmod(TCHAR_TO_UTF8(*Own), 0755); // (a zip made on Windows loses the execute bit)
 #endif
 		return Own;

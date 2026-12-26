@@ -299,6 +299,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 				W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("The model runs inside Ollama, a free program that runs AI models on your own computer. Two steps:"), 13, Soft)];
 				// 1: Ollama itself
 				W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadLine(bRunning ? CadGood : CadFair, bRunning ? FString(TEXT("Step 1: Ollama is installed and running."))
+					: PLATFORM_MAC ? FString(TEXT("Step 1: install Ollama. The button opens its download page: choose Download for macOS, open the file it gives you and move Ollama to Applications, then open it. A small llama appears in the menu bar at the top. Then come back here and press Check again.\nAlready installed? Open Ollama from Applications, then Check again."))
 					: FString(TEXT("Step 1: install Ollama. The button opens its download page: choose Download for Windows, run the file it gives you (OllamaSetup.exe) and click Install. When it's done Ollama starts by itself - a small llama appears by the clock, bottom right. You can close any window it opens. Then come back here and press Check again.\nAlready installed? Start it from the Start menu (type Ollama), then Check again.")))];
 				if (!bRunning) W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(19, 6, 0, 0)[Button(TEXT("Open Ollama's download page"), []() { OpenUrl(OllamaUrl); }, 13)];
 				// 2: the model
@@ -323,7 +324,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 						}, 13)];
 					else W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(TEXT("(The download button appears here once Ollama is running.)"), 12, Dim)];
 				}
-				W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(TEXT("After that there's nothing to do each time: Ollama starts with Windows, and the caddie finds it. To remove it later, uninstall Ollama from Windows' Settings > Apps."), 12, Dim)];
+				W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(PLATFORM_MAC ? TEXT("After that there's nothing to do each time while Ollama is running, and the caddie finds it. To remove it later, quit Ollama and drag it from Applications to the Bin.") : TEXT("After that there's nothing to do each time: Ollama starts with Windows, and the caddie finds it. To remove it later, uninstall Ollama from Windows' Settings > Apps."), 12, Dim)];
 			}
 		}
 		Section(TEXT("A model on this computer (free)"), W);
@@ -648,7 +649,7 @@ TSharedRef<SWidget> SOTGMainMenu::MicPicker()
 	if (!Cur.IsEmpty() && !Ids.Contains(Cur)) { Ids.Add(Cur); Names.Add(Cur, Cur + TEXT(" (not plugged in)")); }
 	return otg::ui::Dropdown(Ids, Cur,
 		[Names, DefName](const FString& Id) {
-			if (Id.IsEmpty()) return DefName.IsEmpty() ? FString(TEXT("Windows' default")) : FString::Printf(TEXT("Windows' default (%s)"), *DefName);
+			if (Id.IsEmpty()) { const FString Def(PLATFORM_WINDOWS ? TEXT("Windows' default") : TEXT("The computer's default")); return DefName.IsEmpty() ? Def : FString::Printf(TEXT("%s (%s)"), *Def, *DefName); }
 			const FString* N = Names.Find(Id);
 			return N ? *N : Id;
 		},
@@ -688,7 +689,7 @@ TSharedRef<SWidget> SOTGMainMenu::SpeakerPicker()
 	if (!Cur.IsEmpty() && !Ids.Contains(Cur)) { Ids.Add(Cur); Names.Add(Cur, TEXT("The speakers chosen before (not plugged in)")); }
 	return otg::ui::Dropdown(Ids, Cur,
 		[Names, DefName](const FString& Id) {
-			if (Id.IsEmpty()) return DefName.IsEmpty() ? FString(TEXT("Windows' default")) : FString::Printf(TEXT("Windows' default (%s)"), *DefName);
+			if (Id.IsEmpty()) { const FString Def(PLATFORM_WINDOWS ? TEXT("Windows' default") : TEXT("The computer's default")); return DefName.IsEmpty() ? Def : FString::Printf(TEXT("%s (%s)"), *Def, *DefName); }
 			const FString* N = Names.Find(Id);
 			return N ? *N : Id;
 		},

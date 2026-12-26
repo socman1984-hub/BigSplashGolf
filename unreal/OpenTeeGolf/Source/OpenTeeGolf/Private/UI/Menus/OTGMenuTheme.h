@@ -44,6 +44,8 @@ namespace otg::menu
 		static const TSharedPtr<FCompositeFont> Face = []() -> TSharedPtr<FCompositeFont> {
 #if PLATFORM_WINDOWS
 			const FString Path = FPlatformMisc::GetEnvironmentVariable(TEXT("WINDIR")) / TEXT("Fonts/georgia.ttf");
+#elif PLATFORM_MAC
+			const FString Path = TEXT("/System/Library/Fonts/Supplemental/Georgia.ttf");
 #else
 			const FString Path = TEXT("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf");
 #endif

@@ -11,7 +11,7 @@ class FOTGR10Device : public FOTGBridgeDevice
 		I.Id = TEXT("r10");
 		I.Name = TEXT("Garmin R10");
 		I.Steps = {
-			TEXT("Turn the R10 on and pair it in Windows Bluetooth settings."),
+			PLATFORM_MAC ? TEXT("Turn the R10 on and pair it in the Mac's Bluetooth settings.") : TEXT("Turn the R10 on and pair it in Windows Bluetooth settings."),
 			TEXT("Wait here: the game finds it by itself."),
 		};
 		I.bCanDisconnect = true;
@@ -20,6 +20,6 @@ class FOTGR10Device : public FOTGBridgeDevice
 		return I;
 	}
 	virtual FString Source() const override { return TEXT("r10"); }
-	virtual FOTGBridgeProgram Program() const override { return { TEXT("Garmin R10"), TEXT("tenover-frp-windows-x86_64.exe"), TEXT("tenover-frp-linux-x86_64") }; }
+	virtual FOTGBridgeProgram Program() const override { return { TEXT("Garmin R10"), TEXT("tenover-frp-windows-x86_64.exe"), TEXT("tenover-frp-linux-x86_64"), TEXT("tenover-frp-macos-arm64") }; }
 };
 OTG_LAUNCH_MONITOR(FOTGR10Device, 30)

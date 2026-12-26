@@ -75,7 +75,7 @@ private:
 // Which bridge program: the launch monitor it's for, and its file for each system (in bridges/)
 struct FOTGBridgeProgram
 {
-	FString Name, WindowsFile, LinuxFile;
+	FString Name, WindowsFile, LinuxFile, MacFile;
 };
 
 class FOTGBridgeProcess

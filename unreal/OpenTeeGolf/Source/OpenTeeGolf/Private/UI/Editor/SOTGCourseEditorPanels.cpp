@@ -1020,7 +1020,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ReviewPanel()
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	// mapped against traced, kind by kind (the course check's count)
 	TArray<FString> Counts;
-	for (const FString K : { FString(TEXT("green")), FString(TEXT("fairway")), FString(TEXT("tee")), FString(TEXT("bunker")) })
+	for (const FString& K : { FString(TEXT("green")), FString(TEXT("fairway")), FString(TEXT("tee")), FString(TEXT("bunker")) })
 	{
 		int32 Map = 0, Traced = 0, Gen = 0, Own = 0;
 		for (const FOTGSourceShape& S : Src.Shapes)
@@ -1097,7 +1097,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 	}
 	// (found from a click in the photo: SOTGCourseEditorPhoto.cpp FindInPhoto)
 	TSharedRef<SWrapBox> Fw = SNew(SWrapBox).UseAllottedSize(true);
-	for (const FString K : { FString(TEXT("green")), FString(TEXT("fairway")), FString(TEXT("tee")), FString(TEXT("bunker")), FString(TEXT("water")) })
+	for (const FString& K : { FString(TEXT("green")), FString(TEXT("fairway")), FString(TEXT("tee")), FString(TEXT("bunker")), FString(TEXT("water")) })
 	{
 		const bool bOn = Mode == EMode::Find && ModeKind == K;
 		Fw->AddSlot().Padding(0, 0, 4, 4)[Button(KindLabel(K), [this, K, bOn]() { SetMode(bOn ? EMode::None : EMode::Find, K); }, 12, bOn)];

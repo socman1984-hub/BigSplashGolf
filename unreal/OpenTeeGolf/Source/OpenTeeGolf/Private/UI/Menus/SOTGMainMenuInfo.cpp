@@ -101,6 +101,9 @@ TSharedRef<SWidget> SOTGMainMenu::WhatsNewPage()
 	{
 		const FString Candidates[] = {
 			FPaths::RootDir() / TEXT("WHATS_NEW.md"),
+#if PLATFORM_MAC
+			FPaths::GetPath(FPlatformProcess::ExecutablePath()) / TEXT("../UE/WHATS_NEW.md"),   // (inside the app)
+#endif
 			FPaths::ProjectDir() / TEXT("../release/WHATS_NEW.md"),
 		};
 		TArray<FString> Lines;
@@ -327,7 +330,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			Cards.Add(S.Make(TEXT("On the course")));
 		}
 		FSetCard C;
-		C.Add(TEXT("Speakers"), TEXT("Windows' default follows whatever Windows is set to."), SetDrop(SpeakerPicker()));
+		C.Add(TEXT("Speakers"), PLATFORM_WINDOWS ? TEXT("Windows' default follows whatever Windows is set to.") : TEXT("The computer's default follows its own sound settings."), SetDrop(SpeakerPicker()));
 		if (bMic) C.Add(TEXT("Microphone"), TEXT("The one the caddie listens on when you talk to it."), SetDrop(MicPicker()));
 		Cards.Add(C.Make(TEXT("Sound devices")));
 	}

@@ -553,6 +553,7 @@ Everything the golf needs runs inside the game, in C++.
 - Settings (the menu's last page): full screen or a window, the resolution, the graphics quality
   (Unreal's scalability levels, or "Pick for this PC"), vertical sync - saved in
   `GameUserSettings.ini`. The menu's footer gives the version and where the course data comes from.
+- The Mac: [MAC.md](MAC.md) - building there with `make_release_mac.sh` (not tried on a Mac yet).
 - The release: `powershell -ExecutionPolicy Bypass -File unreal\make_release.ps1` packages the game
   in Shipping with no courses (players export their own; `DefaultGame.ini` cooks the two maps, the
   game's assets and the tree meshes, never `/Game/Courses`), with the version from `package.json`, the

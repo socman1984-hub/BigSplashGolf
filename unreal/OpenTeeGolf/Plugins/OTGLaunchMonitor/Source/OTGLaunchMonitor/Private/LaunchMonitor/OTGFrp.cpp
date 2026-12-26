@@ -14,7 +14,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "WebSocketsModule.h"
-#if PLATFORM_UNIX
+#if PLATFORM_UNIX || PLATFORM_MAC
 #include <sys/stat.h>
 #endif
 
@@ -395,12 +395,18 @@ FString FOTGBridgeProcess::FindProgram(const FOTGBridgeProgram& Program, FString
 	// (the platform's build of each: lib/bridges.js)
 #if PLATFORM_WINDOWS
 	const FString& File = Program.WindowsFile;
+#elif PLATFORM_MAC
+	const FString& File = Program.MacFile;
 #else
 	const FString& File = Program.LinuxFile;
 #endif
 	// Next to the game, in the game project, or in the web version's bridges folder (which
 	// downloads them on first use)
 	const TArray<FString> Dirs = {
+#if PLATFORM_MAC
+		// (inside the app: OpenTeeGolf.app/Contents/UE/bridges)
+		FPaths::Combine(FPaths::GetPath(FPlatformProcess::ExecutablePath()), TEXT("../UE/bridges")),
+#endif
 		FPaths::Combine(FPaths::LaunchDir(), TEXT("bridges")),
 		FPaths::Combine(FPaths::ProjectDir(), TEXT("bridges")),
 		FPaths::Combine(FPaths::ProjectDir(), TEXT("../../bridges")),
@@ -499,7 +505,7 @@ void FOTGBridgeProcess::Launch()
 			RelaunchAt = FPlatformTime::Seconds() + 30;
 			return;
 		}
-#if PLATFORM_UNIX
+#if PLATFORM_UNIX || PLATFORM_MAC
 		// (a zip made on Windows loses the program's execute bit)
 		chmod(TCHAR_TO_UTF8(*Exe), 0755);
 #endif
@@ -537,7 +543,7 @@ void FOTGBridgeProcess::OnLine(const FString& Raw)
 	else if (L.StartsWith(TEXT("connected"))) { State = TEXT("connecting"); Text = TEXT("Found it, connecting..."); }
 	else if (L.StartsWith(TEXT("registered")) || L.StartsWith(TEXT("handshake complete")) || L.StartsWith(TEXT("model "))) { State = TEXT("connecting"); Text = TEXT("Setting up..."); }
 	else if (L.StartsWith(TEXT("ready")) || L.StartsWith(TEXT("armed"))) { State = TEXT("ready"); Text = TEXT("ready"); }
-	else if (L.StartsWith(TEXT("connection failed")) || L.StartsWith(TEXT("failed to connect"))) { State = TEXT("searching"); Text = TEXT("Not found: is it on, and (for the R10) paired in Windows Bluetooth settings?"); bError = true; }
+	else if (L.StartsWith(TEXT("connection failed")) || L.StartsWith(TEXT("failed to connect"))) { State = TEXT("searching"); Text = PLATFORM_MAC ? TEXT("Not found: is it on, and (for the R10) paired in the Mac's Bluetooth settings?") : TEXT("Not found: is it on, and (for the R10) paired in Windows Bluetooth settings?"); bError = true; }
 	else if (L.Contains(TEXT("failed to open frp endpoint"))) { State = TEXT("error"); Text = TEXT("Its port is in use by another program"); bError = true; }
 	else if (L.StartsWith(TEXT("transport error")) || L.StartsWith(TEXT("poll error")) || L.StartsWith(TEXT("device error"))) { State = TEXT("searching"); Text = TEXT("Bluetooth connection lost, reconnecting..."); bError = true; }
 	if (State.IsEmpty()) return;

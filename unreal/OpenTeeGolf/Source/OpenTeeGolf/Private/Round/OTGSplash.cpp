@@ -76,7 +76,11 @@ void otg::splash::WaveAt(double T, double HollowCm, double FarCm, TArray<double>
 	constexpr double Step = 0.05, Most = 260.0;
 	static const TArray<double> J0 = [] {
 		TArray<double> J;
+#if PLATFORM_WINDOWS
 		for (double X = 0; X <= Most; X += Step) J.Add(std::cyl_bessel_j(0.0, X));
+#else
+		for (double X = 0; X <= Most; X += Step) J.Add(::j0(X));   // (the same: clang's library, Mac and Linux, has no cyl_bessel_j)
+#endif
 		return J;
 	}();
 	const int32 Num = OutCm.Num();

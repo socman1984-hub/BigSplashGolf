@@ -503,7 +503,7 @@ void SOTGSecondScreen::Dragged(const FString& Id, const FVector2D& AbsTopLeft, b
 void SOTGSecondScreen::ToFront(const FString& Id)
 {
 	const TSharedPtr<SOTGScreenPiece> P = Shown.FindRef(Id);
-	if (!P || Order.Num() && Order.Last() == Id) return;
+	if (!P || (Order.Num() && Order.Last() == Id)) return;
 	const int32 At = Canvas->RemoveSlot(P.ToSharedRef());
 	if (At == INDEX_NONE) return;
 	AddPieceSlot(Id, P.ToSharedRef());
