@@ -1,15 +1,17 @@
--- An account: a permanent id, and the sync code's hash (never the code). A public name or a sign-in can
+-- An account: a permanent id, and the hash of the token its sync code makes (never the
+-- code). box: the account's key, locked with the code, for the player's other PCs; no use without it. A public name or a sign-in can
 -- hang off the id later. rev counts the account's changes: each saved item gets the next one, so a PC
 -- asks for "everything after the last one I have".
 CREATE TABLE accounts (
   id TEXT PRIMARY KEY,
-  code_hash TEXT NOT NULL UNIQUE,
+  token_hash TEXT NOT NULL UNIQUE,
+  box TEXT NOT NULL,
   created INTEGER NOT NULL,
   rev INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 
 -- What's backed up, one row each: a player, a bag, a round, a range game. data is the game's own bytes,
--- not looked into here; a deleted item stays as a row without any, so other PCs delete theirs too.
+-- locked by the game but for a bag (it names nobody); a deleted item stays as a row without any, so other PCs delete theirs too.
 CREATE TABLE items (
   account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   kind TEXT NOT NULL,

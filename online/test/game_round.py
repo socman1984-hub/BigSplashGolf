@@ -2,16 +2,8 @@
 # carried on with. Each must reach the server by itself, and nothing be sent while playing.
 # python online/test/game_round.py [course id]   (its own Saved_SyncR and Saved_SyncL, deleted and made again)
 from game_sync import *
-import threading, base64
+import threading
 COURSE=sys.argv[1] if len(sys.argv)>1 else 'Majestic_Springs_Golf_Club'
-def req(m,p,code=None):
-    return json.load(urllib.request.urlopen(urllib.request.Request(U+p,method=m,headers={'Authorization':'Bearer '+code} if code else {}),timeout=20))
-def online(code):
-    out={}; s=0
-    while True:
-        r=req('GET',f'/v1/changes?since={s}',code); s=r['next']
-        for i in r['items']: out[i['kind']+'/'+i['key']]=i
-        if not r['more']: return out
 def fresh(x):
     shutil.rmtree(saved(x),ignore_errors=True); os.makedirs(saved(x)+r'\OpenTeeGolf'); write(x,[P('sam','Sam',10),P('alex','Alex',4)])
     json.dump({'courseId':COURSE,'startHole':1,'holes':9,'picked':['sam','alex'],'weather':'calm'},open(saved(x)+r'\OpenTeeGolf\setup.json','w'))

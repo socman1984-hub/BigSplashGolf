@@ -1,14 +1,14 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { start, player, round, b64 } from './helper.js';
+import { start, player, round, b64, lock, unlock } from './helper.js';
 import { LIMITS } from '../src/check.js';
 
 let s;
 before(async () => { s = await start(); });
 after(() => s.stop());
 
-const text = it => Buffer.from(it.data, 'base64').toString();
+const text = it => unlock(it.data).toString();
 
 test('what one PC saves, another gets back byte for byte', async () => {
   const { code } = await s.join();
@@ -18,7 +18,7 @@ test('what one PC saves, another gets back byte for byte', async () => {
   assert.deepEqual([r.body.from, r.body.rev, r.body.items.map(i => i.saved)], [0, 2, [true, true]]);
   const { body } = await s.changes(code);
   assert.deepEqual(body.items.map(i => [i.kind, i.key, i.rev]), [['player', 'sam', 1], ['round', key, 2]]);
-  assert.ok(Buffer.from(body.items[1].data, 'base64').equals(bytes));
+  assert.ok(unlock(body.items[1].data).equals(bytes));
   assert.deepEqual([body.next, body.more], [2, false]);
   assert.equal((await s.changes(code, 2)).body.items.length, 0);
 });
@@ -129,10 +129,10 @@ test('bad pushes are refused whole', async () => {
 
 test('too big, or too much in all, is refused; deleting still works', async () => {
   const { account, code } = await s.join();
-  const big = { kind: 'player', key: 'big', changed: 1, data: b64(Buffer.alloc(LIMITS.item)) };
+  const big = { kind: 'player', key: 'big', changed: 1, data: b64(Buffer.alloc(LIMITS.item, 1)) };
   assert.equal((await s.push(code, big)).status, 200);
   assert.equal(Buffer.from((await s.changes(code)).body.items[0].data, 'base64').length, LIMITS.item);
-  assert.equal((await s.push(code, { ...big, key: 'more', data: b64(Buffer.alloc(LIMITS.item + 1)) })).status, 413);
+  assert.equal((await s.push(code, { ...big, key: 'more', data: b64(Buffer.alloc(LIMITS.item + 1, 1)) })).status, 413);
   assert.equal((await s.call('POST', '/v1/push', { code, raw: 'x'.repeat(LIMITS.body + 1) })).status, 413);
   await s.db.prepare('UPDATE items SET size = ? WHERE account = ?').bind(LIMITS.bytes, account).run();
   const full = await s.push(code, player('one more', 'x'));

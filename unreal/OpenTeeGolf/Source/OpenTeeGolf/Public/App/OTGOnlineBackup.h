@@ -8,6 +8,10 @@
 // (Saved/OpenTeeGolf/online.json) - so nothing has to say so as it's saved. Only deleting has to:
 // otg::backup::Deleted. Something merely missing here (a file lost) is fetched again, never deleted online.
 //
+// Players, rounds and range games are locked with the sync code before they're sent (OTGBackupLock.h): the
+// server can't read a name in them, and never sees the code. Bags, which name nobody, and each round's
+// result (course, scores, no names) go as they are.
+//
 // Never while a round is being played, or its players being edited: once the menu's back, or it's over.
 //
 // The server isn't up yet: until DefaultServer has its address, the add-on shows nowhere and nothing is sent.
@@ -99,6 +103,7 @@ private:
 
 	using FThen = TFunction<void(int32, TSharedPtr<FJsonObject>)>;
 	void Call(const TCHAR* Verb, const FString& Path, const FString& WithCode, const FString& Body, FThen Then);
+	bool TakeNextCode();
 	static FString Trouble(int32 Status, const TSharedPtr<FJsonObject>& Said);
 
 	TMap<FString, FHere> LookHere();
@@ -115,6 +120,8 @@ private:
 
 	FString Code;            // (its 20 characters)
 	FString Account;         // (whose it is: the same one with a new code is carried on with)
+	TArray<uint8> Secret;     // (what's sent is locked with it: OTGBackupLock.h)
+	FString NextCode;        // (a new code asked for, and no answer: it may be the code by now)
 	int64 Cursor = 0;        // (how far online's changes have been fetched)
 	FDateTime LastOk = FDateTime(0);
 	TMap<FString, FKnown> Known;

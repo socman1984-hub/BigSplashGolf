@@ -1,5 +1,7 @@
 // What a push may hold: checked here, before the database sees any of it.
 
+import { readToken } from './code.js';
+
 export const KINDS = ['player', 'bag', 'round', 'game'];
 export const LIMITS = {
   body: 1_500_000,          // bytes in one request
@@ -44,6 +46,21 @@ function bytes(v) {
   const out = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
+}
+
+// Locked by the game before it's sent (a 1, 12 bytes of nonce, what's locked, 16 of tag): a player's name
+// is never kept here readable, not even by a game that forgot to lock it. A bag names nobody
+function locked(kind, data) {
+  if (kind !== 'bag' && (data.length < 30 || data[0] !== 1)) throw bad("data isn't locked");
+  return data;
+}
+
+// What a new account, or an account's new code, opens with
+export function readOpening(body) {
+  const token = isObject(body) && readToken(body.token);
+  if (!token) throw bad("token isn't right");
+  if (typeof body.box !== 'string' || !/^[A-Za-z0-9+/]{40,200}={0,2}$/.test(body.box)) throw bad("box isn't right");
+  return { token, box: body.box };
 }
 
 const MAX_TIME = 8_640_000_000_000_000;
@@ -91,7 +108,7 @@ export function readPush(body, now) {
     return {
       kind: it.kind, key, deleted,
       changed: Math.min(whole(it.changed, 'changed', 0, MAX_TIME), now),
-      data: deleted ? null : bytes(it.data),
+      data: deleted ? null : locked(it.kind, bytes(it.data)),
       results: it.kind === 'round' && !deleted ? results(it.result) : [],
     };
   });

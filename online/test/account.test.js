@@ -1,44 +1,42 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, player, round } from './helper.js';
-import { newCode, tidyCode } from '../src/code.js';
+import { start, player, round, opening, b64 } from './helper.js';
 
 let s;
 before(async () => { s = await start(); });
 after(() => s.stop());
 
-test('codes are forgiving to type, and different every time', () => {
-  const c = newCode();
-  assert.match(c, /^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$/);
-  assert.equal(tidyCode(` ${c.toLowerCase().replaceAll('-', ' ')} `), c.replaceAll('-', ''));
-  assert.equal(tidyCode('OIL00-00000-00000-00000'), '01100000000000000000');
-  for (const no of ['', 'short', c + 'A', 'U'.repeat(20), '\u00e9'.repeat(20)]) assert.equal(tidyCode(no), null);
-  assert.equal(new Set(Array.from({ length: 1000 }, newCode)).size, 1000);
-});
-
-test('a new account opens with its code, however typed, and no other', async () => {
-  const { account, code } = await s.join();
-  const r = await s.call('GET', '/v1/account', { code: code.toLowerCase() });
+test('a new account opens with its token, and no other', async () => {
+  const { account, code, box } = await s.join();
+  const r = await s.call('GET', '/v1/account', { code });
   assert.equal(r.status, 200);
-  assert.equal(r.body.account, account);
+  assert.deepEqual([r.body.account, r.body.box], [account, box]);
   assert.deepEqual([r.body.items, r.body.bytes, r.body.rev], [0, 0, 0]);
-  assert.equal((await s.call('GET', '/v1/account', { code: newCode() })).status, 401);
+  assert.equal((await s.call('GET', '/v1/account', { code: opening().token })).status, 401);
   assert.equal((await s.call('GET', '/v1/account', { code: 'nonsense' })).status, 401);
   assert.equal((await s.call('GET', '/v1/account')).status, 401);
+  for (const body of [{}, { token: 'short', box: opening().box }, { token: opening().token }, { token: opening().token, box: '<>' }])
+    assert.equal((await s.call('POST', '/v1/account', { body })).status, 400);
 });
 
-test('the code itself is never stored', async () => {
+test('the token itself is never stored', async () => {
   const { code } = await s.join();
-  const all = JSON.stringify((await s.db.prepare('SELECT * FROM accounts').all()).results);
-  assert.ok(!all.includes(code) && !all.includes(tidyCode(code)));
+  assert.ok(!JSON.stringify((await s.db.prepare('SELECT * FROM accounts').all()).results).includes(code));
 });
 
 test('a new code replaces the old one and keeps the rounds', async () => {
-  const { code } = await s.join();
+  const { code } = await s.join(), next = opening();
   await s.push(code, player('a', 'Sam'));
-  const { body } = await s.call('POST', '/v1/account/code', { code });
+  assert.equal((await s.call('POST', '/v1/account/code', { code, body: next })).status, 200);
   assert.equal((await s.changes(code)).status, 401);
-  assert.equal((await s.changes(body.code)).body.items.length, 1);
+  assert.equal((await s.changes(next.token)).body.items.length, 1);
+  assert.equal((await s.call('GET', '/v1/account', { code: next.token })).body.box, next.box);
+});
+
+test('a player, round or range game that isn\'t locked is refused; a bag needn\'t be', async () => {
+  const { code } = await s.join(), open = b64('{"id":"x","name":"Sam, with enough words after it"}');
+  for (const it of [player('p', ''), round('r', ''), { kind: 'game', key: 'g', changed: 1 }]) assert.equal((await s.push(code, { ...it, data: open })).status, 400, it.kind);
+  assert.equal((await s.push(code, { kind: 'bag', key: 'all', changed: 1, data: b64('DR,PT') })).status, 200);
 });
 
 test('one account never sees or touches another', async () => {

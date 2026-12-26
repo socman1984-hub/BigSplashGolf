@@ -3,6 +3,7 @@
 #include "App/OTGOnlineBackup.h"
 
 #include "App/OTGAddOns.h"
+#include "App/OTGBackupLock.h"
 #include "Dom/JsonObject.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -53,7 +54,7 @@ namespace
 
 	const double BackupEvery = 30 * 60, BackupRetry = 5 * 60;   // (seconds: looked at again; and after no answer)
 	constexpr int64 BackupBatchBytes = 700 * 1024;             // (in one push; the server takes 1.5 MB of base64)
-	constexpr int64 BackupItemBytes = 500000;                  // (the server's most for one thing)
+	constexpr int64 BackupItemBytes = 500000;                  // (the server's most for one thing, locked)
 
 	UOTGOnlineBackup* TheBackup = nullptr;   // (the game's, for the otg::backup calls)
 
@@ -93,6 +94,32 @@ namespace
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 		const FString Part = Path + TEXT(".part");
 		return FFileHelper::SaveArrayToFile(B, *Part) && IFileManager::Get().Move(*Path, *Part, true, true);
+	}
+
+	// The account's key as the server keeps it, locked with the code; and back
+	FString BackupBox(const FString& Code, const TArray<uint8>& Key) { return FBase64::Encode(otg::backuplock::Lock(otg::backuplock::KeyOf(Code), TEXT("key"), Key)); }
+	bool BackupOpenBox(const FString& Code, const FString& Box, TArray<uint8>& Key)
+	{
+		TArray<uint8> B;
+		return FBase64::Decode(Box, B) && otg::backuplock::Unlock(otg::backuplock::KeyOf(Code), TEXT("key"), B, Key) && Key.Num() == 32;
+	}
+	FString BackupOpening(const FString& Code, const TArray<uint8>& Key)
+	{
+		TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+		O->SetStringField(TEXT("token"), otg::backuplock::TokenOf(Code));
+		O->SetStringField(TEXT("box"), BackupBox(Code, Key));
+		return BackupJson(O);
+	}
+	// (a bag names nobody: it goes as it is)
+	bool BackupLocked(const FString& Kind) { return Kind != TEXT("bag"); }
+	// A thing's data as it came, opened
+	bool BackupOpen(const TArray<uint8>& Key, const FString& Kind, const FString& Id, const FString& Data, TArray<uint8>& Out)
+	{
+		if (!BackupLocked(Kind)) return FBase64::Decode(Data, Out);
+		TArray<uint8> B;
+		if (FBase64::Decode(Data, B) && otg::backuplock::Unlock(Key, Id, B, Out)) return true;
+		UE_LOG(LogOTGBackup, Warning, TEXT("Online backup: couldn't open %s"), *Id);
+		return false;
 	}
 
 	FString BackupPlayer(const FOTGPlayerProfile& P)
@@ -284,7 +311,10 @@ void UOTGOnlineBackup::Load()
 	FString Server;
 	// (another server's: a test's, or one from before. Its code means nothing here)
 	if (!O.IsValid() || !O->TryGetStringField(TEXT("server"), Server) || Server != BackupServer()) return;
+	FString KeyText;
+	if (!O->TryGetStringField(TEXT("key"), KeyText) || !FBase64::Decode(KeyText, Secret) || Secret.Num() != 32) return;
 	O->TryGetStringField(TEXT("code"), Code);
+	O->TryGetStringField(TEXT("nextCode"), NextCode);
 	O->TryGetStringField(TEXT("account"), Account);
 	O->TryGetNumberField(TEXT("cursor"), Cursor);
 	if (FString At; O->TryGetStringField(TEXT("lastOk"), At)) FDateTime::ParseIso8601(*At, LastOk);
@@ -322,6 +352,8 @@ void UOTGOnlineBackup::Save() const
 	TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
 	O->SetStringField(TEXT("server"), BackupServer());
 	O->SetStringField(TEXT("code"), Code);
+	if (!NextCode.IsEmpty()) O->SetStringField(TEXT("nextCode"), NextCode);
+	O->SetStringField(TEXT("key"), FBase64::Encode(Secret));
 	O->SetStringField(TEXT("account"), Account);
 	O->SetNumberField(TEXT("cursor"), double(Cursor));
 	if (LastOk.GetTicks()) O->SetStringField(TEXT("lastOk"), LastOk.ToIso8601());
@@ -358,7 +390,7 @@ void UOTGOnlineBackup::Call(const TCHAR* Verb, const FString& Path, const FStrin
 	R->SetURL(BackupServer() + Path);
 	R->SetVerb(Verb);
 	R->SetTimeout(60);
-	if (!WithCode.IsEmpty()) R->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + WithCode);
+	if (!WithCode.IsEmpty()) R->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + otg::backuplock::TokenOf(WithCode));
 	if (!Body.IsEmpty())
 	{
 		R->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
@@ -373,6 +405,17 @@ void UOTGOnlineBackup::Call(const TCHAR* Verb, const FString& Path, const FStrin
 		Then(Said.IsValid() ? Status : 0, Said);
 	});
 	R->ProcessRequest();
+}
+
+// The code isn't right: the new one that was asked for, with no answer, may be. True: tried
+bool UOTGOnlineBackup::TakeNextCode()
+{
+	if (NextCode.IsEmpty()) return false;
+	Code = NextCode;
+	NextCode.Empty();
+	Save();
+	Pull();
+	return true;
 }
 
 FString UOTGOnlineBackup::Trouble(int32 Status, const TSharedPtr<FJsonObject>& Said)
@@ -457,7 +500,8 @@ int64 UOTGOnlineBackup::TimeOf(const FHere& H, const FKnown* K)
 void UOTGOnlineBackup::Pull()
 {
 	Call(TEXT("GET"), FString::Printf(TEXT("/v1/changes?since=%lld"), Cursor), Code, FString(), [this](int32 Status, TSharedPtr<FJsonObject> Said) {
-		if (Status == 401) { bWrongCode = true; Finish(Trouble(Status, Said), BackupRetry); return; }
+		if (Status == 401) { if (!TakeNextCode()) { bWrongCode = true; Finish(Trouble(Status, Said), BackupRetry); } return; }
+		if (Status == 200) NextCode.Empty();
 		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
 		int64 Next = 0;
 		if (Status != 200 || !Said->TryGetArrayField(TEXT("items"), Items) || !Said->TryGetNumberField(TEXT("next"), Next)) { Finish(Trouble(Status == 200 ? 0 : Status, Said), Status == 429 ? 70 : BackupRetry); return; }
@@ -475,7 +519,7 @@ void UOTGOnlineBackup::Pull()
 				(*I)->TryGetNumberField(TEXT("changed"), T.Changed);
 				(*I)->TryGetBoolField(TEXT("deleted"), T.bDeleted);
 				FString Data;
-				if (!T.bDeleted && (!(*I)->TryGetStringField(TEXT("data"), Data) || !FBase64::Decode(Data, T.Bytes))) continue;
+				if (!T.bDeleted && (!(*I)->TryGetStringField(TEXT("data"), Data) || !BackupOpen(Secret, T.Kind, IdOf(T.Kind, T.Key), Data, T.Bytes))) continue;
 				Put(T, Here);
 			}
 		}
@@ -658,7 +702,8 @@ void UOTGOnlineBackup::Push()
 			if (FFileHelper::LoadFileToArray(H.Bytes, *H.File) && BackupHash(H.Bytes) == H.Hash && otg::history::Decode(H.Bytes, R)) Result = BackupResult(R);
 			if (!Result.IsValid()) { Refused.Add(X.Key, H.Hash); continue; }
 		}
-		if (H.Bytes.Num() > BackupItemBytes) { Refused.Add(X.Key, H.Hash); continue; }
+		if (H.Bytes.Num() && BackupLocked(H.Kind)) H.Bytes = otg::backuplock::Lock(Secret, X.Key, H.Bytes);
+		if (!H.Bytes.Num() || H.Bytes.Num() > BackupItemBytes) { Refused.Add(X.Key, H.Hash); continue; }
 		if (Items.Num() && Bytes + H.Bytes.Num() > BackupBatchBytes) continue;
 		H.Time = TimeOf(H, K);
 		TSharedRef<FJsonObject> O = Add(H.Kind, H.Key, H.Time);
@@ -677,7 +722,7 @@ void UOTGOnlineBackup::Push()
 
 void UOTGOnlineBackup::Pushed(int32 Status, TSharedPtr<FJsonObject> Said, const TArray<FHere>& Sent, const TArray<FString>& Gone)
 {
-	if (Status == 401) { bWrongCode = true; Finish(Trouble(Status, Said), BackupRetry); return; }
+	if (Status == 401) { if (!TakeNextCode()) { bWrongCode = true; Finish(Trouble(Status, Said), BackupRetry); } return; }
 	FString Error;
 	if (Said.IsValid()) Said->TryGetStringField(TEXT("error"), Error);
 	// (it won't take one of them: one at a time from here, and that one left out)
@@ -844,14 +889,16 @@ void UOTGOnlineBackup::SyncNow()
 void UOTGOnlineBackup::Create()
 {
 	if (bBusy || IsSetUp()) return;
+	const FString New = otg::backuplock::NewCode();
+	const TArray<uint8> NewKey = otg::backuplock::Random(32);
+	if (New.Len() != 20 || NewKey.Num() != 32) { Problem = TEXT("Couldn't make a sync code on this PC."); Shown(); return; }
 	bBusy = true;
 	Problem.Empty();
 	Shown();
-	Call(TEXT("POST"), TEXT("/v1/account"), FString(), FString(), [this](int32 Status, TSharedPtr<FJsonObject> Said) {
+	Call(TEXT("POST"), TEXT("/v1/account"), FString(), BackupOpening(New, NewKey), [this, New, NewKey](int32 Status, TSharedPtr<FJsonObject> Said) {
 		bBusy = false;
-		FString New;
-		if (Status == 201 && Said->TryGetStringField(TEXT("code"), New)) New = BackupTidy(New);
-		if (New.IsEmpty()) { Problem = Trouble(Status, Said); Shown(); return; }
+		if (Status != 201) { Problem = Trouble(Status, Said); Shown(); return; }
+		Secret = NewKey;
 		Said->TryGetStringField(TEXT("account"), Account);
 		Code = New;
 		Save();
@@ -870,6 +917,11 @@ void UOTGOnlineBackup::Join(const FString& Typed)
 	Call(TEXT("GET"), TEXT("/v1/account"), New, FString(), [this, New](int32 Status, TSharedPtr<FJsonObject> Said) {
 		bBusy = false;
 		if (Status != 200) { Problem = Trouble(Status, Said); Shown(); return; }
+		FString Box;
+		TArray<uint8> NewKey;
+		if (!Said->TryGetStringField(TEXT("box"), Box) || !BackupOpenBox(New, Box, NewKey)) { Problem = TEXT("Your online backup couldn't be opened. Update the game and try again."); Shown(); return; }
+		Secret = NewKey;
+		NextCode.Empty();
 		// (its code changed on another PC: carried on with, what was deleted here meanwhile and all. Another
 		// account starts from nothing known)
 		FString Whose;
@@ -896,6 +948,8 @@ void UOTGOnlineBackup::Forget()
 	bBusy = bWrongCode = false;
 	Code.Empty();
 	Account.Empty();
+	Secret.Empty();
+	NextCode.Empty();
 	Known.Empty();
 	Asking.Empty();
 	Refused.Empty();
@@ -923,15 +977,22 @@ void UOTGOnlineBackup::DeleteOnline()
 void UOTGOnlineBackup::NewCode()
 {
 	if (bBusy || !IsSetUp()) return;
+	const FString New = otg::backuplock::NewCode();
+	if (New.Len() != 20) { Problem = TEXT("Couldn't make a sync code on this PC."); Shown(); return; }
 	bBusy = true;
 	Problem.Empty();
+	// (kept before it's sent: with the answer lost, it's still known if the old one stops working)
+	NextCode = New;
+	Save();
 	Shown();
-	Call(TEXT("POST"), TEXT("/v1/account/code"), Code, FString(), [this](int32 Status, TSharedPtr<FJsonObject> Said) {
+	Call(TEXT("POST"), TEXT("/v1/account/code"), Code, BackupOpening(New, Secret), [this, New](int32 Status, TSharedPtr<FJsonObject> Said) {
 		bBusy = false;
-		FString New;
-		if (Status == 200 && Said->TryGetStringField(TEXT("code"), New)) New = BackupTidy(New);
-		if (New.IsEmpty()) Problem = Trouble(Status, Said);
-		else { Code = New; Save(); }
+		if (Status == 200) Code = New;
+		if (Status) NextCode.Empty();
+		Save();
+		if (Status != 200) Problem = Trouble(Status, Said);
+		// (no answer: whichever code works by now is found by using it)
+		if (!Status) Soon(5);
 		Shown();
 	});
 }
@@ -959,7 +1020,7 @@ void UOTGOnlineBackup::DownloadPage(const FString& Folder, int64 Since, int32 Go
 			const TSharedPtr<FJsonObject>* I = nullptr;
 			FString Kind, Key, Data;
 			TArray<uint8> B;
-			if (!V.IsValid() || !V->TryGetObject(I) || !(*I)->TryGetStringField(TEXT("kind"), Kind) || !(*I)->TryGetStringField(TEXT("key"), Key) || !(*I)->TryGetStringField(TEXT("data"), Data) || !FBase64::Decode(Data, B)) continue;
+			if (!V.IsValid() || !V->TryGetObject(I) || !(*I)->TryGetStringField(TEXT("kind"), Kind) || !(*I)->TryGetStringField(TEXT("key"), Key) || !(*I)->TryGetStringField(TEXT("data"), Data) || !BackupOpen(Secret, Kind, IdOf(Kind, Key), Data, B)) continue;
 			// (rounds as the game's own files; the rest is text)
 			FString Name = FPaths::MakeValidFileName(Key, TEXT('_')).Replace(TEXT(".."), TEXT("_"));
 			if (Kind != TEXT("round")) Name += Kind == TEXT("bag") ? TEXT(".txt") : TEXT(".json");

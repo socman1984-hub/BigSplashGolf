@@ -1,17 +1,18 @@
 // Big Splash Golf's online backup: a player who turns it on has their players, bags, rounds and range
 // games kept here, and on every PC they enter their sync code on. How the game should use it: README.md.
 //
-//   POST   /v1/account         a new account                      -> { account, code }
-//   GET    /v1/account         is this code right, and how much is kept
+//   POST   /v1/account         a new account { token, box }       -> { account }
+//   GET    /v1/account         is this the right token, its box, and how much is kept
 //   DELETE /v1/account         everything of theirs, gone
-//   POST   /v1/account/code    a new code; the old one stops working -> { code }
+//   POST   /v1/account/code    a new code's { token, box }; the old one stops working
 //   POST   /v1/push            save or delete up to 10 items
 //   GET    /v1/changes?since=N what changed after N, oldest first
 //
-// All but the first want the code: "Authorization: Bearer <code>".
+// All but the first want the token: "Authorization: Bearer <token>". Players, rounds and range games come
+// locked, and can't be read here: code.js, README.md.
 
-import { newCode, tidyCode, hashCode } from './code.js';
-import { LIMITS, Refused, readPush } from './check.js';
+import { readToken, hashToken } from './code.js';
+import { LIMITS, Refused, readPush, readOpening } from './check.js';
 
 const PAGE_ITEMS = 50, PAGE_BYTES = 500_000;   // (the most in one answer to /changes)
 
@@ -63,8 +64,8 @@ async function limit(limiter, request) {
 function withAccount(handler) {
   return async (request, env, url) => {
     const m = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '');
-    const code = m && tidyCode(m[1]);
-    const account = code && await env.DB.prepare('SELECT id, created, rev FROM accounts WHERE code_hash = ?').bind(await hashCode(code)).first();
+    const token = m && readToken(m[1]);
+    const account = token && await env.DB.prepare('SELECT id, created, rev, box FROM accounts WHERE token_hash = ?').bind(await hashToken(token)).first();
     if (!account) throw new Refused(401, 'wrong-code', "That sync code isn't right");
     return handler(request, env, url, account);
   };
@@ -72,16 +73,17 @@ function withAccount(handler) {
 
 async function createAccount(request, env) {
   await limit(env.NEW_LIMIT, request);
-  const id = crypto.randomUUID(), code = newCode();
-  await env.DB.prepare('INSERT INTO accounts (id, code_hash, created) VALUES (?, ?, ?)').bind(id, await hashCode(tidyCode(code)), Date.now()).run();
-  return answer(201, { account: id, code });
+  const { token, box } = readOpening(await readBody(request));
+  const id = crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO accounts (id, token_hash, box, created) VALUES (?, ?, ?, ?)').bind(id, await hashToken(token), box, Date.now()).run();
+  return answer(201, { account: id });
 }
 
 const usage = (env, id) => env.DB.prepare('SELECT COUNT(*) AS items, COALESCE(SUM(size), 0) AS bytes FROM items WHERE account = ?').bind(id);
 
 async function showAccount(request, env, url, account) {
   const kept = await usage(env, account.id).first();
-  return answer(200, { account: account.id, created: account.created, rev: account.rev, ...kept });
+  return answer(200, { account: account.id, created: account.created, rev: account.rev, box: account.box, ...kept });
 }
 
 async function deleteAccount(request, env, url, account) {
@@ -91,9 +93,9 @@ async function deleteAccount(request, env, url, account) {
 }
 
 async function changeCode(request, env, url, account) {
-  const code = newCode();
-  await env.DB.prepare('UPDATE accounts SET code_hash = ? WHERE id = ?').bind(await hashCode(tidyCode(code)), account.id).run();
-  return answer(200, { code });
+  const { token, box } = readOpening(await readBody(request));
+  await env.DB.prepare('UPDATE accounts SET token_hash = ?, box = ? WHERE id = ?').bind(await hashToken(token), box, account.id).run();
+  return answer(200, { changed: true });
 }
 
 // ---- saving

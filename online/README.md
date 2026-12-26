@@ -19,23 +19,42 @@ Node 22 or newer. In this folder:
 
 Nothing here goes online. The local database is in `.wrangler/`.
 
+The game's own tests need the editor build and start this server themselves: `test/game_sync.py` (two
+copies syncing, and no names in the database), `test/game_page.py` (the page) and `test/game_round.py`
+(real rounds). Set `BACKUP_TEST_PORT` to run them at the same time.
+
+## What can be read here, and what can't
+
+The game locks players, rounds and range games before sending them (AES-256-GCM, `OTGBackupLock.cpp`), and
+a push of one that isn't locked is refused. The sync code never comes here:
+
+- The game makes the code (100 random bits), and from it a **token**, to know the account by, and a
+  **key**. Neither gives away the other, or the code. Only the token is sent, and only its hash kept.
+- What locks the data is the account's own random key. It's kept here as the account's **box**: locked with
+  the code's key, for the player's other PCs. A new code makes a new token and box, and the data stays as it is.
+- Readable: each thing's `kind`, `key` and time (a round's file name has its date and course), bags, and
+  `round_results`. None has a name in it; players go by a random id.
+
+So a lost code can't be got round, by anyone. `test/lock.js` is the same lock written apart from the game's.
+
 ## The calls
 
-JSON both ways. All but the first want `Authorization: Bearer <sync code>`; an error is
+JSON both ways. All but the first want `Authorization: Bearer <token>`; an error is
 `{ error, message }`.
 
 | Call | What it does |
 |---|---|
-| `POST /v1/account` | A new account: `{ account, code }`. The code is shown this once: only its hash is kept |
-| `GET /v1/account` | Is this code right, and how much is kept: `{ account, created, rev, items, bytes }` |
+| `POST /v1/account` | A new account, from `{ token, box }`: `{ account }` |
+| `GET /v1/account` | Is this token right, and how much is kept: `{ account, created, rev, box, items, bytes }` |
 | `DELETE /v1/account` | Everything of theirs, gone |
-| `POST /v1/account/code` | A new code; the old one stops working |
+| `POST /v1/account/code` | A new code's `{ token, box }`; the old one stops working |
 | `POST /v1/push` | Save or delete up to 10 items: `{ from, rev, items: [{ kind, key, saved }] }` |
 | `GET /v1/changes?since=N` | What changed after N, oldest first: `{ items, next, more }` |
 
 An item: `{ kind, key, changed, data }`, or `{ kind, key, changed, deleted: true }`. `kind` is `player`,
 `bag`, `round` or `game`; `key` the profile's id or the round's file name; `changed` ms since 1970
-(UTC); `data` the game's own bytes in base64. A round also has a `result` (see `src/check.js`): the
+(UTC); `data` the game's own bytes in base64, locked
+but for a bag. A round also has a `result` (see `src/check.js`): the
 course, tees, format, scores, and whether it had gimmes, auto-putt or club boost.
 
 ## How the game should sync
@@ -51,7 +70,7 @@ course, tees, format, scores, and whether it had gimmes, auto-putt or club boost
    may have been deleted from another PC.
 6. Full or too big (413), too fast (429), or no connection: keep the change and try again later.
 
-"Download my data" needs no call of its own: `changes?since=0` is all of it.
+"Download my data" needs no call of its own: `changes?since=0` is all of it, and the game unlocks it.
 
 ## For later
 
