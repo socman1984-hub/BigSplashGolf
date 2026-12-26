@@ -83,7 +83,7 @@ void FOTGRoundTurns::ShowOtherBalls()
 }
 
 // After a shot with several sides: the scramble's next player from the same spot (or the team's
-// best shot once everyone's hit), then whoever's away. False: the same player plays on.
+// best shot once everyone's hit), then whoever's next in the turn order. False: the same player plays on.
 bool FOTGRoundTurns::RoundAfterShot()
 {
 	FOTGSide& Sd = Game->Sides[SideIdx];
@@ -116,7 +116,7 @@ bool FOTGRoundTurns::RoundAfterShot()
 		SaveSide();
 		Sd.Shots++;
 	}
-	const int32 Next = Game->Next(D);
+	const int32 Next = Game->Next(D, SideIdx);
 	if (Next < 0) return false;
 	BeginTurn(Next, false);
 	return true;
@@ -141,10 +141,11 @@ FString FOTGRoundTurns::UpNext() const
 	// (a scramble's team-mates, all from the one spot)
 	if (bScramble && S.Attempts.Num() + 1 < S.Members.Num())
 		return FString::Printf(TEXT("%s, %s"), *Game->Players[S.Members[S.Attempts.Num() + 1]].Name, *ToPin(S.Ball, S.Lie));
-	const int32 Other = Game->Upcoming(SideIdx, [this](const otg::V3& B) { return Round->PinDist(B); });
+	bool bOnceIn = false;
+	const int32 Other = Game->Upcoming(SideIdx, [this](const otg::V3& B) { return Round->PinDist(B); }, bOnceIn);
 	// (stopped, with nothing left to settle: still furthest away, and everyone's teed off - the same side again)
 	const bool bStopped = Round->Phase == EPhase::Resting && !Round->Penalty.bOn && !Round->bAutoPuttDue && !bScramble;
-	if (Other >= 0 && !(bStopped && Game->Sides[Other].Strokes > 0 && Round->PinDist(Round->Ball) > Round->PinDist(Game->Sides[Other].Ball))) return Named(Other);
+	if (Other >= 0 && !bOnceIn && !(bStopped && Game->Sides[Other].Strokes > 0 && Round->PinDist(Round->Ball) > Round->PinDist(Game->Sides[Other].Ball))) return Named(Other);
 	// (a team sharing a ball: the partner, wherever this shot leaves it)
 	if (S.Members.Num() > 1)
 	{
@@ -152,6 +153,8 @@ FString FOTGRoundTurns::UpNext() const
 		const FString& Name = Game->Players[S.Members[Then]].Name;
 		return bStopped ? FString::Printf(TEXT("%s, %s"), *Name, *ToPin(Round->Ball, Round->Lie)) : Name;
 	}
+	// (the turn order has this side finish the hole first)
+	if (Other >= 0 && bOnceIn && !bStopped) return FString::Printf(TEXT("%s, once %s is in"), *Game->SideLabel(Other), *Game->SideLabel(SideIdx));
 	return bStopped && Other >= 0 ? FString::Printf(TEXT("%s again, %s"), *Game->SideLabel(SideIdx), *ToPin(Round->Ball, Round->Lie)) : FString();
 }
 

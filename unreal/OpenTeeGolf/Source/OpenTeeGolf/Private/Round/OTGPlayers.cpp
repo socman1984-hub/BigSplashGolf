@@ -205,11 +205,38 @@ void FOTGGame::StartHole(int32 H, TFunctionRef<otg::V3(const FOTGSide&)> TeeAt)
 	TeeTurn = H;
 }
 
-int32 FOTGGame::Next(TFunctionRef<double(const otg::V3&)> DistToPin) const
+FString FOTGGame::TurnOrderFor(const FString& Wanted, const FOTGFormat& Format)
+{
+	if (Wanted == TEXT("finish") && Format.Shared != TEXT("scramble")) return Wanted;
+	if (Wanted == TEXT("hands") && Format.Shared.IsEmpty()) return Wanted;
+	return TEXT("away");
+}
+
+TArray<int32> FOTGGame::SameHand(const TArray<int32>& From, int32 As) const
+{
+	if (!Sides.IsValidIndex(As)) return From;
+	const bool bLeft = Players[Hitter(Sides[As])].bLeftHanded;
+	return From.FilterByPredicate([&](int32 i) { return Players[Hitter(Sides[i])].bLeftHanded == bLeft; });
+}
+
+int32 FOTGGame::Next(TFunctionRef<double(const otg::V3&)> DistToPin, int32 Current) const
 {
 	TArray<int32> Open;
 	for (int32 i : Order) if (!Sides[i].bHoled) Open.Add(i);
 	if (!Open.Num()) return -1;
+	if (TurnOrder == TEXT("finish"))
+	{
+		// (then anyone part way through the hole: the turn was handed on from the player list)
+		if (Open.Contains(Current) && Sides[Current].Strokes > 0) return Current;
+		for (int32 i : Open) if (Sides[i].Strokes > 0) return i;
+		return Open[0];
+	}
+	if (TurnOrder == TEXT("hands"))
+	{
+		// (also on the next tee: whoever's side the mat is set up for goes first there, before the honour)
+		const TArray<int32> Same = SameHand(Open, Current);
+		if (Same.Num()) Open = Same;
+	}
 	for (int32 i : Open) if (Sides[i].Strokes == 0 && !Sides[i].Attempts.Num()) return i;
 	// (a scramble side part way through its round of shots keeps going)
 	for (int32 i : Open) if (Sides[i].Attempts.Num()) return i;
@@ -218,14 +245,29 @@ int32 FOTGGame::Next(TFunctionRef<double(const otg::V3&)> DistToPin) const
 	return Best;
 }
 
-int32 FOTGGame::Upcoming(int32 Playing, TFunctionRef<double(const otg::V3&)> DistToPin) const
+int32 FOTGGame::Upcoming(int32 Playing, TFunctionRef<double(const otg::V3&)> DistToPin, bool& bOnceIn) const
 {
-	int32 Best = -1;
-	for (int32 i : Order)
+	bOnceIn = false;
+	TArray<int32> Open;
+	for (int32 i : Order) if (i != Playing && !Sides[i].bHoled) Open.Add(i);
+	if (!Open.Num()) return -1;
+	if (TurnOrder == TEXT("finish"))
 	{
-		if (i == Playing || Sides[i].bHoled) continue;
+		bOnceIn = true;
+		for (int32 i : Open) if (Sides[i].Strokes > 0) return i;
+		return Open[0];
+	}
+	if (TurnOrder == TEXT("hands"))
+	{
+		const TArray<int32> Same = SameHand(Open, Playing);
+		if (Same.Num()) Open = Same;
+		else bOnceIn = true;
+	}
+	int32 Best = Open[0];
+	for (int32 i : Open)
+	{
 		if (Sides[i].Strokes == 0) return i;
-		if (Best < 0 || DistToPin(Sides[i].Ball) > DistToPin(Sides[Best].Ball)) Best = i;
+		if (DistToPin(Sides[i].Ball) > DistToPin(Sides[Best].Ball)) Best = i;
 	}
 	return Best;
 }

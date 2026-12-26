@@ -622,7 +622,7 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 		return;
 	}
 	// Someone else still to finish the hole: their turn next
-	const int32 Next = Online.bTogether ? -1 : Turns.Game->Next([this](const otg::V3& B) { return PinDist(B); });
+	const int32 Next = Online.bTogether ? -1 : Turns.Game->Next([this](const otg::V3& B) { return PinDist(B); }, Turns.SideIdx);
 	if (Next >= 0)
 	{
 		Phase = EPhase::Between;

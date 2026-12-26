@@ -56,6 +56,10 @@ struct FOTGRoundSetup
 	UPROPERTY() int32 Holes = 18;      // 18, or 9 (the front or back nine from StartHole)
 	UPROPERTY() FString Format = TEXT("stroke");
 	UPROPERTY() bool bHandicaps = false;
+	// Who plays next with several players at this computer: "away" (whoever's furthest from the hole), "finish"
+	// (each plays the hole out before the next tees off) or "hands" (the left-handers and the right-handers each
+	// finish it together, so whoever sets up the hitting side changes it once a hole)
+	UPROPERTY() FString TurnOrder = TEXT("away");
 	// Auto-putt: on the green the hole's done - 1 putt inside a circle round the hole AutoPuttFt across
 	// its radius, 2 outside (main.js autoPutt, autoPuttR)
 	UPROPERTY() bool bAutoPutt = false;
@@ -155,12 +159,18 @@ public:
 
 	bool Single() const { return Sides.Num() == 1 && Sides[0].Members.Num() == 1; }
 	void StartHole(int32 H, TFunctionRef<otg::V3(const FOTGSide&)> TeeAt);
-	// Who plays next: anyone still to tee off (in the order of honour), then whoever's furthest from
-	// the hole; -1 when everyone has holed out
-	int32 Next(TFunctionRef<double(const otg::V3&)> DistToPin) const;
+	// The turn order (FOTGRoundSetup::TurnOrder) as this format can play it: a scramble is always "away", and
+	// "hands" needs everyone on a ball of their own
+	static FString TurnOrderFor(const FString& Wanted, const FOTGFormat& Format);
+	// Who plays next, Current the side that just played (on a tee: the last to play the hole before). "away":
+	// anyone still to tee off (in the order of honour), then whoever's furthest from the hole. "finish": Current
+	// until it's in. "hands": the same as "away" among those of Current's hand until they're all in. -1 when
+	// everyone has holed out
+	int32 Next(TFunctionRef<double(const otg::V3&)> DistToPin, int32 Current) const;
 	// Who's likely up after the side now playing: the others in the same order (it may still turn out to be
-	// the same side, if its ball stops furthest away); -1 with none left to play
-	int32 Upcoming(int32 Playing, TFunctionRef<double(const otg::V3&)> DistToPin) const;
+	// the same side, if its ball stops furthest away); -1 with none left to play.
+	// bOnceIn: they only play once the side now playing has finished the hole
+	int32 Upcoming(int32 Playing, TFunctionRef<double(const otg::V3&)> DistToPin, bool& bOnceIn) const;
 	int32 Hitter(const FOTGSide& S) const;       // which of the side's players hits now
 	// A scramble side's shot from one of its players: the chosen one once everyone's hit
 	TOptional<FOTGAttempt> ScrambleAttempt(FOTGSide& S, const FOTGAttempt& A, TFunctionRef<double(const otg::V3&)> DistToPin);
@@ -176,11 +186,13 @@ public:
 	TArray<FOTGSide> Sides;
 	FOTGFormat F;
 	bool bHandicaps = false, bTeamed = false;
+	FString TurnOrder = TEXT("away");   // (away, finish or hands: TurnOrderFor)
 	TArray<FOTGHoleInfo> Holes;
 	TArray<int32> Order;      // honour on the tee
 	int32 Hole = 0, TeeTurn = 0;
 
 private:
+	TArray<int32> SameHand(const TArray<int32>& From, int32 As) const;   // (those of From who hit from As's side)
 	struct FTeamScores { FString Team, Name; FLinearColor Colour; TArray<TOptional<int32>> Scores; };
 	TArray<FTeamScores> TeamScores() const;
 	bool MatchSides(TArray<FTeamScores>& Out) const;

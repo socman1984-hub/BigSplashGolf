@@ -272,6 +272,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	TArray<FOTGHoleInfo> HoleInfo;
 	for (const FOTGHole& H : Data->Holes) HoleInfo.Add(FOTGHoleInfo{ H.Par, H.Index });
 	Turns.Game = MakeUnique<FOTGGame>(Players, Setup_.Format, Setup_.bHandicaps, HoleInfo);
+	// (online everyone has their own computer: no side to change)
+	if (!bOnline) Turns.Game->TurnOrder = FOTGGame::TurnOrderFor(Setup_.TurnOrder, Turns.Game->F);
 	const int32 First = FMath::Clamp(Setup_.StartHole - 1, 0, FMath::Max(0, Data->Holes.Num() - 1));
 	LastHole = Setup_.Holes == 9 ? FMath::Min(First + 9, Data->Holes.Num()) : Data->Holes.Num();
 	FirstHole = First;
@@ -1016,7 +1018,7 @@ void AOTGRound::StartHole(int32 Index)
 		return TeeOf(H, Own);
 	});
 	// (everyone at once online: this computer's player, always)
-	Turns.LoadSide(Online.bTogether ? Online.LocalSide : Turns.Game->Next([this](const otg::V3& B) { return PinDist(B); }));
+	Turns.LoadSide(Online.bTogether ? Online.LocalSide : Turns.Game->Next([this](const otg::V3& B) { return PinDist(B); }, Turns.SideIdx));
 	Online.OnStartHole();
 	History.OnHoleStart();
 	PendingShot.Reset();

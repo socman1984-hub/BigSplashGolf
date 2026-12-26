@@ -96,6 +96,13 @@ With players taking turns, the list shows each ball's distance to the pin and
 `FOTGRoundTurns::UpNext` names who plays after this shot: the likely player (furthest
 of the others) until the ball stops, then whoever's turn it really is.
 
+The setup's Play order (`FOTGRoundSetup::TurnOrder`) decides who that is, in `FOTGGame::Next`:
+`away` (furthest from the hole), `finish` (each side holes out before the next tees off) or
+`hands` (everyone of the last player's hand holes out, then the others; that hand starts the next
+hole). `TurnOrderFor` keeps a scramble on `away`, and `hands` to formats where everyone has their
+own ball. Online games are always `away`. With only someone who waits for this player to hole
+out, Up next reads "Sam, once Jo is in".
+
 ## The shot data's size
 
 Settings > Screen layout > The shot data's size, or the round's shot data panel

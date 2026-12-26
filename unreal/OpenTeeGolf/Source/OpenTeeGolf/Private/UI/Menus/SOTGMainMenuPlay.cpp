@@ -499,6 +499,28 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Off"), [this]() { Setup.bHandicaps = false; Remember(); Rebuild(); }, !Setup.bHandicaps)]
 				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Count them"), [this]() { Setup.bHandicaps = true; Remember(); Rebuild(); }, Setup.bHandicaps)])
 		];
+		// (whose turn is next: only with somebody to take turns with. A scramble has its own order, and a team
+		// sharing a ball changes who hits every shot, so there's no keeping the left-handers together)
+		if (Setup.Picked.Num() > 1 && F.Shared != TEXT("scramble"))
+		{
+			TArray<FString> Orders = { TEXT("away"), TEXT("finish") };
+			if (F.Shared.IsEmpty()) Orders.Add(TEXT("hands"));
+			const FString Now = FOTGGame::TurnOrderFor(Setup.TurnOrder, F);
+			auto OrderName = [](const FString& V) {
+				return V == TEXT("finish") ? FString(TEXT("Finish the hole, then switch")) : V == TEXT("hands") ? FString(TEXT("Left- and right-handers together")) : FString(TEXT("Furthest away first"));
+			};
+			auto PickOrder = [this](const FString& V) { Setup.TurnOrder = V; };
+			// (a drop-down in the classic menus too, where Chips would be a row of buttons)
+			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+			[
+				Option(TEXT("Play order"), bModern ? Chips(Orders, [Now]() { return Now; }, PickOrder, OrderName)
+					: Dropdown(Orders, Now, OrderName, [this, PickOrder](const FString& V) { PickOrder(V); Remember(); Rebuild(); }))
+			];
+			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
+			[Para(Now == TEXT("finish") ? TEXT("Each player plays the hole from tee to cup before the next one tees off.")
+				: Now == TEXT("hands") ? TEXT("Everyone who hits from one side finishes the hole, then everyone from the other. That side starts the next hole too, so you change sides once a hole. Set who's left-handed on the Players page.")
+				: TEXT("Everyone tees off, then whoever's furthest from the hole plays."), 12, Dim)];
+		}
 		// (gimmes: putt until inside the circle, then the next one's given; auto-putt: on the green the hole's
 		// done - 1 putt inside the circle, 2 outside)
 		const bool bGimmes = Setup.bGimmes && !Setup.bAutoPutt;
