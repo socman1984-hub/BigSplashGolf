@@ -37,7 +37,7 @@ import { CreekSound } from './creek-sound.js';
 import { pondDepthMap, depthUv, ripples, rippleSlope, addRipple, PondLife, Splashes, pondAbsorb, pondGlow } from './pond.js';
 import { OceanWaves } from './ocean.js';
 import { steadyShadows } from './lean.js';
-import { look, turf, light, air, loadTurf, sunBehind, underCloud, underCloudMown, turfDetail, turfNormal, roughPatches, mownPatches } from './look.js';
+import { look, turf, light, air, place, setPlace, loadTurf, sunBehind, underCloud, underCloudMown, turfDetail, turfNormal, roughPatches, mownPatches } from './look.js';
 
 // The course's mowing patterns (pattern numbers from mowing.js), read by the terrain shader
 const mowPattern = { fairway: uniform(1), green: uniform(3) };
@@ -354,6 +354,7 @@ export class CourseScene {
     this.hmin = hmin;
     // The land beyond the course (elevation out to 40 km), when the server has it
     this.farField = farland ? farHeights(course, farland) : null;
+    if (!farland) haze.half.value = 1e6; // (no distant land, so no far edge to fade out)
     this.farLayers = null;
     this.farData = farland;
     this.s2Gain = null;
@@ -413,6 +414,7 @@ export class CourseScene {
     this.setMowing(course.mowing);
     // Which trees grow here (the course's region: what the game plants on its own)
     this.treeRegion = treeRegion(course.lat, course.lon);
+    setPlace(this.treeRegion);
     this.grassScale = { rough: course.grass?.roughScale ?? 0.8, native: course.grass?.nativeScale ?? 1 };
     roughScale.value = this.grassScale.rough;
     const shore = this.buildShore(course);
@@ -431,7 +433,7 @@ export class CourseScene {
     // Ground beyond the modeled area: imagery out to the horizon when we have it
     if (sat?.surround) await this.addSurround(course, sat);
     else if (!this.farField) {
-      const outer = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000), new THREE.MeshStandardMaterial({ color: 0x46703a, roughness: 1 }));
+      const outer = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000), look.on ? hazed(new THREE.MeshStandardNodeMaterial({ color: 0x46703a, roughness: 1 })) : new THREE.MeshStandardMaterial({ color: 0x46703a, roughness: 1 }));
       outer.rotation.x = -Math.PI / 2;
       outer.position.set(-(minX + maxX) / 2, hmin - 1.5, (minZ + maxZ) / 2);
       outer.receiveShadow = true;
@@ -1527,7 +1529,7 @@ export class CourseScene {
     g.computeVertexNormals();
     const mat = new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 1, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.3 });
     if (this.quality?.toon) { mat.map = null; mat.colorNode = toonLand(); }
-    const mesh = new THREE.Mesh(g, this.farField ? hazed(mat) : mat);
+    const mesh = new THREE.Mesh(g, this.farField || look.on ? hazed(mat) : mat); // (the newer look's haze would end at the course's edge)
     mesh.receiveShadow = true;
     this.courseGroup.add(mesh);
     this.surroundRect = [x0, z0, x1, z1];
@@ -2772,7 +2774,7 @@ export class CourseScene {
     this.scene.fog.density = FOG_BASE * (1 + 1.5 * cloud + Math.min(3, rainMm * 1.2)) + fog * 0.0023;
     // The newer look (look.js): a stronger, warmer sun, a paler sky's light, and haze in the air
     const fresh = look.on && !this.quality?.toon;
-    air.amount.value = fresh ? light.air * (1 - 0.6 * fog) : 0;
+    air.amount.value = fresh ? light.air * place.air * (1 - 0.6 * fog) : 0;
     this.hemi.groundColor.set(fresh ? light.ground : 0x5b6e3c);
     if (fresh) {
       this.sun.color.setRGB(...light.sunColour).lerp(c.setRGB(1, 0.6, 0.34), low * 0.85 * 0.5);
@@ -3018,10 +3020,10 @@ export class CourseScene {
     const tint = [0.74 + straw * 0.5, 0.97 + straw * 0.06, 0.6 + straw * 0.18];
     if (look.on) {
       // (the newer look: drifts of amber fescue through short green meadow)
-      const gold = THREE.MathUtils.smoothstep(straw, 0.44, 0.8), mix2 = (a, b) => (a + (b - a) * gold) * v;
-      c.setRGB(mix2(0.21, 0.56), mix2(0.33, 0.43), mix2(0.045, 0.07));
+      const gold = place.straw + (1 - place.straw) * THREE.MathUtils.smoothstep(straw, 0.44, 0.8), mix2 = (a, b) => (a + (b - a) * gold) * v;
+      c.setRGB(mix2(0.21, place.gold[0]), mix2(0.33, place.gold[1]), mix2(0.045, place.gold[2]));
       // (wildflowers, white and lavender, in patches in the greener parts)
-      if (noise(x * 0.09 + 21, z * 0.09 + 13) > 0.02 && Math.random() < 0.45 * (1 - gold * 0.8)) {
+      if (place.flowers && noise(x * 0.09 + 21, z * 0.09 + 13) > 0.02 && Math.random() < 0.45 * (1 - gold * 0.8)) {
         const lilac = Math.random() < 0.4;
         c.setRGB(lilac ? 0.66 : 1, lilac ? 0.48 : 1, lilac ? 1 : 0.92);
         return { kind: 4, h: 0.45 + Math.random() * 0.25 };
@@ -5104,7 +5106,7 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
       return options.reduce((acc, v, i) => (i === 0 ? v : select(id.greaterThan(i - 0.5), v, acc)));
     };
     const facingF = abs(dot(view, alongF)).mul(0.55).add(0.45), facingG = abs(dot(view, alongG)).mul(0.55).add(0.45);
-    const fairwayFade = (fresh ? smoothstep(6, 45, camD) : smoothstep(2, 14, camD)).mul(smoothstep(250, 600, camD).oneMinus());
+    const fairwayFade = (fresh ? smoothstep(4, 24, camD) : smoothstep(2, 14, camD)).mul(smoothstep(250, 600, camD).oneMinus());
     const greenFade = smoothstep(1, 6, camD).mul(smoothstep(60, 180, camD).oneMinus());
     // (the collar round each green is mown plain, so the fairway stripes stop at it)
     const collar = smoothstep(0.24, 0.3, texture(shoreTex, vUv).g);

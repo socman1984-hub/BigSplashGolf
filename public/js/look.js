@@ -25,9 +25,29 @@ export const turf = {
   mow: uniform(0.09), vary: uniform(1),
 };
 // The light (scene.js updateLighting): how it differs from the older look's
-export const light = { sun: 1.3, sunColour: [1, 0.93, 0.8], sky: 1.15, skyColour: 0xe6ecf2, cloudy: [1, 0.8, 0.7], ground: 0x6b6a3e, exposure: 1, fog: 0x7fb2dc, air: 0.75 };
+export const light = { sun: 1.3, sunColour: [1, 0.93, 0.8], sky: 1.15, skyColour: 0xe6ecf2, cloudy: [1, 0.8, 0.7], ground: 0x6b6a3e, exposure: 1, fog: 0x7fb2dc, air: 0.42 };
 // Haze in the air near the course: how much of it there can be (0 none), and how quickly it gathers (m)
-export const air = { amount: uniform(0), reach: uniform(1250) };
+export const air = { amount: uniform(0), reach: uniform(500) };
+
+// ---- where the course is: the numbers above were matched on parkland in Ohio, and the turf's hold
+// anywhere, but dry country has clear air, straw in its rough and no wildflowers, and mountain woods
+// have cool greens and low scrub. air: how much haze; olive, leaf, far, bush: the leaves' colours (as
+// above); bushes: how many, and their size; straw: the least of it in the tall grass (0..1),
+// and its colour
+const HOME = { air: 1, olive: turf.olive.value.toArray(), leaf: turf.leaf.value.toArray(), far: turf.farLeaf.value.toArray(), farBush: turf.farBush.value.toArray(), bush: turf.bush.value.toArray(), bushes: 1, size: 1, straw: 0, gold: [0.56, 0.43, 0.07], flowers: true };
+const COOL = { olive: [1, 1.02, 0.55], leaf: [1.6, 1.62, 1.25], far: [2.7, 2.75, 2.2] };
+const DRY = { ...COOL, air: 0.45, bush: [1.5, 1.5, 0.95], farBush: [2.4, 2.6, 2], bushes: 0.5, size: 0.6, straw: 0.75, gold: [0.43, 0.36, 0.15], flowers: false };
+const PLACES = {
+  mountain: { ...COOL, air: 0.6, bush: [1.15, 1.25, 0.85], farBush: [2, 2.3, 1.8], bushes: 0.45, size: 0.55 },
+  pacificnw: { ...COOL, bush: [1.5, 1.6, 0.95] },
+  desert: DRY, sonoran: DRY, socal: { ...DRY, air: 0.7 }, calcoast: { ...DRY, air: 0.9, straw: 0.5 },
+  mediterranean: { ...DRY, air: 0.8, straw: 0.5, flowers: true },
+};
+export const place = { ...HOME };
+export function setPlace(region) {
+  Object.assign(place, HOME, PLACES[region]);
+  for (const [k, u] of [['olive', turf.olive], ['leaf', turf.leaf], ['far', turf.farLeaf], ['farBush', turf.farBush], ['bush', turf.bush]]) u.value.fromArray(place[k]);
+}
 
 // ---- the GolfTurf ground pictures (made by the Big Splash Golf authors), each surface a layer of one
 // array picture: a shader may only read 16 pictures, and apart they would be twelve

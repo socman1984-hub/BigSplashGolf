@@ -18,7 +18,7 @@ import {
   smoothstep, step, fract, floor, screenCoordinate, sin, cos, atan, asin, normalize, cross, max, texture,
   time, instanceIndex, instancedBufferAttribute, normalView, attribute, normalViewGeometry, pow, varying, positionGeometry, log2, fwidth, cameraViewMatrix,
 } from 'three/tsl';
-import { look, turf } from './look.js';
+import { look, turf, place } from './look.js';
 import { Bushes, placeBushes, bushLeaves } from './bushes.js';
 import { grassWind, SHARED_INSTANCES } from './grass.js';
 import { skipWhenEmpty } from './lean.js';
@@ -450,8 +450,10 @@ function barkMaterial(src, v) {
 }
 // The newer look's leaves (look.js): warmed, and every species' green drawn some way to one olive.
 // Only what is green: white bark, blossom and berries keep their colours
-const fresh = (c) => {
+// kept: for plants, whose own colour matters (silver sagebrush, blue juniper): only as light as the rest
+const fresh = (c, kept = false) => {
   if (!look.on) return c;
+  if (kept) return c.mul(dot(turf.leaf, vec3(0.2126, 0.7152, 0.0722)));
   const olive = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))).mul(turf.olive);
   return mix(c, mix(c, olive, turf.even).mul(turf.leaf), smoothstep(0.02, 0.3, c.g.sub(c.b).div(c.g.max(1e-4))));
 };
@@ -466,7 +468,7 @@ export function leafMaterial(src, v) {
   m.envMapIntensity = 0.45;
   // (keep the picture's alpha: a vec3 colour alone would make every leaf card a solid square)
   if (src.map) {
-    const own = leafColour(src.map, v); let c = vec4(v.bush ? mix(own.rgb, vec3(dot(own.rgb, vec3(0.2126, 0.7152, 0.0722))).mul(turf.olive), 0.15).mul(turf.bush) : fresh(own.rgb), own.a);
+    const own = leafColour(src.map, v); let c = vec4(v.bush ? mix(own.rgb, vec3(dot(own.rgb, vec3(0.2126, 0.7152, 0.0722))).mul(turf.olive), 0.15).mul(turf.bush) : fresh(own.rgb, v.raw && !v.kind), own.a);
     if (look.on && (v.kind || v.bush)) {
       // (the trees' models are about 60 units tall, a bush's 1)
       const f = farSpots(positionGeometry.mul(v.bush ? 4 : 0.28), length(positionWorld.sub(cameraPosition)));
@@ -852,7 +854,7 @@ export class Forest {
     this.bushes = null;
     if (look.on) {
       // (the newer look's own: bushes.js)
-      const list = placeBushes(trees, heightAt, allowed, { high: 1, balanced: 0.85, performance: 0.55 }[this.quality] ?? 0.85);
+      const list = placeBushes(trees, heightAt, allowed, { high: 1, balanced: 0.85, performance: 0.55 }[this.quality] ?? 0.85, place);
       const mats = ['beech', 'elm'].map((k) => { const m = leafMaterial({ map: bushLeaves(own.leaves[k], 7), alphaTest: 0.4 }, { raw: true, bush: true }); envApply(m); return m; });
       this.bushes = new Bushes(list, mats);
       this.group.add(this.bushes.group);

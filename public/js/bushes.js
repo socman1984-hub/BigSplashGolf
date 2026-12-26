@@ -19,7 +19,8 @@ function patch(x, z, s) {
 
 // Where they stand: [{ x, z, y, w, h, kind 0..1, rot, shade, light }] (course metres).
 // allowed(x, z): rough, clear of mown grass, sand, paths, roads and buildings
-export function placeBushes(trees, heightAt, allowed, amount = 1) {
+// place: how many and how big where the course is (look.js)
+export function placeBushes(trees, heightAt, allowed, amount = 1, place = { bushes: 1, size: 1 }) {
   const cells = new Map(), key = (i, j) => i * 73856093 ^ j * 19349663;
   for (const t of trees) {
     const k = key(Math.floor(t.x / REACH), Math.floor(t.z / REACH));
@@ -35,7 +36,7 @@ export function placeBushes(trees, heightAt, allowed, amount = 1) {
   for (const s of spots) {
     const i = Math.round(s / 65536), j = s - i * 65536;
     const x = (i + 0.5 + (hash(i, j, 47) - 0.5) * 0.9) * STEP, z = (j + 0.5 + (hash(i, j, 53) - 0.5) * 0.9) * STEP;
-    const keep = 0.8 * amount * (0.25 + 0.75 * smooth(0.2, 0.45, patch(x, z, 16)));
+    const keep = 0.8 * amount * place.bushes * (0.25 + 0.75 * smooth(0.2, 0.45, patch(x, z, 16)));
     const pick = hash(i, j, 59);
     if (pick >= keep) continue;
     let count = 0, near = 0;
@@ -48,7 +49,7 @@ export function placeBushes(trees, heightAt, allowed, amount = 1) {
     if (pick >= keep * smooth(0.5, 0.9, smooth(1.5, 4, count) * near) || !allowed(x, z)) continue;
     const y = heightAt(x, z);
     if (y === null || y === undefined) continue;
-    const tall = hash(i, j, 31) >= 0.5, h = tall ? 3 + 2.6 * hash(i, j, 41) : 1.5 + 1.4 * hash(i, j, 41);
+    const tall = hash(i, j, 31) >= 0.5, h = (tall ? 3 + 2.6 * hash(i, j, 41) : 1.5 + 1.4 * hash(i, j, 41)) * place.size;
     out.push({ x, z, y, h, w: h * (tall ? 0.95 : 1.3) * (0.85 + 0.35 * hash(i, j, 43)), kind: hash(i, j, 37), rot: hash(i, j, 67) * 6.283, shade: hash(i, j, 71), light: hash(i, j, 73) });
   }
   return out;
