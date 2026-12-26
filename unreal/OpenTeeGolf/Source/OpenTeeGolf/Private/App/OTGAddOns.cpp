@@ -143,12 +143,12 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 	// (only once there's a server for it: OTGOnlineBackup.cpp)
 	if (otg::backup::Available())
 		X.Add({ TEXT("backup"), TEXT("Online backup"),
-			TEXT("Keeps your players, clubs and rounds safe online, and the same on every PC you play on. Nothing is sent until you start it on its page: Players > Online backup."),
+			TEXT("New, and still being tested. Keeps your players, clubs and rounds safe online, and the same on every PC you play on. Nothing is sent until you start it on its page: Players > Online backup."),
 			{ TEXT("Keeps your players, clubs and rounds safe online."),
 				TEXT("Play on more than one PC, and each has all your rounds."),
 				TEXT("It's private: only someone with your sync code can open it."),
 				TEXT("Nothing is sent until you start it on its page, and you can delete it all at any time.") },
-			TEXT("Players > Online backup"), false });
+			TEXT("Players > Online backup"), false, true });
 	return X;
 	}();
 	return L;
@@ -188,7 +188,7 @@ TArray<FString> otg::addons::NotAsked()
 	TArray<FString> Out;
 	const TArray<FString> L = AskedList();
 	if (Picked() || !L.Num()) return Out;
-	for (const FAddOn& A : All()) if (!L.Contains(A.Id)) Out.Add(A.Id);
+	for (const FAddOn& A : All()) if (!A.bQuiet && !L.Contains(A.Id)) Out.Add(A.Id);
 	return Out;
 }
 

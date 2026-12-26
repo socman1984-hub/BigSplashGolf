@@ -12,7 +12,7 @@
 //
 // The walkthrough (SOTGMainMenuAddOnTour.cpp): a new player is taken through every add-on on their first
 // start, and anyone else through those added since they last played: a new line in All is asked about by
-// itself. Which have been asked about is kept as AskedAbout in the same section.
+// itself (but a bQuiet one). Which have been asked about is kept as AskedAbout in the same section.
 //
 // Testing: -addons=none, -addons=all or -addons=caddie,coach (not kept).
 
@@ -30,6 +30,7 @@ namespace otg::addons
 		TArray<FString> Points;  // (the walkthrough's words: what it is in a sentence, then a few points)
 		FString Where;           // (and where to find it)
 		bool bDefault = true;   // (on until the player says otherwise)
+		bool bQuiet = false;    // (being tried out: only on the Add-ons page, not in the walkthrough. Everyone's asked once it isn't)
 	};
 
 	// Every add-on, in the page's order

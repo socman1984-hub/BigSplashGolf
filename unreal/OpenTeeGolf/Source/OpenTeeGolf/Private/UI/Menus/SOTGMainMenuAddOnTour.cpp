@@ -14,6 +14,7 @@
 // then closes the game. Give either a settings file of its own (-GameUserSettingsINI=<file>): answers are kept.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "Algo/Count.h"
 #include "App/OTGAddOns.h"
 #include "App/OTGDriverCheck.h"
 #include "App/OTGNetSubsystem.h"
@@ -60,11 +61,11 @@ void SOTGMainMenu::StartTour(ETour Kind)
 	Tour = Kind;
 	TourIds.Reset();
 	TourSeen.Reset();
-	if (Kind == ETour::Again) for (const otg::addons::FAddOn& A : otg::addons::All()) TourIds.Add(A.Id);
+	if (Kind == ETour::Again) { for (const otg::addons::FAddOn& A : otg::addons::All()) if (!A.bQuiet) TourIds.Add(A.Id); }
 	else if (Kind != ETour::None) TourIds = otg::addons::NotAsked();
 	if (!TourIds.Num()) Tour = ETour::None;
 	// (the welcome: not for a new player who left half way and is back for the rest)
-	TourAt = Kind == ETour::Welcome && TourIds.Num() == otg::addons::All().Num() ? -1 : 0;
+	TourAt = Kind == ETour::Welcome && TourIds.Num() == Algo::CountIf(otg::addons::All(), [](const otg::addons::FAddOn& A) { return !A.bQuiet; }) ? -1 : 0;
 	RebuildTour();
 }
 
