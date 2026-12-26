@@ -223,6 +223,7 @@ struct OPENTEEGOLF_API FOTGRoundHistory
 	void OnBoost() { Rec.bBoost = true; }   // (a shot played with club boost: the round is marked boosted)
 	void OnRoundDone();
 	void Save();             // (also as the round's left: EndPlay)
+	void StampEnd();           // (when it ended, and the weather then)
 
 	bool bOn = false;
 	FOTGHistoryRound Rec;

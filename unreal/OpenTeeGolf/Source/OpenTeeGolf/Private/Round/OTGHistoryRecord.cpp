@@ -262,9 +262,21 @@ void FOTGRoundHistory::OnMulligan()
 void FOTGRoundHistory::OnRoundDone()
 {
 	if (!bOn) return;
+	StampEnd();   // (it ended now, however long the scorecard is looked at: leaving writes it again)
 	Rec.bFinished = true;
 	Save();
 	otg::backup::RoundOver();
+}
+
+void FOTGRoundHistory::StampEnd()
+{
+	if (!Round) return;
+	Rec.End = FDateTime::Now();
+	const FOTGWeather& W = Round->Weather;
+	Rec.WeatherKey = W.bLive ? FString(TEXT("live")) : W.Key;
+	Rec.WeatherLabel = W.Label;
+	Rec.WindMph = W.WindMph;
+	Rec.TempC = W.TempC;
 }
 
 void FOTGRoundHistory::Save()
@@ -288,13 +300,9 @@ void FOTGRoundHistory::Save()
 	bool bAny = false;
 	for (const FOTGHistoryHole& H : Rec.Holes) for (const FOTGHistoryScore& S : H.Scores) bAny |= S.Strokes >= 0;
 	if (!bAny) return;
-	Rec.End = FDateTime::Now();
-	const FOTGWeather& W = R->Weather;
-	Rec.WeatherKey = W.bLive ? FString(TEXT("live")) : W.Key;
-	Rec.WeatherLabel = W.Label;
-	Rec.WindMph = W.WindMph;
-	Rec.TempC = W.TempC;
+	if (!Rec.bFinished) StampEnd();
 	if (Path.IsEmpty()) Path = otg::history::NewPath(Rec);
 	if (!otg::history::SaveAs(Rec, Path)) { UE_LOG(LogOTGHistory, Warning, TEXT("History: couldn't write %s"), *Path); }
 	else { UE_LOG(LogOTGHistory, Display, TEXT("History: %d holes, %d shots written to %s (%lld bytes)"), Rec.Holes.Num(), Rec.Shots.Num(), *FPaths::GetCleanFilename(Path), IFileManager::Get().FileSize(*Path)); }
+	otg::backup::Changed();   // (sent once back at the menu, or the round's over)
 }
