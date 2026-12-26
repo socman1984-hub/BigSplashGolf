@@ -36,6 +36,8 @@ import { Flotsam } from './flotsam.js';
 import { CreekSound } from './creek-sound.js';
 import { pondDepthMap, depthUv, ripples, rippleSlope, addRipple, PondLife, Splashes, pondAbsorb, pondGlow } from './pond.js';
 import { OceanWaves } from './ocean.js';
+import { steadyShadows } from './lean.js';
+import { look, turf, light, air, loadTurf, sunBehind, underCloud, underCloudMown, turfDetail, turfNormal, roughPatches, mownPatches } from './look.js';
 
 // The course's mowing patterns (pattern numbers from mowing.js), read by the terrain shader
 const mowPattern = { fairway: uniform(1), green: uniform(3) };
@@ -70,12 +72,14 @@ const hazeColour = () => {
   const toward = pow(clamp(dot(normalize(positionWorld.sub(cameraPosition)), haze.sunDir), 0, 1), 6);
   return mix(vec3(haze.color), vec3(haze.color).mul(vec3(1.3, 1.18, 0.98)), toward.mul(0.85));
 };
+// (the haze nearer by, over the course's own few hundred metres: the newer look, see look.js)
+const nearHaze = (d) => air.amount.mul(float(1).sub(exp(d.div(air.reach).negate())));
 function hazed(material) {
   material.fog = false;
   material.outputNode = Fn(() => {
     const d = distance(positionWorld, cameraPosition);
     const edge = max(abs(positionWorld.x.sub(haze.center.x)), abs(positionWorld.z.sub(haze.center.y)));
-    const f = max(float(1).sub(exp(d.mul(haze.k).negate())), smoothstep(haze.half.mul(0.8), haze.half, edge));
+    const f = max(float(1).sub(exp(d.mul(haze.k).negate()).mul(nearHaze(d).oneMinus())), smoothstep(haze.half.mul(0.8), haze.half, edge));
     return vec4(mix(output.rgb, hazeColour(), f), output.a);
   })();
   return material;
@@ -134,10 +138,11 @@ export class CourseScene {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
+    this.scene.onBeforeRender = () => steadyShadows(this.scene);
     this.scene.fog = new THREE.FogExp2(0xc4d8e6, FOG_BASE);
     // (drawn as the same gentle haze as the distant land - one curve for the course and the land
     // around it, so neither looks foggier than the other; the weather sets fog.density)
-    this.scene.fogNode = fog(hazeColour(), float(1).sub(exp(positionView.length().mul(haze.k).negate())));
+    this.scene.fogNode = fog(hazeColour(), float(1).sub(exp(positionView.length().mul(haze.k).negate()).mul(nearHaze(positionView.length()).oneMinus())));
     haze.sunDir.value.copy(SUN_DIR).normalize();
     // (near at 25 cm: the camera never comes closer to anything, and every bit nearer costs depth
     // precision far away - surfaces that nearly touch there, roofs and walls, flicker without it)
@@ -337,7 +342,7 @@ export class CourseScene {
   async build(course, { imagery = null, buildings = [], canopy = null, buildingTypes = {}, farland = null } = {}, progress = async () => {}) {
     await this.ready;
     await progress('textures', 'Ground and water textures');
-    await preloadTextures();
+    await Promise.all([preloadTextures(), loadTurf()]);
     this.course = course;
     this.courseGroup.clear();
     this.setShadowSpan();
@@ -495,7 +500,13 @@ export class CourseScene {
       }
       return false;
     });
-    await this.plantForest(course, this.pendingTrees, progress);
+    // (the newer look's bushes, look.js: clear of the water, buildings and car parks too)
+    const boxes = look.on ? [...buildings, ...(course.parking?.lots || [])].filter((b) => b.pts?.length > 2).map(({ pts }) => {
+      const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+      return { pts, x0: Math.min(...xs) - 1.5, x1: Math.max(...xs) + 1.5, z0: Math.min(...zs) - 1.5, z1: Math.max(...zs) + 1.5 };
+    }) : [];
+    const built = (x, z) => boxes.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([i, j]) => pointInPoly(b.pts, x + i, z + j)));
+    await this.plantForest(course, this.pendingTrees, progress, (x, z) => !blocked(x, z) && !built(x, z));
     this.addNativeGrass(course, sat); // (also clears the last course's, without a photo)
     this.addRoughCarpet(course);
     if (buildings.length) this.addBuildings(course, buildings, buildingTypes);
@@ -1832,7 +1843,7 @@ export class CourseScene {
       if (old) this.reflection.target.position.copy(old.target.position);
       this.scene.add(this.reflection.target);
     }
-    this.waterMat = waterMaterial(this.scene.environment, this.reflection, this.pondWaves, this.pondDepth);
+    this.waterMat = waterMaterial(this.scene.environment, this.reflection, this.pondWaves, this.pondDepth, look.on && !this.quality?.toon);
     for (const m of this.waterMeshes || []) if (!m.userData.flowing) m.material = this.waterMat;
     // Let go of the old ones after the next frame has stopped using them
     if (old || oldMat) setTimeout(() => { oldMat?.dispose(); old?.dispose?.(); }, 500);
@@ -2422,7 +2433,7 @@ export class CourseScene {
     this.osmTrees = { added, matched, user };
   }
 
-  async plantForest(course, trees, progress = async () => {}) {
+  async plantForest(course, trees, progress = async () => {}, clear = () => true) {
     // (species turned off in the course editor become others)
     replaceOffSpecies(trees, course.treesOff, this.treeRegion);
     // Very wooded courses: keep the trees nearest the holes
@@ -2454,7 +2465,7 @@ export class CourseScene {
     this.forest.build(trees, (x, z) => course.heightAt(x, z), (m) => this.applyEnvIntensity(m));
     this.paintCanopy(trees, course);
     // (undergrowth along the edges of dense woods: in the rough, clear of paths and mown grass)
-    this.forest.buildShrubs((x, z) => course.heightAt(x, z), (x, z) => ROUGH.has(this.fastSurface(x, z)) && !this.nearPath(x, z, 1.5) && !this.nearMown(x, z, 2) && !this.nearSand(x, z, 1.5), (m) => this.applyEnvIntensity(m));
+    this.forest.buildShrubs((x, z) => course.heightAt(x, z), (x, z) => ROUGH.has(this.fastSurface(x, z)) && !this.nearPath(x, z, 1.5) && !this.nearMown(x, z, 2) && !this.nearSand(x, z, 1.5) && (!look.on || clear(x, z)), (m) => this.applyEnvIntensity(m));
     this.forest.update(this.camera, true);
     this.updateImpostorLight();
     this.courseGroup.add(this.forest.group);
@@ -2759,6 +2770,24 @@ export class CourseScene {
     fc.lerp(c.set(0xc9cdd0), cloud * 0.5).lerp(c.set(0xd6dadc), fog * 0.85);
     fc.multiplyScalar(0.55 + 0.45 * dim);
     this.scene.fog.density = FOG_BASE * (1 + 1.5 * cloud + Math.min(3, rainMm * 1.2)) + fog * 0.0023;
+    // The newer look (look.js): a stronger, warmer sun, a paler sky's light, and haze in the air
+    const fresh = look.on && !this.quality?.toon;
+    air.amount.value = fresh ? light.air * (1 - 0.6 * fog) : 0;
+    this.hemi.groundColor.set(fresh ? light.ground : 0x5b6e3c);
+    if (fresh) {
+      this.sun.color.setRGB(...light.sunColour).lerp(c.setRGB(1, 0.6, 0.34), low * 0.85 * 0.5);
+      this.sunBase *= light.sun;
+      this.sun.intensity = this.sunBase * (1 - 0.75 * clouds.veil.value);
+      this.hemi.color.set(light.skyColour).lerp(c.setRGB(0.96, 0.82, 0.72), low * 0.3);
+      this.hemi.intensity *= light.sky;
+      // (under cloud the light is white, not blue: olive turf in blue light goes a plain green)
+      const grey = THREE.MathUtils.smoothstep(cloud, 0.35, 1);
+      this.hemi.color.lerp(c.setRGB(...light.cloudy), grey);
+      turf.sunny.value = 0.6 * (1 - grey); turf.cloudy.value = grey;
+      this.renderer.toneMappingExposure *= light.exposure;
+      fc.lerp(c.set(light.fog).multiplyScalar(0.55 + 0.45 * dim), (1 - low * 0.6) * (1 - cloud * 0.5));
+      fc.lerp(c.set(0xb9bdb8).multiplyScalar(0.55 + 0.45 * dim), grey * 0.8);
+    }
     haze.sunDir.value.copy(SUN_DIR);
     if (this.canopyBounds) { const b = this.canopyBounds; canopyOffset.value.set((-SUN_DIR.x * 8) / (b.maxX - b.minX), (SUN_DIR.z * 8) / (b.maxZ - b.minZ)); }
     this.updateImpostorLight();
@@ -2987,6 +3016,18 @@ export class CourseScene {
     const straw = Math.min(1, Math.max(0, (noise(x * 0.03 + 11, z * 0.03 - 4) * 0.5 + 0.5) * 0.75 + (noise(x * 0.14 + 2, z * 0.14 - 8) * 0.5 + 0.5) * 0.4 - 0.08));
     const v = (0.88 + Math.random() * 0.24) * (Math.random() < 0.12 ? 0.75 : 1);
     const tint = [0.74 + straw * 0.5, 0.97 + straw * 0.06, 0.6 + straw * 0.18];
+    if (look.on) {
+      // (the newer look: drifts of amber fescue through short green meadow)
+      const gold = THREE.MathUtils.smoothstep(straw, 0.44, 0.8), mix2 = (a, b) => (a + (b - a) * gold) * v;
+      c.setRGB(mix2(0.21, 0.56), mix2(0.33, 0.43), mix2(0.045, 0.07));
+      // (wildflowers, white and lavender, in patches in the greener parts)
+      if (noise(x * 0.09 + 21, z * 0.09 + 13) > 0.02 && Math.random() < 0.45 * (1 - gold * 0.8)) {
+        const lilac = Math.random() < 0.4;
+        c.setRGB(lilac ? 0.66 : 1, lilac ? 0.48 : 1, lilac ? 1 : 0.92);
+        return { kind: 4, h: 0.45 + Math.random() * 0.25 };
+      }
+      return { kind: kind === 1 && Math.random() > gold ? 2 : kind, h: h * (0.55 + 0.35 * gold) };
+    }
     c.setRGB(col[0] * tint[0] * v, col[1] * tint[1] * v, col[2] * tint[2] * v * 0.92, THREE.SRGBColorSpace);
     return { kind, h };
   }
@@ -3037,15 +3078,15 @@ export class CourseScene {
       q.setFromAxisAngle(up, Math.random() * 6.28);
       m.compose(p.copy(T(x, y - 0.03, z)), q, sc.set(wide, h, wide * (0.85 + Math.random() * 0.3)));
       const fk = `${Math.floor(x / FAR)},${Math.floor(z / FAR)}`;
-      if (!farTiles.has(fk)) farTiles.set(fk, NATIVE_KINDS.map(() => []));
+      if (!farTiles.has(fk)) farTiles.set(fk, CLUMPS.map(() => []));
       farTiles.get(fk)[kind].push(m.clone(), c.clone());
       n++;
     }
     this.nativeMat = grassMaterial({ sway: 0.035 }); // (tall clumps sway in the wind)
-    this.nativeMat.envMapIntensity = 0.5;
+    this.nativeMat.envMapIntensity = look.on ? 0.12 : 0.5; // (the sky mirrored in straw greys it)
     this.nativeClumps = 0; this.nativeFar = [];
-    const liteGeos = NATIVE_KINDS.map((kind) => nativeClumpGeometry(kind, true));
-    for (const lists of farTiles.values()) NATIVE_KINDS.forEach((kind, i) => {
+    const liteGeos = CLUMPS.map((kind) => nativeClumpGeometry(kind, true));
+    for (const lists of farTiles.values()) CLUMPS.forEach((kind, i) => {
       const list = lists[i], count = list.length / 2;
       if (!count) return;
       const mesh = grassMesh(liteGeos[i], this.nativeMat, Math.max(SHARED_INSTANCES, count)); // (see SHARED_INSTANCES)
@@ -3076,7 +3117,7 @@ export class CourseScene {
       const { kind, h: h0 } = this.nativeClump(x, z, this.nativeColour(x, z), c), h = h0 * (this.grassScale?.native ?? 1);
       const tk = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
       let tile = tiles.get(tk);
-      if (!tile) tiles.set(tk, (tile = { x: (Math.floor(x / TILE) + 0.5) * TILE, z: (Math.floor(z / TILE) + 0.5) * TILE, kinds: [[], [], [], []] }));
+      if (!tile) tiles.set(tk, (tile = { x: (Math.floor(x / TILE) + 0.5) * TILE, z: (Math.floor(z / TILE) + 0.5) * TILE, kinds: CLUMPS.map(() => []) }));
       tile.kinds[kind].push(x, y, z, h, c.r, c.g, c.b);
       n++;
     }
@@ -3084,7 +3125,7 @@ export class CourseScene {
     // reach, their data copied in whenever the tiles in reach change (updateNativeTiles). New
     // objects coming into view stall the renderer while it sets them up, so none ever do.
     this.nativeTiles = [];
-    const most = [0, 0, 0, 0];
+    const most = CLUMPS.map(() => 0);
     for (const tile of tiles.values()) {
       tile.data = tile.kinds.map((list, kind) => {
         const n = list.length / 7;
@@ -3109,17 +3150,17 @@ export class CourseScene {
     // there's no visible line. Each set only gets the tiles that can hold clumps in its band.
     const part = (lite, reach) => {
       const mat = nativeNearMaterial(lite);
-      mat.envMapIntensity = 0.5;
+      mat.envMapIntensity = look.on ? 0.12 : 0.5;
       // (room for every tile that can be in reach at once: a 24 m grid within reach + 17 m)
       const inReach = Math.ceil((Math.PI * (reach + TILE) ** 2) / TILE ** 2);
-      return NATIVE_KINDS.map((kind, i) => {
+      return CLUMPS.map((kind, i) => {
         const cap = Math.max(1, Math.min(most[i] * inReach, 180000));
         const g = new THREE.BufferGeometry(), base = nativeClumpGeometry(kind, lite);
         for (const [name, attr] of Object.entries(base.attributes)) g.setAttribute(name, attr);
         g.setAttribute('origin', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4));
         const mesh = grassMesh(g, mat, cap);
         mesh.count = 0; mesh.frustumCulled = false;
-        for (const a of [mesh.instanceMatrix, mesh.instanceColor, g.attributes.origin]) a.setUsage(THREE.DynamicDrawUsage);
+        // (not marked as changing: three.js would send all of it, 25 MB, every frame. fillNative says when)
         mesh.layers.set(1);
         this.courseGroup.add(mesh);
         return mesh;
@@ -3257,7 +3298,7 @@ export class CourseScene {
         const gi = k % G, gj = Math.floor(k / G);
         cell.set([((gi + Math.random()) / G) * SIDE, ((gj + Math.random()) / G) * SIDE, Math.random(), Math.random()], k * 4);
       }
-      const base = tuftGeometry({ blades: nb, spread: 0.5 });
+      const base = tuftGeometry(look.on ? { blades: nb + 4, spread: 0.75, width: [0.03, 0.055], lean: [0.2, 0.75], dry: 0.05 } : { blades: nb, spread: 0.5 });
       const g = new THREE.BufferGeometry();
       for (const [name, attr] of Object.entries(base.attributes)) g.setAttribute(name, attr);
       g.setAttribute('cell', new THREE.InstancedBufferAttribute(cell, 4));
@@ -3282,7 +3323,7 @@ export class CourseScene {
     if (!this.grass) {
       const mat = grassMaterial();
       this.applyEnvIntensity(mat);
-      const geo = tuftGeometry({ blades: this.quality?.blades ?? 8 }), count = this.quality?.grass ?? 20000;
+      const geo = tuftGeometry({ blades: this.quality?.blades ?? 8, ...(look.on ? { spread: 0.6, width: [0.03, 0.055], lean: [0.2, 0.75], dry: 0.05 } : {}) }), count = this.quality?.grass ?? 20000;
       [this.grass, this.grassBack] = [0, 1].map(() => {
         const mesh = grassMesh(geo, mat, count);
         mesh.frustumCulled = false; mesh.count = 0;
@@ -3325,7 +3366,7 @@ export class CourseScene {
       // Rough stands clearly taller than the cut grass around the fairways and greens
       // (shrinking into the ground over the last 12 m, so the edge of the area fades out)
       const fadeOut = Math.min(1, (42 - r) / 12);
-      const h = ((s === 'deeprough' || s === 'native' ? 0.08 : 0.055) + Math.random() * (s === 'rough' || s === 'oob' ? 0.04 : 0.06)) * fadeOut * (0.85 + 0.9 * near) * (this.grassScale?.rough ?? 0.8) / 1.1;
+      const h = (look.on ? 0.62 : 1) * ((s === 'deeprough' || s === 'native' ? 0.08 : 0.055) + Math.random() * (s === 'rough' || s === 'oob' ? 0.04 : 0.06)) * fadeOut * (0.85 + 0.9 * near) * (this.grassScale?.rough ?? 0.8) / 1.1;
       q.setFromAxisAngle(up, Math.random() * 6.28);
       m.compose(p.copy(T(x, y - 0.004, z)), q, sc.set(h * (1.2 + Math.random() * 0.8), h, h * (1.2 + Math.random() * 0.8)));
       mesh.setMatrixAt(job.n, m);
@@ -3375,6 +3416,7 @@ export class CourseScene {
     }
     const tgt = s === 'native' ? [0.4, 0.62, 0.24] : [0.25, 0.33, 0.18]; // (the rough's dark, slightly blue green)
     const v = (0.85 + Math.random() * 0.3) * shade;
+    if (look.on) { const b = turf.blade.value, w = 0.88 + Math.random() * 0.24; return c.setRGB(b.x * w, b.y * w, b.z * w); }
     return c.setRGB(tgt[0] * v, tgt[1] * v, tgt[2] * v, THREE.SRGBColorSpace);
   }
 
@@ -4017,7 +4059,8 @@ function preloadTextures() {
 function pathMaterial(paved) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2 * depthSign, polygonOffsetUnits: 4 * depthSign });
   const grain = texture(groundTexture('asphalt'), positionWorld.xz.mul(0.35)).rgb.div(vec3(...GROUND_MEAN.asphalt));
-  const base = paved ? vec3(0.36, 0.355, 0.33) : vec3(0.42, 0.355, 0.27);
+  const base = !paved ? vec3(0.42, 0.355, 0.27) : look.on ? vec3(0.56, 0.5, 0.41) : vec3(0.36, 0.355, 0.33);
+  if (look.on) m.envMapIntensity = 0.3;
   const edge = smoothstep(0.82, 1, abs(uv().x.mul(2).sub(1))).mul(0.2).oneMinus();
   m.colorNode = base.mul(mix(vec3(1), grain, 0.45)).mul(edge);
   return m;
@@ -4032,7 +4075,8 @@ function pathMaterial(paved) {
 // fading into the water's own colour with depth (more so in murky ponds and after rain), with
 // sunlight dancing on it, and the mirror image of the banks, trees and sky on top, strongest at a
 // low angle. Rings spread where a ball splashes in or a fish rises.
-function waterMaterial(env, reflection, waves = null, depth = null) {
+// fresh: the newer look's pond, a deep clear blue, its mirror a little darker and bluer than the sky
+function waterMaterial(env, reflection, waves = null, depth = null, fresh = false) {
   // (with a depth map: drawn over what's below, without hiding it - the fish and turtles in it are
   // drawn after it, see pond.js)
   const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.06, metalness: 0, ior: 1.33, transparent: !!depth, depthWrite: !depth });
@@ -4065,7 +4109,7 @@ function waterMaterial(env, reflection, waves = null, depth = null) {
   // the banks and paths in the wrong places - so there the sky's reflection instead)
   const sky = vec3(0.42, 0.52, 0.62).mul(creek.sun.mul(0.7).add(0.3));
   const mirror = reflection ? (reflection.uvNode = reflection.uvNode.add(n.xy.mul(0.018)),
-    mix(sky, reflection.rgb.mul(0.92), smoothstep(0.12, 0.03, abs(positionWorld.y.sub(mirrorLevel))))) : null;
+    mix(sky, reflection.rgb.mul(0.92), smoothstep(0.12, 0.03, abs(positionWorld.y.sub(mirrorLevel)))).mul(fresh ? turf.mirror : vec3(1))) : null;
   if (!depth) {
     // (no depth map: deep water colour, greener close up, darker further away)
     const dist = distance(cameraPosition, positionWorld);
@@ -4085,7 +4129,7 @@ function waterMaterial(env, reflection, waves = null, depth = null) {
   // take out everything and glow a dull green)
   const absorb = pondAbsorb(murk);
   const through = exp(absorb.mul(path).negate());
-  const glow = pondGlow(murk).mul(creek.sun.mul(0.6).add(0.4));
+  const glow = (fresh ? mix(turf.pond, pondGlow(1), murk.mul(0.35)) : pondGlow(murk)).mul(creek.sun.mul(0.6).add(0.4));
   const bedAt = positionWorld.sub(toEye.mul(path)).xz.mul(0.7);
   const dancing = caustic(bedAt, time.mul(0.45)).add(caustic(bedAt.mul(1.6).add(15), time.mul(0.33)).mul(0.45))
     .mul(smoothstep(0.05, 0.4, deep)).mul(smoothstep(60, 15, distance(cameraPosition, positionWorld)))
@@ -4294,6 +4338,8 @@ function flowingWaterMaterial(env) {
 // different for each clump)
 const NATIVE_FADE = { FULL: 22, R: 44, SPLIT: 15, JITTER: 6 };
 const NATIVE_FAR_TILE = 160; // (m: the distant tall grass, see addNativeGrass)
+// (the newer look's meadows have wildflowers too)
+const CLUMPS = look.on ? [...NATIVE_KINDS, 'flower'] : NATIVE_KINDS;
 function nativeNearMaterial(lite = false) {
   const o = attribute('origin', 'vec4');
   return grassMaterial({
@@ -4314,7 +4360,7 @@ function nativeNearMaterial(lite = false) {
 const carpetBall = uniform(new THREE.Vector3(0, -1e6, 0));
 function roughCarpetMaterial(map, { minX, maxZ, w, h, hmin, SIDE, R = 16, inner = 0, wide = 1, surf = null, bounds = null }) {
   const cell = attribute('cell', 'vec4');
-  const look = (cx, cz) => {
+  const spotAt = (cx, cz) => {
     const fx = cx.sub(minX).sub(0.5), fz = float(maxZ).sub(cz).sub(0.5);
     const i0 = floor(fx), j0 = floor(fz), u = fx.sub(i0), v = fz.sub(j0);
     const at = (di, dj) => texture(map, vec2(i0.add(di + 0.5).div(w), j0.add(dj + 0.5).div(h))).level(0);
@@ -4348,7 +4394,7 @@ function roughCarpetMaterial(map, { minX, maxZ, w, h, hmin, SIDE, R = 16, inner 
   const camX = cameraPosition.x.negate(), camZ = cameraPosition.z;
   const sx = cell.x.add(floor(camX.sub(cell.x).div(SIDE).add(0.5)).mul(SIDE));
   const sz = cell.y.add(floor(camZ.sub(cell.y).div(SIDE).add(0.5)).mul(SIDE));
-  const spot = look(sx, sz);
+  const spot = spotAt(sx, sz);
   const at = vec3(sx.negate(), spot.y.sub(0.01), sz);
   const camD = distance(at, cameraPosition);
   // (an outer ring grows in where the one inside it fades out)
@@ -4359,7 +4405,7 @@ function roughCarpetMaterial(map, { minX, maxZ, w, h, hmin, SIDE, R = 16, inner 
   const clear = smoothstep(0.1, 0.35, distance(vec2(sx.negate(), sz), carpetBall.xz));
   // (where it's thinner, fewer tufts as well as shorter ones)
   const present = step(fract(cell.w.mul(7.31)), smoothstep(0.25, 0.6, spot.amount).mul(0.35).add(0.65)).mul(isRough(sx, sz));
-  const hgt = spot.amount.mul(0.26).mul(roughScale.div(1.1)).mul(cell.z.mul(0.5).add(0.75)).mul(fade).mul(clear).mul(present);
+  const hgt = spot.amount.mul(look.on ? 0.12 : 0.26).mul(roughScale.div(1.1)).mul(cell.z.mul(0.5).add(0.75)).mul(fade).mul(clear).mul(present);
   const turn = cell.w.mul(6.283), cs = cos(turn), sn = sin(turn);
   const m = grassMaterial({
     sway: 0.006,
@@ -4374,7 +4420,10 @@ function roughCarpetMaterial(map, { minX, maxZ, w, h, hmin, SIDE, R = 16, inner 
     const ground = texture(surf.colorTex, vec2(sx.sub(bounds.minX).div(bounds.maxX - bounds.minX), sz.sub(bounds.minZ).div(bounds.maxZ - bounds.minZ))).level(0).rgb;
     green = mix(green, ground.mul(0.75), 0.45);
   }
-  m.colorNode = green.mul(attribute('color', 'vec3')).mul(spot.shade).mul(cell.z.mul(0.3).add(0.85));
+  // (the newer look: the ground's own colour and patches, root and tip closer together, so the blades
+  // belong to the ground they stand on)
+  m.colorNode = look.on ? turf.blade.mul(underCloud).mul(sunBehind(normalize(cameraPosition.sub(at)), haze.sunDir)).mul(mix(vec3(1), attribute('color', 'vec3'), 0.6)).mul(roughPatches(vec2(sx.negate(), sz))).mul(spot.shade.mul(0.4).add(0.6)).mul(cell.z.mul(0.24).add(0.88))
+    : green.mul(attribute('color', 'vec3')).mul(spot.shade).mul(cell.z.mul(0.3).add(0.85));
   return m;
 }
 
@@ -4880,7 +4929,8 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
   const dirTex = new THREE.CanvasTexture(mowDirs.fairway), dirTexG = new THREE.CanvasTexture(mowDirs.green);
   dirTex.colorSpace = dirTexG.colorSpace = THREE.NoColorSpace;
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
-  material.envMapIntensity = 0.4;
+  const fresh = look.on && !toon;
+  material.envMapIntensity = fresh ? 0.25 : 0.4;
   material.userData.surfaceTex = { maskTex, shoreTex, hasSand, hasGreens, colorTex: map };
   // Woods beyond about 100 m - where trees are drawn as pictures, which cast no shadows - sit in
   // their own shade (the canopy's cover, see paintCanopy). Nearer, the trees' real shadows do it.
@@ -4986,6 +5036,15 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
       .add(vec3(0.074, 0.136, 0.026).mul(mix(1, shadeSoft, 0.12)).mul(wg))
       .add(vec3(0.52, 0.41, 0.25).mul(mix(1, shadeSoft, 0.2)).mul(ws))
       .add(vec3(lum.mul(1.05)).mul(wp));                                    // pavement: the photo, greyed
+    // (the newer look's own colours, with a little of the photo's light and shade and soft patches)
+    const mottled = fresh ? { rough: roughPatches(positionWorld.xz), mown: mownPatches(positionWorld.xz) } : null;
+    const facingSun = fresh ? sunBehind(normalize(cameraPosition.sub(positionWorld)), haze.sunDir) : null;
+    const gradedNew = !fresh ? null : turf.fairway.mul(facingSun).mul(underCloudMown).mul(mottled.mown).mul(mix(1, shadeSoft, 0.4)).mul(wf.sub(fringe))
+      .add(turf.fringe.mul(facingSun).mul(underCloudMown).mul(mottled.mown).mul(mix(1, shadeSoft, 0.3)).mul(fringe))
+      .add(mix(turf.rough, turf.native, texture(dirTexG, vUv).b).mul(facingSun).mul(underCloud).mul(mottled.rough).mul(mix(1, shadeSoft, 0.6)).mul(wr))
+      .add(turf.green.mul(facingSun).mul(underCloudMown).mul(mix(1, shadeSoft, 0.15)).mul(wg))
+      .add(turf.sand.mul(mix(1, shadeSoft, 0.2)).mul(ws))
+      .add(vec3(0.4, 0.375, 0.335).mul(wp));
     // Fairways, greens and sand are fully graded (no photo detail); the rough mostly, and fully
     // where the photo is pale (sand or bare ground in the picture that the map puts in the rough
     // would otherwise show as a grey halo, e.g. round a bunker drawn a little off)
@@ -4993,12 +5052,12 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
     // over a few metres (so a bunker drawn a little off still gets the rough's colour round it):
     // there the photo shows through instead of the game's green
     const bare = bareGround(texture(map, vUv).level(softLevel).rgb).mul(aridGround);
-    const roughW = wr.mul(mix(0.85, 1, smoothstep(0.25, 0.45, lum))).mul(bare.oneMinus());
+    const roughW = wr.mul(fresh ? float(1) : mix(0.85, 1, smoothstep(0.25, 0.45, lum))).mul(bare.oneMinus());
     // (with the photo's colours on the grass, the game's colours only a light tint - enough that the
     // mapped edges still show - over the photo's own; sand and paths stay the game's)
     const part = (u) => mix(float(1), float(0.22), u);
     const grassAmt = wf.mul(part(photoSurfaces.fairway)).add(roughW.mul(part(photoSurfaces.rough))).add(wg.mul(part(photoSurfaces.green))).mul(wild.oneMinus());
-    const col = mix(base, graded, grassAmt.add(ws).add(wp.mul(0.7))).toVar();
+    const col = mix(base, fresh ? gradedNew : graded, grassAmt.add(ws).add(wp.mul(0.7))).toVar();
 
     const q = positionWorld.xz;
     const camD = distance(cameraPosition, positionWorld);
@@ -5012,14 +5071,14 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
       const m = vec3(...GROUND_MEAN[name]);
       return clamp(mix(vec3(dot(c, LUMA).div(dot(m, LUMA))), c.div(m), 0.3), 0.25, 2.5);
     };
-    const dF = mix(ratio('lawn', 0.8), ratio('lawn', 0.21, 0.37), 0.35);
-    const dG = ratio('lawn', 1.3);
-    const dR = mix(ratio('rough', 0.6), ratio('rough', 0.15, 0.53), 0.4);
-    const dS = mix(ratio('sand', 0.35), ratio('sand', 0.09, 0.2), 0.3);
+    const dF = fresh ? mix(turfDetail('fairway', q, camD), turfDetail('fringe', q, camD), clamp(fringe.div(wf.max(1e-3)), 0, 1)) : mix(ratio('lawn', 0.8), ratio('lawn', 0.21, 0.37), 0.35);
+    const dG = fresh ? turfDetail('green', q, camD) : ratio('lawn', 1.3);
+    const dR = fresh ? turfDetail('rough', q, camD) : mix(ratio('rough', 0.6), ratio('rough', 0.15, 0.53), 0.4);
+    const dS = fresh ? turfDetail('sand', q, camD) : mix(ratio('sand', 0.35), ratio('sand', 0.09, 0.2), 0.3);
     const dP = ratio('asphalt', 0.6);
     const blend = dF.mul(wf).add(mix(dR, dS, bare).mul(wr)).add(dG.mul(wg)).add(dS.mul(ws)).add(dP.mul(wp));
     // Rough reads clumpier, greens the most even, and raked sand smoother than its wind-rippled photo
-    const amount = near.mul(strength).mul(float(1).add(wr.mul(0.2)).sub(wg.mul(0.4)).sub(ws.mul(0.55)));
+    const amount = fresh ? near.mul(0.85) : near.mul(strength).mul(float(1).add(wr.mul(0.2)).sub(wg.mul(0.4)).sub(ws.mul(0.55)));
     col.mulAssign(mix(vec3(1), blend, amount));
     // Broad patchiness in the rough, visible from far away too
     const patchy = dot(texture(groundTexture('rough'), q.mul(0.011)).rgb, LUMA).div(dot(vec3(...GROUND_MEAN.rough), LUMA));
@@ -5045,7 +5104,7 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
       return options.reduce((acc, v, i) => (i === 0 ? v : select(id.greaterThan(i - 0.5), v, acc)));
     };
     const facingF = abs(dot(view, alongF)).mul(0.55).add(0.45), facingG = abs(dot(view, alongG)).mul(0.55).add(0.45);
-    const fairwayFade = smoothstep(2, 14, camD).mul(smoothstep(250, 600, camD).oneMinus());
+    const fairwayFade = (fresh ? smoothstep(6, 45, camD) : smoothstep(2, 14, camD)).mul(smoothstep(250, 600, camD).oneMinus());
     const greenFade = smoothstep(1, 6, camD).mul(smoothstep(60, 180, camD).oneMinus());
     // (the collar round each green is mown plain, so the fairway stripes stop at it)
     const collar = smoothstep(0.24, 0.3, texture(shoreTex, vUv).g);
@@ -5053,7 +5112,7 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
     // of fairway mown different ways meet near a green: the stripes would bend into swirls)
     const turnRate = length(fwidth(dcF)).div(length(fwidth(q)).max(1e-4));
     const steady = smoothstep(0.04, 0.12, turnRate).oneMinus();
-    const mow = wf.mul(pattern(alongF, MOW_WIDTH.fairway, mowPattern.fairway)).mul(0.085).mul(facingF).mul(fairwayFade).mul(collar.oneMinus()).mul(steady)
+    const mow = wf.mul(pattern(alongF, MOW_WIDTH.fairway, mowPattern.fairway)).mul(fresh ? turf.mow : float(0.085)).mul(facingF).mul(fairwayFade).mul(collar.oneMinus()).mul(steady)
       .add(wg.mul(pattern(alongG, MOW_WIDTH.green, mowPattern.green)).mul(0.05).mul(facingG).mul(greenFade));
 
     // Muddy bank at the waterline: bare earth from the water's edge out to about a metre (wider
@@ -5079,7 +5138,7 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
     const acrossR = vec2(alongF.y.negate(), alongF.x);
     const rakeWave = sin(dot(q, alongF).mul(0.9)).mul(0.05).add(sin(dot(q, alongF).mul(0.23).add(2.1)).mul(0.12));
     const groove = smoothstep(-0.3, 0.9, sin(dot(q, acrossR).add(rakeWave).div(0.05).mul(PI))).mul(2).sub(1);
-    const rake = ws.mul(groove).mul(0.07).mul(smoothstep(4, 25, camD).oneMinus());
+    const rake = ws.mul(groove).mul(fresh ? 0.03 : 0.07).mul(smoothstep(4, 25, camD).oneMinus());
     // The bunker's edge, as on a well-kept course: the turf stays green right up to a crisp lip
     // (just a little shadow in the last 30 cm or so), then the cut edge shows as a band of dark
     // soil about 20 cm wide (wider and narrower along the edge, as the sand has been pushed up
@@ -5092,7 +5151,7 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
     const soil = hasSand ? ws.mul(smoothstep(float(0.5).add(soilW.mul(0.6)), float(0.5).add(soilW).add(fwidth(sb).max(0.004)), sb).oneMinus()) : float(0);
     const face = ws.mul((hasSand ? smoothstep(0.52, 0.66, sb) : smoothstep(0.8, 0.97, sb)).oneMinus()).mul(0.2);
     // (warm dark earth, only a hint of the mud texture's grain: more, and its pale grit reads as gaps)
-    const soilCol = vec3(0.085, 0.055, 0.03).mul(mix(vec3(1), ratio('mud', 0.9), 0.25));
+    const soilCol = (fresh ? vec3(0.17, 0.115, 0.06) : vec3(0.085, 0.055, 0.03)).mul(mix(vec3(1), ratio('mud', 0.9), 0.25));
     const ground = col.mul(mow.add(1)).mul(rake.mul(face.mul(4).oneMinus().max(0)).add(1)).mul(lip.oneMinus()).mul(face.oneMinus());
     // Under water, near the camera: a bed of rounded stones (about 30 cm) and pebbles (about 9 cm)
     // over gritty gravel, with dark silt in the gaps - greys and browns, each stone lighter in the
@@ -5142,7 +5201,8 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
     // (Cart paths and bunkers go without: WebGPU allows 16 textures per shader - with the shadow
     // and sky maps this shader is at that limit, and one more makes the whole ground fail to draw.
     // Asphalt is smooth enough, and raked sand gets its grooves from the colour.)
-    const nb = nt('lawn', 0.8).mul(wf.add(wg)).add(nt('rough', 0.6).mul(wr)).add(vec3(0.5, 0.5, 1).mul(ws.add(wp)));
+    const nb = (fresh ? turfNormal('fairway', q).mul(wf).add(turfNormal('green', q).mul(wg)).add(turfNormal('rough', q).mul(wr))
+      : nt('lawn', 0.8).mul(wf.add(wg)).add(nt('rough', 0.6).mul(wr))).add(vec3(0.5, 0.5, 1).mul(ws.add(wp)));
     const near = smoothstep(15, 160, distance(cameraPosition, positionWorld)).oneMinus();
     // (the muddy bank by the water is smoother than turf, and raked sand than wind-rippled sand)
     const sh = texture(shoreTex, vUv).r;

@@ -3,7 +3,8 @@
 // A tuft is built about 1 unit tall; each instance scales it to its real height.
 
 import * as THREE from 'three/webgpu';
-import { float, vec3, sin, cos, time, instanceIndex, positionLocal, uniform, attribute } from 'three/tsl';
+import { normalViewGeometry, float, vec3, sin, cos, time, instanceIndex, positionLocal, uniform, attribute } from 'three/tsl';
+import { look, underCloud } from './look.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Wind speed (m/s) the grass sways in; set from the weather
@@ -128,6 +129,9 @@ export function grassMesh(geo, mat, count) {
 export function grassMaterial({ sway = 0.006, place = null } = {}) {
   const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
   m.envMapIntensity = 0.35; // (reflecting more sky turns the blades blue-green against the ground)
+  // (three.js turns a normal round on the back of a face: blades seen from behind were lit as if
+  // they faced the ground, and stood out nearly black)
+  if (look.on) { m.normalNode = normalViewGeometry; m.colorNode = underCloud; }
   // Sway: gusts roll across the grass as waves (by position; three.js has already placed each tuft
   // in the scene when positionNode runs, so positionLocal is in metres), plus a little of each
   // tuft's own rhythm. Further and faster in wind.
@@ -148,7 +152,15 @@ export function grassMaterial({ sway = 0.006, place = null } = {}) {
 // lite: fewer blades, for the far reaches of an area
 export const NATIVE_KINDS = ['bunch', 'seed', 'leafy', 'lodged'];
 export function nativeClumpGeometry(kind, lite = false) {
-  const k = lite ? 0.45 : 1, n = (b) => Math.max(5, Math.round(b * k));
+  const geo = clumpGeometry(kind, lite);
+  // (the newer look: darker down in the clump, brighter at the tips, so clumps stand apart)
+  if (look.on && kind !== 'flower') { const a = geo.attributes.color.array; for (let i = 0; i < a.length; i++) a[i] = a[i] ** 1.8 * 1.25; }
+  return geo;
+}
+function clumpGeometry(kind, lite) {
+  // (the newer look: finer blades, more of them, so an area reads as grass, not leaves)
+  const thin = look.on ? 0.5 : 1, wide = (a, b) => [a * thin, b * thin];
+  const k = (lite ? 0.45 : 1) * (look.on ? 1.35 : 1), n = (b) => Math.max(5, Math.round(b * k));
   const strip = (x0, z0, lx, lz, H, w, colBase, colTop) => {
     // a thin upright stalk as two crossed strips, so it shows from every side
     const parts = [];
@@ -162,20 +174,50 @@ export function nativeClumpGeometry(kind, lite = false) {
     }
     return parts;
   };
-  if (kind === 'bunch') return tuftGeometry({ blades: n(20), spread: 0.32, lean: [0.25, 0.7], height: [0.6, 1.0], width: [0.022, 0.036], dry: 0.45 });
-  if (kind === 'leafy') return tuftGeometry({ blades: n(12), spread: 0.28, lean: [0.3, 0.75], height: [0.5, 0.85], width: [0.05, 0.08], dry: 0.08 });
-  if (kind === 'lodged') return tuftGeometry({ blades: n(17), spread: 0.45, lean: [0.8, 1.3], height: [0.35, 0.65], width: [0.028, 0.045], dry: 0.55 });
+  // (a seed head that tapers to a point at both ends, as two crossed diamonds)
+  const spike = (x0, z0, lx, lz, H, w) => [[1, 0], [0, 1]].map(([ux, uz]) => {
+    const p = (t, s) => [x0 + lx * H * t + ux * w * s, H * t, z0 + lz * H * t + uz * w * s];
+    const g = new THREE.BufferGeometry(), low = [1.0, 0.92, 0.7], high = [1.2, 1.1, 0.85];
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...p(0, 0), ...p(0.4, -1), ...p(0.4, 1), ...p(0.4, -1), ...p(1, 0), ...p(0.4, 1)], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute([...low, ...low, ...low, ...low, ...high, ...low], 3));
+    return g;
+  });
+  // (wildflowers: low feathery leaves in their own green, and small round heads on thin stalks. The
+  // clump's colour only tints them, so it should be near white)
+  if (kind === 'flower') {
+    const leaves = tuftGeometry({ blades: n(12), spread: 0.3, lean: [0.2, 0.6], height: [0.2, 0.5], width: [0.02, 0.035], dry: 0 }), c = leaves.attributes.color;
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * 0.3, c.getY(i) * 0.4, c.getZ(i) * 0.15);
+    leaves.deleteAttribute('bend');
+    const parts = [leaves];
+    for (let i = 0; i < n(5); i++) {
+      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.28, H = 0.6 + Math.random() * 0.4;
+      const x0 = Math.cos(a) * r, z0 = Math.sin(a) * r, lx = (Math.random() - 0.5) * 0.25, lz = (Math.random() - 0.5) * 0.25;
+      parts.push(...strip(x0, z0, lx, lz, H, 0.002, [0.13, 0.19, 0.06], [0.2, 0.28, 0.1]));
+      const head = new THREE.OctahedronGeometry(0.017 + Math.random() * 0.009).scale(1, 1.7, 1).translate(x0 + lx * H, H, z0 + lz * H);
+      head.deleteAttribute('uv');
+      const p = head.attributes.position, col = [], nor = [];
+      for (let k = 0; k < p.count; k++) { const w = p.getY(k) < H - 0.002 ? 0.55 : 0.9; col.push(w, w, w); nor.push(0, 1, 0); }
+      head.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); head.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      parts.push(head);
+    }
+    return addBend(mergeGeometries(parts));
+  }
+  if (kind === 'bunch') return tuftGeometry({ blades: n(20), spread: 0.32, lean: [0.25, 0.7], height: [0.6, 1.0], width: wide(0.022, 0.036), dry: 0.45 });
+  if (kind === 'leafy') return tuftGeometry({ blades: n(12), spread: 0.28, lean: [0.3, 0.75], height: [0.5, 0.85], width: wide(0.05, 0.08), dry: 0.08 });
+  if (kind === 'lodged') return tuftGeometry({ blades: n(17), spread: 0.45, lean: [0.8, 1.3], height: [0.35, 0.65], width: wide(0.028, 0.045), dry: 0.55 });
   // seed: a tuft of fine blades, plus stalks standing above it with seed heads
-  const base = tuftGeometry({ blades: n(12), spread: 0.25, lean: [0.15, 0.5], height: [0.5, 0.8], width: [0.02, 0.032], dry: 0.4 });
+  const base = tuftGeometry({ blades: n(12), spread: 0.25, lean: [0.15, 0.5], height: [0.5, 0.8], width: wide(0.02, 0.032), dry: 0.4 });
   base.deleteAttribute('bend');
   const parts = [base];
   for (let i = 0; i < n(7); i++) {
     const a = Math.random() * Math.PI * 2, r = Math.random() * 0.18, H = 0.95 + Math.random() * 0.35;
     const lx = Math.cos(a) * (0.05 + Math.random() * 0.12), lz = Math.sin(a) * (0.05 + Math.random() * 0.12);
     const x0 = Math.cos(a) * r, z0 = Math.sin(a) * r;
-    parts.push(...strip(x0, z0, lx, lz, H, 0.006, [0.55, 0.55, 0.42], [1.05, 0.98, 0.72]));
+    parts.push(...strip(x0, z0, lx, lz, H, look.on ? 0.0022 : 0.006, [0.55, 0.55, 0.42], [1.05, 0.98, 0.72]));
     // the seed head: a slim spike at the top of the stalk, paler and wider than the stalk
-    const head = strip(x0 + lx * H, z0 + lz * H, lx * 0.6, lz * 0.6, 0.12 + Math.random() * 0.06, 0.016, [1.15, 1.05, 0.75], [1.3, 1.18, 0.85]);
+    const head = look.on ? spike(x0 + lx * H, z0 + lz * H, lx * 0.6, lz * 0.6, 0.14 + Math.random() * 0.08, 0.007)
+      : strip(x0 + lx * H, z0 + lz * H, lx * 0.6, lz * 0.6, 0.12 + Math.random() * 0.06, 0.016, [1.15, 1.05, 0.75], [1.3, 1.18, 0.85]);
     for (const g of head) g.translate(0, H - 0.02, 0);
     parts.push(...head);
   }

@@ -99,7 +99,11 @@ export class Flotsam {
     const cx = -camera.position.x, cz = camera.position.z, now = performance.now() / 1000;
     let nf = 0, nl = 0;
     for (const it of this.items) {
-      if (!it.alive || it.f < 0 || it.f > it.c.pts.length - 1.01) { if (!this.spawn(it, cx, cz)) continue; }
+      if (!it.alive || it.f < 0 || it.f > it.c.pts.length - 1.01) {
+        // (no stream near: look again in a moment, not every frame)
+        if (now < (it.wait || 0)) continue;
+        if (!this.spawn(it, cx, cz)) { it.wait = now + 0.2 + Math.random() * 0.2; continue; }
+      }
       const c = it.c;
       // (carried along: m/s down the stream, slower towards the banks; samples are 2 m apart)
       const v = this.at(c, it.f, c.speed) * (1 - 0.55 * it.t * it.t);
