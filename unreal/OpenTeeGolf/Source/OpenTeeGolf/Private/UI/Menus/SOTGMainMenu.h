@@ -51,7 +51,7 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary, AddOns, Mods, Clubs };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary, AddOns, Mods, Clubs, Backup };
 	// Add-ons (SOTGMainMenuAddOns.cpp): the optional parts of the game, each on or off (OTGAddOns.h).
 	// PageAddOn: the one a page belongs to (null: always there); a link to a page that's off lands on
 	// Add-ons, saying which it needs
@@ -61,6 +61,15 @@ private:
 	bool PageOn(EPage P) const;
 	void AskForAddOn(const FString& Id);
 	FString AddOnWanted;
+	// The online backup (SOTGMainMenuBackup.cpp; OTGOnlineBackup.h)
+	TSharedRef<SWidget> BackupPage();
+	void BackupTick();
+	class UOTGOnlineBackup* Backup() const;
+	int32 SeenBackup = 0, SeenBackupData = 0;
+	int32 BackupConfirm = 0;      // (asking: 1 a new code, 2 stop on this PC, 3 delete what's online)
+	bool bBackupCodeShown = false;
+	FString BackupCode;           // (as typed)
+	TSharedPtr<class SScrollBox> BackupScroll;
 	// The add-ons' walkthrough (SOTGMainMenuAddOnTour.cpp): a window over the menu, one add-on at a time -
 	// all of them for a new player, the ones added since for anyone else, all again from the Add-ons page
 	enum class ETour : uint8 { None, Welcome, Added, Again };

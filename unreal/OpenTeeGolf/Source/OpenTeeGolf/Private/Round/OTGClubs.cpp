@@ -1,6 +1,7 @@
 // See OTGClubs.h.
 
 #include "Round/OTGClubs.h"
+#include "App/OTGOnlineBackup.h"
 #include "Misc/ConfigCacheIni.h"
 
 namespace
@@ -91,12 +92,19 @@ TArray<FString> otg::clubs::Bag(const FString& Player)
 
 bool otg::clubs::HasOwn(const FString& Player) { return !Player.IsEmpty() && BagRead(Player).Num() > 0; }
 
+bool otg::clubs::Kept(const FString& Player, FString& Codes)
+{
+	Codes = FString::Join(BagRead(Player), TEXT(","));
+	return !Codes.IsEmpty();
+}
+
 void otg::clubs::SetBag(const FString& Player, const TArray<FString>& Codes)
 {
 	const TArray<FString> B = BagTidy(Codes);
 	if (!GConfig || !B.Num()) return;
 	GConfig->SetString(BagSection, *BagKey(Player), *FString::Join(B, TEXT(",")), GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
+	otg::backup::Changed();
 }
 
 void otg::clubs::ClearBag(const FString& Player)
@@ -104,6 +112,7 @@ void otg::clubs::ClearBag(const FString& Player)
 	if (!GConfig) return;
 	GConfig->RemoveKey(BagSection, *BagKey(Player), GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
+	otg::backup::Deleted(TEXT("bag"), BagKey(Player));
 }
 
 FString otg::clubs::Nearest(const TArray<FString>& Codes, double Yards)

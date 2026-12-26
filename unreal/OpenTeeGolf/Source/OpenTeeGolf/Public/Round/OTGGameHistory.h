@@ -37,4 +37,7 @@ namespace otg::gamehistory
 	// (every game kept, newest first)
 	OPENTEEGOLF_API TArray<FOTGGameRecord> List();
 	OPENTEEGOLF_API bool Clear();
+	// (the file's games as they're written, for the online backup: read, and all of them written again)
+	OPENTEEGOLF_API TArray<TSharedPtr<class FJsonValue>> Raw();
+	OPENTEEGOLF_API bool Keep(const TArray<TSharedPtr<class FJsonValue>>& All);
 }

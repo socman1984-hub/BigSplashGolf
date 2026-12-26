@@ -1,6 +1,7 @@
 // See OTGHistory.h: the round files, the numbers worked out from them, and made-up rounds for testing.
 
 #include "Round/OTGHistory.h"
+#include "App/OTGOnlineBackup.h"
 #include "Round/OTGClubs.h"
 #include "Round/OTGShotRecord.h"
 #include "Physics/OTGBallPhysics.h"
@@ -406,6 +407,7 @@ TArray<otg::history::FSaved> otg::history::List()
 bool otg::history::Delete(const FString& Path)
 {
 	HistCache().Remove(Path);
+	otg::backup::Deleted(TEXT("round"), FPaths::GetCleanFilename(Path));
 	return IFileManager::Get().Delete(*Path, false, true, true);
 }
 

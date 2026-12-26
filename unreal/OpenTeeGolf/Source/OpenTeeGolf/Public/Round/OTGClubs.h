@@ -27,6 +27,8 @@ namespace otg::clubs
 	// Player: their profile id ("" or one with no bag of their own: everyone's)
 	OPENTEEGOLF_API TArray<FString> Bag(const FString& Player);
 	OPENTEEGOLF_API bool HasOwn(const FString& Player);
+	// (as it's kept: the codes with commas; false: none of their own - "": everyone's never changed)
+	OPENTEEGOLF_API bool Kept(const FString& Player, FString& Codes);
 	OPENTEEGOLF_API void SetBag(const FString& Player, const TArray<FString>& Codes);
 	OPENTEEGOLF_API void ClearBag(const FString& Player);      // (back to everyone's; "": back to the standard one)
 	// The club in a bag whose typical carry is nearest (never the putter)

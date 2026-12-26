@@ -1,5 +1,6 @@
 #include "Round/OTGGameHistory.h"
 #include "Round/OTGHistory.h"
+#include "App/OTGOnlineBackup.h"
 #include "UI/OTGUnits.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
@@ -88,6 +89,15 @@ void otg::gamehistory::Add(const FOTGGameRecord& R)
 	G->SetArrayField(TEXT("players"), Ps);
 	TArray<TSharedPtr<FJsonValue>> All = ReadAll();
 	All.Add(MakeShared<FJsonValueObject>(G));
+	if (!Keep(All)) return;
+	UE_LOG(LogOTGGameHistory, Display, TEXT("History: %s kept (%s), %d game(s) in %s"), *R.Title, *R.Result(), All.Num(), *GamesPath());
+	otg::backup::Changed();
+}
+
+TArray<TSharedPtr<FJsonValue>> otg::gamehistory::Raw() { return ReadAll(); }
+
+bool otg::gamehistory::Keep(const TArray<TSharedPtr<FJsonValue>>& All)
+{
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetNumberField(TEXT("version"), 1);
 	Root->SetArrayField(TEXT("games"), All);
@@ -95,8 +105,7 @@ void otg::gamehistory::Add(const FOTGGameRecord& R)
 	FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Text));
 	const FString Path = GamesPath();
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
-	if (FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-		UE_LOG(LogOTGGameHistory, Display, TEXT("History: %s kept (%s), %d game(s) in %s"), *R.Title, *R.Result(), All.Num(), *Path);
+	return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
 TArray<FOTGGameRecord> otg::gamehistory::List()
@@ -143,5 +152,6 @@ TArray<FOTGGameRecord> otg::gamehistory::List()
 
 bool otg::gamehistory::Clear()
 {
+	for (const TSharedPtr<FJsonValue>& V : ReadAll()) otg::backup::Deleted(TEXT("game"), otg::backup::GameKey(V.IsValid() ? V->AsObject() : nullptr));
 	return IFileManager::Get().Delete(*GamesPath(), false, true, true);
 }

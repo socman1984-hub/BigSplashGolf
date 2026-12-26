@@ -1,6 +1,7 @@
 // The main menu's Practice and Players pages (see SOTGMainMenu.h).
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGOnlineBackup.h"
 #include "App/OTGAddOns.h"
 #include "Round/OTGKnockdown.h"
 #include "Round/OTGClubs.h"
@@ -582,6 +583,10 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Add a player"), [this]() { Draft.Add(FOTGPlayers::NewProfile(FString::Printf(TEXT("Player %d"), Draft.Num() + 1), Draft.Num())); Rebuild(); }, 15)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save the players"), [this]() {
 			Draft.RemoveAll([](const FOTGPlayerProfile& P) { return P.Name.TrimStartAndEnd().IsEmpty(); });
+			// (removed here: from the online backup too)
+			for (const FOTGPlayerProfile& P : Profiles)
+				if (!Draft.ContainsByPredicate([&](const FOTGPlayerProfile& D) { return D.Id == P.Id; })) { otg::backup::Deleted(TEXT("player"), P.Id); otg::backup::Deleted(TEXT("bag"), P.Id); }
+			otg::backup::Changed();
 			Profiles = Draft;
 			FOTGPlayers::Save(Profiles);
 			Setup.Picked.RemoveAll([&](const FString& Id) { return !Profiles.ContainsByPredicate([&](const FOTGPlayerProfile& P) { return P.Id == Id; }); });

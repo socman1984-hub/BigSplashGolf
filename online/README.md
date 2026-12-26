@@ -1,0 +1,71 @@
+# Online backup (server)
+
+The server for Big Splash Golf's **optional** online backup: a player who turns it on has their
+players, club bags, rounds and range games kept here, and on every PC they enter their sync code on.
+A [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1 (SQLite) database.
+
+**Not on Cloudflare yet.** The game's side is `OTGOnlineBackup.cpp` in `unreal/`; it stays hidden until it has
+a server's address. To try it with this one, run it (below) and start the game with
+`-onlinebackup=http://127.0.0.1:8791`. GPL-3.0-or-later, as the course helper.
+
+## Run it on this PC
+
+Node 22 or newer. In this folder:
+
+    npm install
+    npm test          # the real config and migrations, in Cloudflare's local runtime
+    npm run db        # make the local database (once, and after a new migration)
+    npm run dev       # http://127.0.0.1:8791
+
+Nothing here goes online. The local database is in `.wrangler/`.
+
+## The calls
+
+JSON both ways. All but the first want `Authorization: Bearer <sync code>`; an error is
+`{ error, message }`.
+
+| Call | What it does |
+|---|---|
+| `POST /v1/account` | A new account: `{ account, code }`. The code is shown this once: only its hash is kept |
+| `GET /v1/account` | Is this code right, and how much is kept: `{ account, created, rev, items, bytes }` |
+| `DELETE /v1/account` | Everything of theirs, gone |
+| `POST /v1/account/code` | A new code; the old one stops working |
+| `POST /v1/push` | Save or delete up to 10 items: `{ from, rev, items: [{ kind, key, saved }] }` |
+| `GET /v1/changes?since=N` | What changed after N, oldest first: `{ items, next, more }` |
+
+An item: `{ kind, key, changed, data }`, or `{ kind, key, changed, deleted: true }`. `kind` is `player`,
+`bag`, `round` or `game`; `key` the profile's id or the round's file name; `changed` ms since 1970
+(UTC); `data` the game's own bytes in base64. A round also has a `result` (see `src/check.js`): the
+course, tees, format, scores, and whether it had gimmes, auto-putt or club boost.
+
+## How the game should sync
+
+1. **Pull** from its last `next` until `more` is false, and only then **push** its own changes.
+2. The newer `changed` wins. Changing something it has pulled, the game dates it at least 1 ms after the
+   copy it had, so a PC whose clock is slow still wins with a real change.
+3. `saved: false` isn't an error: the server has the same thing already, or a newer one the next pull
+   brings.
+4. After a push, if `from` is the number it last pulled to, it can carry on from `rev`: nothing but its
+   own changes came between.
+5. Wrong code (401): stop and say so. **Never delete anything on the PC because of it.** The account
+   may have been deleted from another PC.
+6. Full or too big (413), too fast (429), or no connection: keep the change and try again later.
+
+"Download my data" needs no call of its own: `changes?since=0` is all of it.
+
+## For later
+
+`round_results` has each round's scores in columns, for leaderboards and stats. Nothing reads it, and
+nothing in it is public: a leaderboard has to be something a player joins separately. An account's `id`
+stays the same when its code changes, so a public name or a sign-in can be tied to it.
+
+## Going live
+
+1. `npx wrangler login`, then `npx wrangler d1 create bigsplashgolf-online`; put its id in
+   `wrangler.jsonc`.
+2. Check that the rate limits work on the plan in use, and that the privacy page is up. It must say
+   that a deleted account can still be in Cloudflare's own database history (Time Travel) for 7 days on
+   the free plan, 30 on the paid one.
+3. `npx wrangler d1 migrations apply DB --remote`, uncomment `routes`, `npx wrangler deploy`.
+4. Put `https://api.bigsplashgolf.com` in the game as `DefaultServer` (`OTGOnlineBackup.cpp`). From the next
+   release its add-on is there, off until a player turns it on.

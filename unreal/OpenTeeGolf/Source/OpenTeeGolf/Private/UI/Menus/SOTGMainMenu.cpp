@@ -77,6 +77,7 @@ const FSlateBrush* SOTGMainMenu::ThumbOf(const FString& Id)
 void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt)
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
+	BackupTick();
 	// (the rows asked for their photos as they were drawn, the latest first: as many as fit in 8 ms a
 	// frame - a small cached file each, after the first time)
 	for (const double Until = FPlatformTime::Seconds() + 0.008; ThumbsWanted.Num() && FPlatformTime::Seconds() < Until;) PhotoOf(ThumbsWanted.Pop(), EPhoto::Thumb);
@@ -1133,6 +1134,8 @@ void SOTGMainMenu::GoToPage(EPage P)
 	Page = P;
 	AddOnWanted.Reset();
 	KeyAction.Reset();
+	BackupConfirm = 0;
+	bBackupCodeShown = false;
 	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	if (P == EPage::Caddie || P == EPage::Commentary) bCaddieAsked = false;   // (looked at afresh each visit)
 	Rebuild();
@@ -1149,7 +1152,7 @@ void SOTGMainMenu::Rebuild()
 		{ TEXT("Practice"), { { otg::addons::On(TEXT("games")) ? TEXT("Range, games and courses") : TEXT("Range and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
 		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
-		{ TEXT("Players"), { { TEXT("Players"), EPage::Players }, { TEXT("Clubs"), EPage::Clubs } } },
+		{ TEXT("Players"), { { TEXT("Players"), EPage::Players }, { TEXT("Clubs"), EPage::Clubs }, { TEXT("Online backup"), EPage::Backup } } },
 		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Key bindings"), EPage::Keys }, { TEXT("Caddie"), EPage::Caddie }, { TEXT("Commentary"), EPage::Commentary } } },
 		{ TEXT("Add-ons"), { { TEXT("Add-ons"), EPage::AddOns }, { TEXT("Mods"), EPage::Mods } } },
 		{ TEXT("Help"), { { TEXT("How to"), EPage::Guide }, { TEXT("What's new"), EPage::WhatsNew } } },
@@ -1234,6 +1237,12 @@ void SOTGMainMenu::Rebuild()
 	}
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
 	else if (Page == EPage::Clubs) Body->SetContent(ClubsPage());
+	else if (Page == EPage::Backup)
+	{
+		const float At = BackupScroll ? BackupScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(BackupPage());
+		if (BackupScroll && At > 0.f) BackupScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys)
 	{
@@ -1350,7 +1359,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
 	// (settings<N>: Settings at its Nth part - settings3 the camera)
 	if (Name.StartsWith(TEXT("settings")) && Name.Len() > 8 && FChar::IsDigit(Name[8])) { SettingsCat = FCString::Atoi(*Name.Mid(8)); ShowPage(TEXT("settings")); return; }
-	Page = Name == TEXT("clubs") ? EPage::Clubs : Name == TEXT("addons") ? EPage::AddOns : Name == TEXT("mods") ? EPage::Mods : Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
+	Page = Name == TEXT("clubs") ? EPage::Clubs : Name == TEXT("backup") ? EPage::Backup : Name == TEXT("addons") ? EPage::AddOns : Name == TEXT("mods") ? EPage::Mods : Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();
 }

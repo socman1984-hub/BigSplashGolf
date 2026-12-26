@@ -4,6 +4,7 @@
 // when the round ends or is left.
 
 #include "Round/OTGHistory.h"
+#include "App/OTGOnlineBackup.h"
 #include "Round/OTGRound.h"
 #include "Course/OTGCourseData.h"
 #include "HAL/FileManager.h"
@@ -263,6 +264,7 @@ void FOTGRoundHistory::OnRoundDone()
 	if (!bOn) return;
 	Rec.bFinished = true;
 	Save();
+	otg::backup::RoundOver();
 }
 
 void FOTGRoundHistory::Save()

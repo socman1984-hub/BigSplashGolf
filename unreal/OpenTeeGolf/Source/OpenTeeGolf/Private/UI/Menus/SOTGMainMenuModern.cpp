@@ -157,7 +157,7 @@ TSharedRef<SWidget> SOTGMainMenu::Navigation()
 	Tab(TEXT("Practice"),EPage::Practice,Page == EPage::Practice || Page == EPage::Shots);
 	Tab(TEXT("History"),EPage::History,Page == EPage::History);
 	Tab(TEXT("Course builder"),EPage::Build,Page == EPage::Build || Page == EPage::Studio);
-	Tab(TEXT("Players"),EPage::Players,Page == EPage::Players || Page == EPage::Clubs);
+	Tab(TEXT("Players"),EPage::Players,Page == EPage::Players || Page == EPage::Clubs || Page == EPage::Backup);
 	Tab(TEXT("Settings"),EPage::Settings,Page == EPage::Settings || Page == EPage::Keys || Page == EPage::LaunchMonitor || Page == EPage::Caddie || Page == EPage::Commentary);
 	Tab(TEXT("Add-ons"),EPage::AddOns,Page == EPage::AddOns || Page == EPage::Mods);
 	Tab(TEXT("Help"),EPage::Guide,Page == EPage::Guide || Page == EPage::WhatsNew);

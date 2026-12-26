@@ -1,6 +1,7 @@
 // See OTGAddOns.h.
 
 #include "App/OTGAddOns.h"
+#include "App/OTGOnlineBackup.h"
 
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -73,7 +74,8 @@ namespace
 
 const TArray<otg::addons::FAddOn>& otg::addons::All()
 {
-	static const TArray<FAddOn> L = {
+	static const TArray<FAddOn> L = []() {
+	TArray<FAddOn> X = {
 		{ TEXT("games"), TEXT("Range games and putt-putt"),
 			TEXT("Target practice, closest to the pin, long drive, knock-down, balloon pop, hoops, boats, exactly 21, golf bocce and three putt-putt courses. On the Practice page."),
 			{ TEXT("Short games for the driving range, alone or with friends, and three putt-putt courses."),
@@ -138,6 +140,17 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 				TEXT("You can still find and build new courses with this off.") },
 			TEXT("Edit this course on the Play page, or R in a round") },
 	};
+	// (only once there's a server for it: OTGOnlineBackup.cpp)
+	if (otg::backup::Available())
+		X.Add({ TEXT("backup"), TEXT("Online backup"),
+			TEXT("Keeps your players, clubs and rounds safe online, and the same on every PC you play on. Nothing is sent until you start it on its page: Players > Online backup."),
+			{ TEXT("Keeps your players, clubs and rounds safe online."),
+				TEXT("Play on more than one PC, and each has all your rounds."),
+				TEXT("It's private: only someone with your sync code can open it."),
+				TEXT("Nothing is sent until you start it on its page, and you can delete it all at any time.") },
+			TEXT("Players > Online backup"), false });
+	return X;
+	}();
 	return L;
 }
 
