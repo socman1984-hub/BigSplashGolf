@@ -16,9 +16,12 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, uv, positionWorld, positionLocal, cameraPosition, clamp, dot, length, mix,
   smoothstep, step, fract, floor, screenCoordinate, sin, cos, atan, asin, normalize, cross, max, texture,
-  time, instanceIndex, instancedBufferAttribute, normalView, attribute, normalViewGeometry, pow, positionGeometry, log2, fwidth, cameraViewMatrix,
+  time, instanceIndex, instancedBufferAttribute, normalView, attribute, normalViewGeometry, pow, varying, positionGeometry, log2, fwidth, cameraViewMatrix,
 } from 'three/tsl';
+import { look, turf, place } from './look.js';
+import { Bushes, placeBushes, bushLeaves } from './bushes.js';
 import { grassWind, SHARED_INSTANCES } from './grass.js';
+import { skipWhenEmpty } from './lean.js';
 import { Tree } from 'ez-tree';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash, fract1 } from './treeplace.js';
@@ -200,6 +203,38 @@ async function loadOwnTextures() {
   own = out;
 }
 
+// The newer look's leaf pictures (look.js) for the broadleaf trees, whose cards each carry one big twig:
+// the same twig many times over, small and every way up, so a crown is leaves rather than patches.
+// Only for drawing: the model keeps its own picture, which is what the Unreal game is given.
+// (cells: pictures side by side in the file each way; each stays in its own)
+const FINE = { oak: 1, ash: 1, aspen: 1, poplar: 1, maple: 1, birch: 1, beech: 2, elm: 2, redmaple: 2, tuliptree: 2, sycamore: 2, dogwood: 2, holly: 2 };
+const fine = new Map();
+async function fineLeaves(kind, map) {
+  if (!look.on || !FINE[kind] || !map) return null;
+  if (fine.has(kind)) return fine.get(kind);
+  for (let i = 0; i < 100 && !(map.image?.width > 0); i++) await new Promise((ok) => setTimeout(ok, 20)); // (ez-tree's own load by themselves)
+  if (!(map.image?.width > 0)) return null;
+  const S = 1024, n = FINE[kind], C = S / n, img = map.image, sw = img.width / n, sh = img.height / n;
+  const c = document.createElement('canvas'), ctx = c.getContext('2d');
+  c.width = c.height = S;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(i * C, j * C, C, C); ctx.clip();
+    for (let k = 0; k < 24; k++) {
+      const h = (q) => hash(k + i * 31 + j * 57, q, 4.7), a = h(1) * 6.283, d = h(2) ** 0.65 * C * 0.38, w = C * (0.24 + 0.12 * h(3));
+      ctx.setTransform(1, 0, 0, 1, (i + 0.5) * C + Math.cos(a) * d, (j + 0.5) * C + Math.sin(a) * d);
+      ctx.rotate(a + Math.PI / 2 + (h(4) - 0.5) * 2);
+      ctx.filter = `brightness(${(0.5 + 0.7 * (k / 24) + 0.15 * h(5)).toFixed(2)})`; // (the ones on top the lightest)
+      ctx.drawImage(img, i * sw, j * sh, sw, sh, -w / 2, -w / 2, w, w);
+    }
+    ctx.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = map.premultiplyAlpha; t.anisotropy = 4;
+  fine.set(kind, t);
+  return t;
+}
+
 function buildModel(v, lod) {
   if (v.grow === 'sugar-maple') {
     // Our own sugar maple (see sugarmaple.js): bark uv already tiled, so repeat 1
@@ -353,11 +388,35 @@ const seeThroughMask = Fn(([P]) => {
 
 // Aspen leaf texture is autumn yellow; keep its detail but make it summer green
 const greenLeaves = (c) => vec3(dot(c, vec3(0.3, 0.6, 0.1))).mul(vec3(0.55, 0.85, 0.32)).mul(1.15);
+// Light and shade among the boughs (the newer look): each few feet of crown lighter, or in the
+// dark between two. By place in the model, and worked out per corner of a leaf card, not per pixel
+// (the models are about 60 units tall)
+const hash3 = (p) => { const a = fract(p.mul(vec3(0.1031, 0.103, 0.0973))), b = a.add(dot(a, a.yzx.add(33.33))); return fract(b.x.add(b.y).mul(b.z)); };
+const boughs = () => {
+  const p = positionGeometry.add(200).div(turf.bough), i = floor(p), f = fract(p), u = f.mul(f).mul(f.mul(-2).add(3));
+  const at = (x, y, z) => hash3(i.add(vec3(x, y, z)));
+  const low = mix(mix(at(0, 0, 0), at(1, 0, 0), u.x), mix(at(0, 1, 0), at(1, 1, 0), u.x), u.y);
+  const high = mix(mix(at(0, 0, 1), at(1, 0, 1), u.x), mix(at(0, 1, 1), at(1, 1, 1), u.x), u.y);
+  return varying(mix(turf.gap, float(1.5), smoothstep(0.33, 0.68, mix(low, high, u.z))));
+};
+// Far off a crown is sunlit leaves beside dark gaps, each about a pixel, which the smaller versions
+// of the pictures average away to one flat dull green (the newer look): put back, as light and dark
+// spots fixed to the tree, whose size goes up in steps with the distance, one step fading into the
+// next, so they stay about as big on screen and don't crawl. p: a place on the tree (m).
+// Returns the spot here, 0..1, and how much they count (none near, where the leaves themselves show)
+const farSpots = (p, dist) => {
+  const l = log2(dist.mul(turf.spot).max(0.02)), k = floor(l), at = (e) => hash3(floor(p.add(500).div(pow(float(2), e))).add(e.mul(7)));
+  return { spot: mix(at(k), at(k.add(1)), smoothstep(0.25, 0.75, l.sub(k))), far: smoothstep(60, 170, dist), lift: smoothstep(150, 600, dist).mul(0.42).add(0.58) };
+};
+// (lighter the further off, as the sunlit leaves count for more)
+const farLight = ({ spot, far, lift }, gain) => mix(vec3(1), gain.mul(lift).mul(mix(float(1), spot.mul(spot).mul(2.3).add(0.23), turf.spark)), far);
 // A leaf's colour: its picture (summer green for aspens), a richer green (not for raw pictures,
 // drawn in their true colours: moss, flowers and fruit must stay grey, white and red), shaded
 // inside the crown
 const leafColour = (map, v) => {
-  const tx = texture(map, uv()), leafAo = attribute('leafAo', 'float');
+  const tx = texture(map, uv()), ao = attribute('leafAo', 'float');
+  // (the newer look's trees: darker inside the crown and under it, lighter out in the sun)
+  const leafAo = look.on && v.kind ? pow(ao, turf.shade).mul(turf.crown).mul(boughs()) : ao;
   return vec4((v.green ? greenLeaves(tx.rgb) : tx.rgb).mul(v.raw ? vec3(1, 1, 1) : vec3(0.6, 0.68, 0.5)).mul(leafAo), tx.a);
 };
 // Sunlight through the leaves: looking towards the sun, a crown glows a warm yellow-green at its
@@ -378,14 +437,26 @@ const treeSway = () => {
   return positionLocal.add(vec3(sin(time.mul(1.1).add(phase)), 0, cos(time.mul(0.9).add(phase.mul(1.7)))).mul(amount));
 };
 
-function barkMaterial(src) {
+// (the newer look's trunks: darker and browner, but a birch's stays white)
+const barkTone = (c, v) => (look.on && v?.kind && v.kind !== 'birch' ? c.multiply(new THREE.Color(0.55, 0.48, 0.38)) : c);
+function barkMaterial(src, v) {
   const m = new THREE.MeshStandardNodeMaterial({ map: src.map || null, normalMap: src.normalMap || null, roughness: 0.95, metalness: 0 });
   if (src.color) m.color.copy(src.color);
+  barkTone(m.color, v);
   m.envMapIntensity = 0.5;
   m.positionNode = treeSway();
   m.maskNode = seeThroughMask(positionWorld);
   return m;
 }
+// The newer look's leaves (look.js): warmed, and every species' green drawn some way to one olive.
+// Only what is green: white bark, blossom and berries keep their colours
+// kept: for plants, whose own colour matters (silver sagebrush, blue juniper): only as light as the rest
+const fresh = (c, kept = false) => {
+  if (!look.on) return c;
+  if (kept) return c.mul(dot(turf.leaf, vec3(0.2126, 0.7152, 0.0722)));
+  const olive = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))).mul(turf.olive);
+  return mix(c, mix(c, olive, turf.even).mul(turf.leaf), smoothstep(0.02, 0.3, c.g.sub(c.b).div(c.g.max(1e-4))));
+};
 export function leafMaterial(src, v) {
   // (leaves barely mirror the sky: with the crown-shaped normals, a normal sheen turned the crowns
   // pale blue-white wherever they faced away from you)
@@ -397,7 +468,12 @@ export function leafMaterial(src, v) {
   m.envMapIntensity = 0.45;
   // (keep the picture's alpha: a vec3 colour alone would make every leaf card a solid square)
   if (src.map) {
-    const c = leafColour(src.map, v);
+    const own = leafColour(src.map, v); let c = vec4(v.bush ? mix(own.rgb, vec3(dot(own.rgb, vec3(0.2126, 0.7152, 0.0722))).mul(turf.olive), 0.15).mul(turf.bush) : fresh(own.rgb, v.raw && !v.kind), own.a);
+    if (look.on && (v.kind || v.bush)) {
+      // (the trees' models are about 60 units tall, a bush's 1)
+      const f = farSpots(positionGeometry.mul(v.bush ? 4 : 0.28), length(positionWorld.sub(cameraPosition)));
+      c = vec4(c.rgb.mul(farLight(f, v.bush ? turf.farBush : turf.farLeaf)), c.a);
+    }
     m.colorNode = c;
     m.emissiveNode = leafGlow(c.rgb, normalize(positionWorld.sub(cameraPosition)));
   }
@@ -408,7 +484,7 @@ export function leafMaterial(src, v) {
   // gaps average the alpha down below the cut-off, so whole leaves dropped out and trees looked
   // bare between ~50 and 130 m (before the distant tree pictures take over). Boosting the alpha
   // with distance keeps each leaf about as full as it is up close.
-  m.opacityNode = mix(float(1), float(2.6), smoothstep(12, 110, length(positionWorld.sub(cameraPosition))));
+  m.opacityNode = mix(float(1), float(v.bush ? 1.5 : src.fine ? 1.6 : 2.6), smoothstep(12, 110, length(positionWorld.sub(cameraPosition))));
   // (the leaves move with their branches: see treeSway)
   m.positionNode = treeSway();
   m.maskNode = seeThroughMask(positionWorld);
@@ -444,9 +520,9 @@ async function bakeImpostors(renderer, models, onProgress) {
   renderer.autoClear = false;
   for (let vi = 0; vi < V; vi++) {
     const { near: m, v } = models[vi];
-    const leafMap = m.leafMat.map;
+    const leafMap = m.fine || m.leafMat.map, boost = m.fine ? 2 : LEAF_BAKE_BOOST;
     const albedoMats = [
-      new THREE.MeshBasicNodeMaterial({ map: m.barkMat.map || null, color: m.barkMat.color }),
+      new THREE.MeshBasicNodeMaterial({ map: m.barkMat.map || null, color: barkTone(m.barkMat.color.clone(), v) }),
       new THREE.MeshBasicNodeMaterial({ map: leafMap, alphaTest: 0.35, side: THREE.DoubleSide }),
     ];
     albedoMats[1].color.setRGB(0.6, 0.68, 0.5);
@@ -455,12 +531,12 @@ async function bakeImpostors(renderer, models, onProgress) {
     // most see-through copies: without a boost most leaves fall under the cut-off and the distant
     // pictures were bare branches, so trees changed from green to brown as they passed into the
     // distance - the same boost the 3D leaves get far off, see leafMaterial)
-    albedoMats[1].opacityNode = float(LEAF_BAKE_BOOST);
+    albedoMats[1].opacityNode = float(boost);
     // (leaves: their crown-shaped normals, the same on both sides of a card, as the 3D trees use)
     const normalMat = (map, side) => {
       const n = new THREE.MeshBasicNodeMaterial({ side, alphaTest: map ? 0.35 : 0 });
       n.colorNode = (map ? normalViewGeometry : normalView).mul(0.5).add(0.5);
-      if (map) n.opacityNode = texture(map, uv()).a.mul(LEAF_BAKE_BOOST);
+      if (map) n.opacityNode = texture(map, uv()).a.mul(boost);
       return n;
     };
     const normalMats = [normalMat(null, THREE.FrontSide), normalMat(leafMap, THREE.DoubleSide)];
@@ -557,7 +633,10 @@ function impostorMaterial(atlas, attrs) {
   // out as you move: the coverage is raised with every halving of the picture's size, so a tree
   // keeps about the solidity it has up close
   const lod = max(log2(fwidth(uv().x).mul(FRAME).max(1e-4)), 0);
-  const albedo = vec4(c.rgb.div(max(c.a, 0.02)), clamp(c.a.mul(1.6).mul(lod.mul(0.45).add(1)), 0, 1));
+  const spots = look.on ? farSpots(vec3(uv().mul(size), data.y.mul(9)), length(cameraPosition.sub(center))) : null;
+  // (the spots also break up the crown's outline)
+  const cover = c.a.mul(1.6).mul(lod.mul(0.45).add(1));
+  const albedo = vec4(c.rgb.div(max(c.a, 0.02)), clamp(spots ? cover.sub(spots.spot.oneMinus().mul(0.6).mul(spots.far)) : cover, 0, 1));
   const nv = n.rgb.div(max(n.a, 0.02)).mul(2).sub(1);
   // Baked normals are in the picture's camera frame; turn them into the world, then the view
   const f = local, r = normalize(cross(vec3(0, 1, 0), f).add(vec3(1e-4, 0, 0))), u = cross(f, r);
@@ -565,9 +644,9 @@ function impostorMaterial(atlas, attrs) {
   const cy = cos(yaw), sy = sin(yaw);
   const nw = vec3(nl.x.mul(cy).add(nl.z.mul(sy)), nl.y, nl.z.mul(cy).sub(nl.x.mul(sy)));
   m.normalNode = normalize(cameraViewMatrix.mul(vec4(nw, 0)).xyz);
-  const tint = vec3(data.z, data.w, data.z.add(data.w).mul(0.45));
-  m.colorNode = vec4(albedo.rgb.mul(tint), albedo.a);
-  m.emissiveNode = leafGlow(albedo.rgb.mul(tint), toCam.negate());
+  const tint = vec3(data.z, data.w, data.z.add(data.w).mul(0.45)), leaf = spots ? fresh(albedo.rgb).mul(tint).mul(farLight(spots, turf.farLeaf)) : fresh(albedo.rgb).mul(tint);
+  m.colorNode = vec4(leaf, albedo.a);
+  m.emissiveNode = leafGlow(leaf, toCam.negate());
   m.maskNode = seeThroughMask(positionWorld);
   m.fog = true;
   return m;
@@ -578,6 +657,9 @@ function impostorMaterial(atlas, attrs) {
 // near/mid: how many trees at most; nearR/midR: out to what effective distance (m) they're drawn
 // that way (beyond midR, the pictures)
 const LIMITS = { high: { near: 180, mid: 800, nearR: 42, midR: 100 }, balanced: { near: 140, mid: 560, nearR: 40, midR: 90 }, performance: { near: 60, mid: 260, nearR: 35, midR: 75 } };
+
+// (the newer look's finer leaves show further off: the full trees go on half as far again)
+const limits = (q) => { const l = LIMITS[q] || LIMITS.balanced; return look.on ? { ...l, near: Math.round(l.near * 1.5), nearR: l.nearR * 1.4 } : l; };
 
 export class Forest {
   constructor() {
@@ -597,6 +679,7 @@ export class Forest {
       const v = VARIANTS[i];
       const near = buildModel(v, 'near'), mid = buildModel(v, 'mid');
       near.size = Math.hypot(near.height, near.crown * 2) * 1.02;
+      near.fine = await fineLeaves(v.kind, near.leafMat.map);
       models.push({ v, near, mid });
       await onProgress('trees', 'Growing tree models', i + 1, VARIANTS.length);
     }
@@ -655,19 +738,19 @@ export class Forest {
       if (CONES.has(v.kind)) Object.assign(t, { trunkTop: crownBase + 0.6, coneBase: crownBase, coneH: t.h - near.crownBase * t.h, coneR: near.crown * sxz });
         else Object.assign(t, { trunkTop: crownBase + 0.3, cy: (crownBase + y + t.h) / 2, rh: near.crown * sxz, rv: (y + t.h - crownBase) / 2 });
       });
-      const barkM = barkMaterial(near.barkMat), leafM = leafMaterial(near.leafMat, v);
+      const barkM = barkMaterial(near.barkMat, v), leafM = leafMaterial(near.fine ? { ...near.leafMat, map: near.fine, fine: true } : near.leafMat, v);
       envApply(barkM); envApply(leafM);
       const make = (model, cap) => {
         // (room for SHARED_INSTANCES at least, see there; how many are used is limited by cap)
         const room = Math.max(SHARED_INSTANCES, cap);
         const b = new THREE.InstancedMesh(model.bark, barkM, room);
         const l = new THREE.InstancedMesh(model.leaves, leafM, room);
-        for (const im of [b, l]) { im.count = 0; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); }
+        for (const im of [b, l]) { im.count = 0; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; skipWhenEmpty(im); this.group.add(im); }
         l.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
         b.userData.cap = cap;
         return { bark: b, leaves: l };
       };
-      const lim = LIMITS[this.quality] || LIMITS.balanced;
+      const lim = limits(this.quality);
       return { list, mats, tints, near: make(near, Math.max(1, Math.min(list.length, lim.near))), mid: make(mid, Math.max(1, Math.min(list.length, lim.mid))) };
     });
     trees.forEach((t, i) => {
@@ -707,7 +790,7 @@ export class Forest {
       if ((moved < 8 && !turned) || now - this.lastCam.t < 150) return;
     }
     this.lastCam = { x: cam.x, z: cam.z, dir: dir.clone(), t: now };
-    const lim = LIMITS[this.quality] || LIMITS.balanced;
+    const lim = limits(this.quality);
     const hx = dir.x, hz = dir.z, hl = Math.hypot(hx, hz) || 1;
     // Score: effective distance; small is important
     const scored = [];
@@ -768,6 +851,16 @@ export class Forest {
   // allowed(x, z): where a shrub may grow (rough, not by paths or mown grass).
   buildShrubs(heightAt, allowed, envApply = () => {}) {
     const trees = this.trees || [];
+    this.bushes = null;
+    if (look.on) {
+      // (the newer look's own: bushes.js)
+      const list = placeBushes(trees, heightAt, allowed, { high: 1, balanced: 0.85, performance: 0.55 }[this.quality] ?? 0.85, place);
+      const mats = ['beech', 'elm'].map((k) => { const m = leafMaterial({ map: bushLeaves(own.leaves[k], 7), alphaTest: 0.4 }, { raw: true, bush: true }); envApply(m); return m; });
+      this.bushes = new Bushes(list, mats);
+      this.group.add(this.bushes.group);
+      this.shrubCount = list.length; this.shrubChunks = [];
+      return;
+    }
     const cell = 14, grid = new Map(), key = (a, b) => a * 73856093 ^ b * 19349663;
     for (const t of trees) { const k = key(Math.floor(t.x / cell), Math.floor(t.z / cell)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(t); }
     const around = (x, z, r) => {
@@ -897,6 +990,7 @@ export class Forest {
 
   // Shrubs inside the woods: only the chunks near the camera
   updateShrubs(camera) {
+    this.bushes?.update(camera);
     const ch = this.shrubChunks;
     if (!ch?.length) return;
     const x = -camera.position.x, z = camera.position.z;

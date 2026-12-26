@@ -49,6 +49,8 @@ const S = {
 
 const scene = new CourseScene($('view'));
 scene.onFrame = (dt) => tick(dt);
+// (?look: the game's insides within reach of a test that photographs set views)
+if (new URLSearchParams(location.search).has('look')) import('./look.js').then((m) => { window.otgLook = { S, scene, ...m }; });
 scene.onDeviceLost = () => toast('The graphics card reset. Reload the page (F5) to keep playing.', 600000);
 
 // ------------------------------------------------------------------ updates
