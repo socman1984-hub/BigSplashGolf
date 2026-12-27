@@ -81,7 +81,7 @@ async function ask(server, path, token) {
     throw new Trouble('offline', 'Couldn’t reach the online backup. Check your internet connection and try again.');
   }
   if (r.ok) return said;
-  if (r.status === 401) throw new Trouble('code', 'That sync code doesn’t work. Check it against the Online backup page in the game. If you’ve made a new code there, use that one.');
+  if (r.status === 401) throw new Trouble('code', 'That sync code doesn’t work. Check it against the Online backup page in the game. If you’ve made a new code there, use that one. We may also have wiped the backups while testing: the game’s Online backup page says how to start again.');
   if (r.status === 429) throw new Trouble('busy', 'Too many tries just now. Wait a minute, then try again.');
   throw new Trouble('server', 'The online backup had a problem. Your data is safe. Try again in a few minutes.');
 }

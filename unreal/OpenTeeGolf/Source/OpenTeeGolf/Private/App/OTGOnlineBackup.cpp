@@ -496,6 +496,8 @@ FString UOTGOnlineBackup::Trouble(int32 Status, const TSharedPtr<FJsonObject>& S
 	if (!Status) return TEXT("Couldn't reach the online backup. Your rounds are safe on this PC, and it tries again by itself.");
 	if (Status == 401) return TEXT("That sync code doesn't work. Check it, or it may have been changed or deleted from another PC.");
 	if (Status == 429) return TEXT("Too many tries just now. Wait a minute.");
+	// (all of it together, not this player's own)
+	if (Error == TEXT("no-room")) return TEXT("The online backup is out of room for now. Your rounds are safe on this PC. Try again another day.");
 	if (Error == TEXT("full")) return TEXT("Your online backup is full. Your rounds are still saved on this PC.");
 	return FString::Printf(TEXT("The online backup had a problem (%d). Your rounds are safe on this PC, and it tries again by itself."), Status);
 }

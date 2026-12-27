@@ -12,8 +12,11 @@ def server(on, state=[None]):
         if state[0] is None: shutil.rmtree(st,ignore_errors=True)
         W=R+r'\online\node_modules\wrangler\bin\wrangler.js'
         env=dict(os.environ,CI='1')
-        subprocess.run(['node',W,'d1','migrations','apply','DB','--local','--persist-to',st],cwd=R+r'\online',capture_output=True,env=env,check=True)
-        state[0]=subprocess.Popen(['node',W,'dev','--local','--ip','127.0.0.1','--port',PORT,'--infer-origin-from-routes=false','--persist-to',st],cwd=R+r'\online',stdout=open(S+r'\wrangler.log','a'),stderr=subprocess.STDOUT,env=env)
+        # (the live server's own set-up, but for its limits: every game here has the same address)
+        c=re.sub(r'"limit": \d+','"limit": 5000',open(R+r'\online\wrangler.jsonc',encoding='utf-8').read()).replace('"src/worker.js"','"../src/worker.js"').replace('"migrations"','"../migrations"')
+        C=R+r'\online\.wrangler\game-tests.jsonc'; os.makedirs(os.path.dirname(C),exist_ok=True); open(C,'w',encoding='utf-8').write(c)
+        subprocess.run(['node',W,'d1','migrations','apply','DB','--config',C,'--local','--persist-to',st],cwd=R+r'\online',capture_output=True,env=env,check=True)
+        state[0]=subprocess.Popen(['node',W,'dev','--config',C,'--local','--ip','127.0.0.1','--port',PORT,'--infer-origin-from-routes=false','--persist-to',st],cwd=R+r'\online',stdout=open(S+r'\wrangler.log','a'),stderr=subprocess.STDOUT,env=env)
         for _ in range(60):
             try: urllib.request.urlopen(U+'/v1/health',timeout=2); return
             except Exception: time.sleep(.5)

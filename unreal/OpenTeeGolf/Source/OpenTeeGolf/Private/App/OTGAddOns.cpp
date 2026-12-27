@@ -140,13 +140,14 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 				TEXT("You can still find and build new courses with this off.") },
 			TEXT("Edit this course on the Play page, or R in a round") },
 	};
-	// (only once there's a server for it: OTGOnlineBackup.cpp)
+	// (only once there's a server for it: OTGOnlineBackup.cpp. Off, and quiet, while it's tested: only for
+	// those who go to the Add-ons page for it)
 	if (otg::backup::Available())
 		X.Add({ TEXT("backup"), TEXT("Online backup"),
-			TEXT("New, and still being tested. Keeps your players, clubs, rounds and courses safe online, for every PC you play on. Nothing is sent until you start it on its page: Players > Online backup."),
-			{ TEXT("Keeps your players, clubs and rounds safe online."),
-				TEXT("Play on more than one PC, and each has all your rounds."),
-				TEXT("It's private: only someone with your sync code can open it."),
+			TEXT("Still being tested: we may wipe what's online at any time, but never what's on your PC. Copies your players, clubs, rounds and courses online, for every PC you play on, and shows your golf on your phone. Nothing is sent until you start it on its page: Players > Online backup."),
+			{ TEXT("Keeps your players, clubs, rounds and courses safe online. It's free, with no account to make."),
+				TEXT("Play on more than one PC, and each has all your rounds. See your scores and shots on your phone too."),
+				TEXT("Names and shots are encrypted, and only your sync code opens them."),
 				TEXT("Nothing is sent until you start it on its page, and you can delete it all at any time.") },
 			TEXT("Players > Online backup"), false, true });
 	return X;

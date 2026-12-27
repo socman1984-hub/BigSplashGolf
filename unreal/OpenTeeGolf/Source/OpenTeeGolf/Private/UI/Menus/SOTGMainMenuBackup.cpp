@@ -134,7 +134,7 @@ void SOTGMainMenu::BackupCourses(TArray<TSharedRef<SWidget>>& Cards, UOTGOnlineB
 TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 {
 	UOTGOnlineBackup* B = Backup();
-	const FString About = TEXT("Your players, clubs, rounds and courses kept safe online, for every PC you play on.");
+	const FString About = TEXT("Your players, clubs, rounds and courses copied online, for every PC you play on.");
 	TArray<TSharedRef<SWidget>> Cards;
 	if (!B) return SetPage(SetHeader(TEXT("Online backup"), About), Cards);
 	const bool bBusy = B->IsBusy();
@@ -160,6 +160,8 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)[Do(TEXT("Use this code"), [this](UOTGOnlineBackup& X) { X.Join(BackupCode); BackupCode.Reset(); bBackupCodeShown = false; })];
 	};
 	if (!B->GetProblem().IsEmpty()) Cards.Add(Card(Para(B->GetProblem(), 15, Gold)));
+	// (goes when the testing is over, with the add-on's own words in OTGAddOns.cpp and the privacy page's)
+	Cards.Add(Card(Para(TEXT("Still being tested. We may wipe everything that's online at any time as we test, so don't count on it as your only copy. What's on your PC is never touched by that."), 15, Gold)));
 
 	if (!B->IsSetUp())
 	{
@@ -189,6 +191,7 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 	{
 		FSetCard W;
 		W.Wide(Para(TEXT("If you got a new code on another PC, type it in here. Nothing on this PC has been changed."), 14));
+		W.Wide(Para(TEXT("We may also have wiped the online backups while testing. If so, press Stop below, then Start backing up: you get a new code, and everything on this PC is sent again."), 14));
 		W.Wide(CodeBox());
 		Cards.Add(W.Make(TEXT("Your sync code")));
 	}
@@ -205,7 +208,7 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Para(TEXT("Write it down and keep it to yourself: anyone who has it can open your backup. If you lose it and this PC, nobody can get your backup back."), 13, Dim)]
 				+ SVerticalBox::Slot().AutoHeight()[Buttons({ Button(TEXT("Copy"), [Code]() { FPlatformApplicationMisc::ClipboardCopy(*Code); }, 14), Button(TEXT("Hide it"), [this]() { bBackupCodeShown = false; Rebuild(); }, 14) })]);
 		}
-		else C.Add(TEXT("Your sync code"), TEXT("Type it in on another PC to have your players and rounds there too."), Button(TEXT("Show it"), [this]() { bBackupCodeShown = true; Rebuild(); }, 14));
+		else C.Add(TEXT("Your sync code"), TEXT("Type it in on another PC to have your players and rounds there too, or at bigsplashgolf.com/my-golf.html to see your golf on your phone."), Button(TEXT("Show it"), [this]() { bBackupCodeShown = true; Rebuild(); }, 14));
 		if (BackupConfirm == 1)
 			C.Add(TEXT("Get a new code?"), TEXT("The old one stops working at once. Your other PCs will need the new one."),
 				Buttons({ Do(TEXT("Yes, get a new code"), [this](UOTGOnlineBackup& X) { bBackupCodeShown = true; X.NewCode(); }), Ask(TEXT("Cancel"), 0) }));
