@@ -229,6 +229,38 @@ export const SPECIES = {
   saguaro: { cactus: { h: [7, 11], r: 0.3, arms: [1, 4] }, bark: { u: 1, v: 1.0 } },
 };
 
+// Shapes only for drawing (the newer look, look.js): the trees the Unreal game has, whatever the
+// species. dome: a broadleaf's broad, rounded crown on rising limbs (airy: a taller, thinner one);
+// scots: a tall pine, bare to half its height; fir: a narrow spruce to the ground. crown.R: the
+// crown's radius, by the tree's height; rag: how far its edge goes in and out; leaves.spread: how
+// far the sprays lie from their twigs, sideways and up (m)
+const dome = (b) => ({
+  central: { h: [19, 23], r: 0.4, flare: 0.45, from: 0.16, every: 0.34, p: 0.95, len: [2.6, 7.4], tilt: [0.7, 1.15], rad: [0.17, 0.05], ...b.central },
+  crown: { prof: 'dome', R: 0.33, rag: 0.4, ...b.crown },
+  branch: sp({ step: 0.75, up: [0, 0, 0.05, 0.03, 0.015, 0.01, 0], jit: [0, 0.07, 0.11, 0.13, 0.13, 0.13, 0.13], lat: [0, 0, 0.42, 0.26, 0.1, 0, 0], out: 0.03, droopFrom: 9, twigFrom: 4, cover: 0.6, budget: 3600 }),
+  leaves: { mode: 'twig', size: 0.8, cards: 4600, ...b.leaves },
+  bark: { u: 1.1, v: 2.1 },
+});
+export const DRAWN = {
+  dome: dome({}),
+  low: dome({ central: { from: 0.1, h: [16, 19] }, crown: { R: 0.37 } }),
+  airy: dome({ central: { from: 0.36, every: 0.55, len: [2.2, 5.4], tilt: [0.5, 0.95] }, crown: { R: 0.24, base: 0.3, rag: 0.45 }, leaves: { cards: 2100 } }),
+  scots: {
+    central: { h: [24, 29], r: 0.3, flare: 0.3, from: 0.38, every: 0.45, p: 0.95, len: [1.6, 4.8], tilt: [1.05, 1.4], rad: [0.1, 0.045] },
+    crown: { prof: 'dome', R: 0.17, base: 0.34, rag: 0.4 },
+    branch: sp({ step: 0.6, up: [0, 0, 0.03, 0.03, 0.02, 0], jit: [0, 0.1, 0.1, 0.1, 0.1, 0.1], lat: [0, 0, 0.3, 0.2, 0, 0], latLen: [0.3, 0.45], forkLen: [0.35, 0.5], maxDepth: 4, twigFrom: 3, barkDepth: 4, droopFrom: 9, budget: 2000 }),
+    leaves: { mode: 'pad', size: 0.7, cards: 3600, spread: [0.5, 0.16] },
+    bark: { u: 1.3, v: 2.4 },
+  },
+  fir: {
+    central: { h: [26, 32], r: 0.25, flare: 0.3, from: 0.05, every: 0.19, p: 0.94, len: [0.7, 5], tilt: [1.4, 1.75], rad: [0.07, 0.025] },
+    crown: { prof: 'cone', R: 0.155, rag: 0.4 },
+    branch: sp({ step: 0.55, up: [0, 0, 0.01, 0.015, 0.02, 0.02], jit: [0, 0.05, 0.05, 0.07, 0.07, 0.07], lat: [0, 0, 0.45, 0.1, 0, 0], latAng: [0.6, 0.9], latLen: [0.25, 0.4], forkLen: [0.25, 0.4], forkAng: [0.25, 0.45], droopFrom: 9, maxDepth: 3, twigFrom: 2, barkDepth: 3, budget: 2600 }),
+    leaves: { mode: 'pad', size: 0.52, cards: 6200, spread: [0.2, 0.1] },
+    bark: { u: 1.0, v: 2.0 },
+  },
+};
+
 // ------------------------------------------------------------------ the skeleton
 
 function growSkeleton(S, seed) {
@@ -244,7 +276,19 @@ function growSkeleton(S, seed) {
   let ell;
   const C = S.crown, jit = rr(0.92, 1.08);
   let centre;
-  if (C.cone || C.oval) {
+  if (C.prof) {
+    const Ht = rr(...S.central.h), base = C.base ?? 0.1;
+    S = { ...S, _H: Ht };
+    centre = new V3(0, Ht * (C.prof === 'cone' ? 0.45 : (1 + base) / 2), 0);
+    // (its edge in and out: boughs that reach further, and hollows between)
+    const ph = [rr(0, 6.28), rr(0, 6.28), rr(0, 6.28)], rag = (a, f) => 1 + (C.rag || 0) * (0.5 * Math.sin(a * 3 + f * 9 + ph[0]) + 0.5 * Math.sin(a * 5 - f * 14 + ph[1]) + 0.35 * Math.sin(f * 23 + a * 2 + ph[2]) - 0.15);
+    ell = (p) => {
+      const f = Math.min(1, Math.max(0, (p.y / Ht - base) / (1 - base)));
+      // (widest about a third of the way up the crown, rounded over the top)
+      const w = C.prof === 'cone' ? (1 - f) ** 0.9 : f < 0.33 ? 0.62 + 0.38 * Math.sin((f / 0.33) * Math.PI / 2) : (1 - ((f - 0.33) / 0.67) ** 1.7) ** 0.75;
+      return Math.max(Math.hypot(p.x, p.z) / (Ht * C.R * w * rag(Math.atan2(p.z, p.x), f) + 0.35), p.y > Ht ? 1 + (p.y - Ht) : 0);
+    };
+  } else if (C.cone || C.oval) {
     const Ht = rr(...S.central.h);
     S = { ...S, _H: Ht };
     const R = C.cone ? Ht * 0.28 : Ht * 0.36;
@@ -331,7 +375,8 @@ function growSkeleton(S, seed) {
     trunkR = T.rad * 2;
   } else if (S.central) {
     // One trunk all the way up, with level side branches along it, longest at the bottom
-    const T = S.central, H = S._H;
+    // (a rounded crown's trunk ends among its top boughs, not in a tuft above them)
+    const T = S.central, H = S._H * (C.prof === 'dome' ? 0.9 : 1);
     const tp = [], tr = [], n = 14;
     for (let i = 0; i <= n; i++) {
       const y = -0.3 + ((H + 0.3) * i) / n, f = Math.max(0, y) / H;
@@ -513,7 +558,7 @@ function leafGeometry(S, sk, seed, lod, scale) {
     const t = twigs[ti], each = per * (weights ? weights[ti] : 1) / weightTotal;
     let k = Math.floor(each) + (rng() < each % 1 ? 1 : 0);
     while (k-- > 0) {
-      const p = t.pos.clone().add(new V3(rr(-0.5, 0.5), rr(-0.5, 0.5), rr(-0.5, 0.5)));
+      const [jh, jv] = Lf.spread || [0.5, 0.5], p = t.pos.clone().add(new V3(rr(-jh, jh), rr(-jv, jv), rr(-jh, jh)));
       const out = p.clone().sub(ctr).normalize();
       const flower = Lf.flowers && rng() < Lf.flowers;
       // (flowers, fruit, berries: the top quarters; flowerQ: which, flowerSize: card size)
@@ -546,7 +591,7 @@ function leafGeometry(S, sk, seed, lod, scale) {
 
 // The model for trees.js: { bark, leaves } (see the top of this file)
 export function buildGrown(kind, seed, lod = 'near') {
-  const S = SPECIES[kind];
+  const S = SPECIES[kind] || DRAWN[kind];
   const sk = S.cactus ? growCactus(S, seed) : growSkeleton(S, seed);
   const scale = MODEL_HEIGHT / Math.max(1, sk.top + (S.leaves ? S.leaves.size * 0.5 : 0.4));
   // (trunk: its radius for the ball to hit, in model units; trees.js would otherwise measure it

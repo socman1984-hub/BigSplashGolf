@@ -3104,7 +3104,7 @@ export class CourseScene {
       if (s === 'native') thick[k] = 1; else if (s === 'deeprough') thick[k] = 0.9;
     }
     for (const t of this.trees?.all || []) {
-      const r = ((t.coneR ?? t.rh ?? 0) * 0.85) / o.res;
+      const b = t.built || t, r = ((b.coneR ?? b.rh ?? 0) * 0.85) / o.res;
       if (!(r > 0) || away(t.x, t.z) > 80) continue;
       const ci = (t.x - o.minX) / o.res, cj = (o.maxZ - t.z) / o.res;
       for (let j = Math.max(0, Math.floor(cj - r)); j <= Math.min(o.h - 1, cj + r); j++) for (let i = Math.max(0, Math.floor(ci - r)); i <= Math.min(o.w - 1, ci + r); i++) {
