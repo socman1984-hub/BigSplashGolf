@@ -4,8 +4,8 @@ The server for Big Splash Golf's **optional** online backup: a player who turns 
 players, club bags, rounds and range games kept here, and on every PC they enter their sync code on.
 A [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1 (SQLite) database.
 
-**Live since 26 December 2026** at `https://api.bigsplashgolf.com`, but not in the game yet: its side,
-`OTGOnlineBackup.cpp` in `unreal/`, stays hidden until it has the address. To try it with this one, run it (below) and start the game with
+**Live since 26 December 2026** at `https://api.bigsplashgolf.com`, and not in a release yet. The game's side
+is `OTGOnlineBackup.cpp` in `unreal/`. To try it with a server on this PC, run it (below) and start the game with
 `-onlinebackup=http://127.0.0.1:8791`. GPL-3.0-or-later, as the course helper.
 
 ## Run it on this PC
@@ -88,5 +88,6 @@ stays the same when its code changes, so a public name or a sign-in can be tied 
 - A deleted account can still be in Cloudflare's own database history (Time Travel) for 7 days on the free
   plan, 30 on the paid one. The privacy page says so.
 
-Left to do, together: publish the privacy page, and put the address in the game as `DefaultServer`
-(`OTGOnlineBackup.cpp`). From that release its add-on is on the Add-ons page, off until a player turns it on.
+The game has the address (`DefaultServer` in `OTGOnlineBackup.cpp`): its add-on is on the Add-ons page, off until a
+player turns it on. The privacy page has to be up before a build with it goes to anyone. `-onlinebackup=none`
+starts the game without it.

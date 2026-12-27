@@ -13,7 +13,7 @@ def server(on, state=[None]):
         W=R+r'\online\node_modules\wrangler\bin\wrangler.js'
         env=dict(os.environ,CI='1')
         subprocess.run(['node',W,'d1','migrations','apply','DB','--local','--persist-to',st],cwd=R+r'\online',capture_output=True,env=env,check=True)
-        state[0]=subprocess.Popen(['node',W,'dev','--local','--ip','127.0.0.1','--port',PORT,'--persist-to',st],cwd=R+r'\online',stdout=open(S+r'\wrangler.log','a'),stderr=subprocess.STDOUT,env=env)
+        state[0]=subprocess.Popen(['node',W,'dev','--local','--ip','127.0.0.1','--port',PORT,'--infer-origin-from-routes=false','--persist-to',st],cwd=R+r'\online',stdout=open(S+r'\wrangler.log','a'),stderr=subprocess.STDOUT,env=env)
         for _ in range(60):
             try: urllib.request.urlopen(U+'/v1/health',timeout=2); return
             except Exception: time.sleep(.5)

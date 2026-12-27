@@ -36,8 +36,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGBackup, Log, All);
 
 namespace
 {
-	// (going live: https://api.bigsplashgolf.com - online/README.md)
-	const TCHAR* DefaultServer = TEXT("");
+	// (online/README.md. Empty: the add-on is nowhere to be seen)
+	const TCHAR* DefaultServer = TEXT("https://api.bigsplashgolf.com");
 
 	const FString& BackupServer()
 	{

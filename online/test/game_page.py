@@ -1,5 +1,5 @@
 # The Online backup page photographed in both menu styles (Saved_SyncM and Saved_SyncC, Screenshots), a changed
-# code, and a game with no server set: python online/test/game_page.py
+# code, and a game with no server (-onlinebackup=none): python online/test/game_page.py
 import sys; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 from game_sync import *
 import threading
@@ -27,7 +27,7 @@ def codes():
     b=state('E'); check('a new code whose answer was lost: found again, and backing up goes on',b['code']==new and not b.get('nextCode') and json.loads(base64.b64decode(online(new)['player/sam-E']['data']))['handicap']==11,b['code'])
 def none():
     log=f'{S}\\sync_none.log'
-    p=subprocess.Popen(subprocess.list2cmdline([ED,G+r'\OpenTeeGolf.uproject','-game','-saveddirsuffix=SyncN','-unattended','-nocrashreports','-nosplash','-nosound','-noupdate','-nullrhi','-addons=backup','-abslog='+log])+' -execat="5:OTG.Menu.Page addons|6:OTG.Menu.Press Online backup|7:OTG.Menu.Page players|8:OTG.Menu.Press Online backup|9:OTG.Backup start|11:quit"',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    p=subprocess.Popen(subprocess.list2cmdline([ED,G+r'\OpenTeeGolf.uproject','-game','-saveddirsuffix=SyncN','-unattended','-nocrashreports','-nosplash','-nosound','-noupdate','-nullrhi','-addons=backup','-onlinebackup=none','-abslog='+log])+' -execat="5:OTG.Menu.Page addons|6:OTG.Menu.Press Online backup|7:OTG.Menu.Page players|8:OTG.Menu.Press Online backup|9:OTG.Backup start|11:quit"',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try: p.wait(150)
     except subprocess.TimeoutExpired: p.kill()
     t=open(log,encoding='utf-8-sig',errors='replace').read()

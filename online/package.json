@@ -8,7 +8,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=4 test/*.test.js",
     "db": "wrangler d1 migrations apply DB --local",
-    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8791"
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8791 --infer-origin-from-routes=false"
   },
   "engines": {
     "node": ">=22"
