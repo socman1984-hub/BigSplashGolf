@@ -268,7 +268,12 @@ TArray<otg::FGrassKind> FOTGCourseTurf::Grown() const
 		K.bOn = true;
 		const float Cm = T->Tile * 100.f, Asked = K.Density / FMath::Max(1.f, D->Density);
 		if (K.Name == TEXT("rough"))
-			K.Density = Asked * 1e6f / (Cm * Cm);   // (scattered, one to each patch's worth of ground: further apart and it stands in rows)
+		{
+			// (scattered and turned any way, overlapping by an eighth and only a little off their places: one to each patch's
+			// worth of ground, thrown about as ours are, left bare squares; further apart they stood in rows)
+			K.Density = Asked * 1.3f * 1e6f / (Cm * Cm);
+			K.Jitter = FMath::Min(K.Jitter, .35f);
+		}
 		else { K.TileCm = Cm; K.Density = Asked * 1e6f / (Cm * Cm); K.CellM = 8; }
 		// (and not the golf turf pack's tufts among them)
 		for (otg::FGrassKind& X : L) if (X.IsGolfTurf() && X.Name == TEXT("gt_") + (K.Name == TEXT("cut1") ? FString(TEXT("semirough")) : K.Name)) X.bOn = false;

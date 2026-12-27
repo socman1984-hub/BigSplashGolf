@@ -165,6 +165,11 @@ square patch of them:
   adding them costs some speed.
 - The ball rolls and bounces as before.
 
+**An example to copy**: [example-turf.zip](https://github.com/socman1984-hub/BigSplashGolf/raw/main/docs/mods/example-turf.zip)
+has blades for all five. Unzip it into your mods folder, then change the files in Blender or delete the ones
+you don't want. Without a 3D program, change the numbers (height, width, lean, how many) in
+[the script that made it](mods/make_example_turf.py) and run it with Python.
+
 ## Describe a model
 
 To change a model without exporting it again, describe it in `mod.json` by its file name:
