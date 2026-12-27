@@ -249,15 +249,15 @@ export const DRAWN = {
     central: { h: [24, 29], r: 0.3, flare: 0.3, from: 0.38, every: 0.45, p: 0.95, len: [1.6, 4.8], tilt: [1.05, 1.4], rad: [0.1, 0.045] },
     crown: { prof: 'dome', R: 0.17, base: 0.34, rag: 0.4 },
     branch: sp({ step: 0.6, up: [0, 0, 0.03, 0.03, 0.02, 0], jit: [0, 0.1, 0.1, 0.1, 0.1, 0.1], lat: [0, 0, 0.3, 0.2, 0, 0], latLen: [0.3, 0.45], forkLen: [0.35, 0.5], maxDepth: 4, twigFrom: 3, barkDepth: 4, droopFrom: 9, budget: 2000 }),
-    leaves: { mode: 'pad', size: 0.7, cards: 3600, spread: [0.5, 0.16] },
+    leaves: { mode: 'pad', size: 0.7, cards: 3600, spread: [0.5, 0.16], roll: 0.5 },
     bark: { u: 1.3, v: 2.4 },
   },
   fir: {
     central: { h: [26, 32], r: 0.25, flare: 0.3, from: 0.05, every: 0.19, p: 0.94, len: [0.7, 5], tilt: [1.4, 1.75], rad: [0.07, 0.025] },
     crown: { prof: 'cone', R: 0.155, rag: 0.4 },
     branch: sp({ step: 0.55, up: [0, 0, 0.01, 0.015, 0.02, 0.02], jit: [0, 0.05, 0.05, 0.07, 0.07, 0.07], lat: [0, 0, 0.45, 0.1, 0, 0], latAng: [0.6, 0.9], latLen: [0.25, 0.4], forkLen: [0.25, 0.4], forkAng: [0.25, 0.45], droopFrom: 9, maxDepth: 3, twigFrom: 2, barkDepth: 3, budget: 2600 }),
-    leaves: { mode: 'pad', size: 0.52, cards: 6200, spread: [0.2, 0.1] },
-    bark: { u: 1.0, v: 2.0 },
+    leaves: { mode: 'pad', size: 0.55, cards: 7400, spread: [0.3, 0.12], roll: 0.9 },
+    bark: { u: 1.0, v: 2.0, reach: 0.4 },
   },
 };
 
@@ -514,6 +514,12 @@ function barkGeometry(S, sk, lod, scale) {
       const keep = pts.map((_, i) => i === 0 || i === pts.length - 1 || i % 2 === 0);
       pts = pts.filter((_, i) => keep[i]); rads = rads.filter((_, i) => keep[i]);
     }
+    // (reach: only the inner part of each limb, where the rest is thinner than a pixel and showed as
+    // blue lines, half limb and half sky; the needles carry on along it)
+    if (S.bark.reach && t.depth > 0 && t.depth < 9) {
+      const n = Math.max(3, Math.ceil(pts.length * S.bark.reach));
+      pts = pts.slice(0, n); rads = rads.slice(0, n);
+    }
     const L = sk.lobes, shape = t.depth === 0 && L ? (a, y) => 1 + L.amp * Math.exp(-Math.max(0, y) / 1.0) * Math.max(0, Math.cos(a * L.n + L.phase)) : null;
     tube(b, pts, rads, t.depth === 0 && L ? (mid ? 12 : 24) : sides(rads[0]), S.bark, shape);
   }
@@ -588,6 +594,8 @@ function leafGeometry(S, sk, seed, lod, scale) {
         h.normalize().y = rr(-0.15, 0.25);
         h.normalize();
         const side = new V3(-h.z, 0, h.x).normalize();
+        // (roll: some way round the branch too, as level sprays all but vanish seen from the side)
+        if (Lf.roll) side.applyAxisAngle(h, rr(-Lf.roll, Lf.roll));
         card(b, p.addScaledVector(h, -s * 0.4), h, side, s, quarter, rr(0.5, 0.8));
       } else {
         const up = t.dir.clone().multiplyScalar(0.55).addScaledVector(out, 0.6).addScaledVector(UP, 0.25)

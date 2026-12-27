@@ -208,13 +208,16 @@ async function loadOwnTextures() {
 // so a crown is separate leaves with gaps between them rather than patches.
 // Only for drawing: the model keeps its own picture, which is what the Unreal game is given.
 // (cells: pictures side by side in the file each way; each stays in its own)
-const FINE = { oak: 1, ash: 1, aspen: 1, poplar: 1, maple: 1, birch: 1, beech: 2, elm: 2, redmaple: 2, tuliptree: 2, sycamore: 2, dogwood: 2, holly: 2 };
+const FINE = { oak: 1, ash: 1, aspen: 1, poplar: 1, maple: 1, birch: 1, beech: 2, elm: 2, redmaple: 2, tuliptree: 2, sycamore: 2, dogwood: 2, holly: 2, ponderosa: 2, loblolly: 2, douglasfir: 2 };
+// (needles: more and smaller tufts, so a pine's sprays don't read as broad leaves)
+const NEEDLES = new Set(['ponderosa', 'loblolly', 'douglasfir']);
 const fine = new Map();
 async function fineLeaves(kind, map) {
   if (!look.on || !FINE[kind] || !map) return null;
   if (fine.has(kind)) return fine.get(kind);
   for (let i = 0; i < 100 && !(map.image?.width > 0); i++) await new Promise((ok) => setTimeout(ok, 20)); // (ez-tree's own load by themselves)
   if (!(map.image?.width > 0)) return null;
+  const needles = NEEDLES.has(kind), many = needles ? 26 : 19, small = needles ? 0.15 : 0.19;
   const S = 1024, n = FINE[kind], C = S / n, img = map.image, sw = img.width / n, sh = img.height / n;
   const c = document.createElement('canvas'), ctx = c.getContext('2d');
   c.width = c.height = S;
@@ -222,7 +225,7 @@ async function fineLeaves(kind, map) {
     ctx.save();
     ctx.beginPath(); ctx.rect(i * C, j * C, C, C); ctx.clip();
     const at = [];
-    for (let k = 0; k < 19; k++) {
+    for (let k = 0; k < many; k++) {
       // (of a dozen places tried, the one furthest from the twigs already there)
       const h = (q) => hash(k + i * 31 + j * 57, q, 4.7);
       let best = null, most = -1;
@@ -232,7 +235,7 @@ async function fineLeaves(kind, map) {
         if (room > most) { most = room; best = [px, py, a]; }
       }
       at.push(best);
-      const w = C * (0.19 + 0.07 * h(3));
+      const w = C * (small + 0.07 * h(3));
       ctx.setTransform(1, 0, 0, 1, (i + 0.5 + best[0]) * C, (j + 0.5 + best[1]) * C);
       ctx.rotate(best[2] + Math.PI / 2 + (h(4) - 0.5) * 2);
       ctx.filter = `brightness(${(0.35 + 1.75 * h(5)).toFixed(2)})`;
@@ -242,6 +245,9 @@ async function fineLeaves(kind, map) {
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = map.premultiplyAlpha; t.anisotropy = 4;
+  // (how much its coverage is raised far off, in the leaves and in the distant pictures: thin needles
+  // blur away far sooner than leaves do, and left pines and spruces bare past 60 m)
+  t.userData = needles ? { far: 4.5, bake: 4.5 } : { far: 1.8, bake: 2 };
   fine.set(kind, t);
   return t;
 }
@@ -271,7 +277,7 @@ function drawnModel(v, n) {
   const from = own.bark[bark];
   const mats = { barkMat: { map: plain(from.map), normalMap: plain(from.normal), color: cone || tall ? new THREE.Color(0.32, 0.3, 0.28) : new THREE.Color(0.85, 0.68, 0.48) }, leafMat: { map: own.leaves[leaf], alphaTest: 0.5, color: new THREE.Color(1, 1, 1) } };
   const s = drawnShapes.get(key);
-  return { v: { ...v, kind: v.kind === 'birch' ? 'elm' : v.kind, raw: true, green: false, tint: cone ? [2, 1.75, 1.5] : tall ? [1.15, 1.08, 1] : (v.tint || [1, 1, 1]).map((c, k) => c * [0.84, 0.8, 0.72][k]) }, leaf, cone, near: { ...s.near, ...mats }, mid: { ...s.mid, ...mats } };
+  return { v: { ...v, kind: v.kind === 'birch' ? 'elm' : v.kind, raw: true, green: false, tint: cone ? [1.85, 1.45, 1.3] : tall ? [1.08, 0.92, 0.82] : (v.tint || [1, 1, 1]).map((c, k) => c * (leaf === 'beech' ? [0.56, 0.47, 0.42] : [0.84, 0.8, 0.72])[k]) }, leaf, cone, near: { ...s.near, ...mats }, mid: { ...s.mid, ...mats } };
 }
 
 function buildModel(v, lod) {
@@ -525,7 +531,7 @@ export function leafMaterial(src, v) {
   // gaps average the alpha down below the cut-off, so whole leaves dropped out and trees looked
   // bare between ~50 and 130 m (before the distant tree pictures take over). Boosting the alpha
   // with distance keeps each leaf about as full as it is up close.
-  m.opacityNode = mix(float(1), float(v.bush ? 1.5 : src.fine ? 1.6 : 2.6), smoothstep(12, 110, length(positionWorld.sub(cameraPosition))));
+  m.opacityNode = mix(float(1), float(v.bush ? 1.5 : src.fine ? src.map.userData.far : 2.6), smoothstep(12, 110, length(positionWorld.sub(cameraPosition))));
   // (the leaves move with their branches: see treeSway)
   m.positionNode = treeSway();
   m.maskNode = seeThroughMask(positionWorld);
@@ -561,7 +567,7 @@ async function bakeImpostors(renderer, models, onProgress) {
   renderer.autoClear = false;
   for (let vi = 0; vi < V; vi++) {
     const { near: m, v } = models[vi];
-    const leafMap = m.fine || m.leafMat.map, boost = m.fine ? 2 : LEAF_BAKE_BOOST;
+    const leafMap = m.fine || m.leafMat.map, boost = m.fine ? m.fine.userData.bake : LEAF_BAKE_BOOST;
     const albedoMats = [
       new THREE.MeshBasicNodeMaterial({ map: m.barkMat.map || null, color: barkTone(m.barkMat.color.clone(), v) }),
       new THREE.MeshBasicNodeMaterial({ map: leafMap, alphaTest: 0.35, side: THREE.DoubleSide }),
