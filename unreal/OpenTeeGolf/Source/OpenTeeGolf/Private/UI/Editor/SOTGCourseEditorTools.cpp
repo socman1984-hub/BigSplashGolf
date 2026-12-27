@@ -169,7 +169,7 @@ FString SOTGCourseEditor::BoundaryOrPatch(FOTGSourceShape& S) const
 		return TEXT("Out of bounds inside this shape only. For the course boundary, draw round all the holes");
 	}
 	S.Kind = TEXT("oob");
-	return GreensOut ? FString::Printf(TEXT("This is the course boundary now: everything outside it is out of bounds, with %d green%s. Undo brings the old one back"), GreensOut, GreensOut == 1 ? TEXT("") : TEXT("s"))
+	return GreensOut ? FString::Printf(TEXT("This is the course boundary now: everything outside it is out of bounds, including %d green%s. Undo brings the old one back"), GreensOut, GreensOut == 1 ? TEXT("") : TEXT("s"))
 		: FString(TEXT("This is the course boundary now: everything outside it is out of bounds"));
 }
 

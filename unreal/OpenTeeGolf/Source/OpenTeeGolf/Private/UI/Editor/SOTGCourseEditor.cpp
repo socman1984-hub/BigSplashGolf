@@ -730,6 +730,61 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			Log(TEXT("all undone"));
 			TestAt = FPlatformTime::Seconds() + 1;
 		}
+		// (-editortestoob: an Out of bounds shape clicked on the map beside the first green, with no tee or green
+		// in it - a patch, the boundary kept; then one round the first green alone - the boundary, and the greens
+		// left out said - undone. With -editortestoobsave too: the patch saved and the course rebuilt for the
+		// game with it, exiting when that's done - run it on a copy of a course)
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestoob")) && OobTest < 7 && Src.Holes.Num())
+		{
+			const FVector2D G = Src.Holes[0].Green;
+			auto Say = [this](const TCHAR* What) {
+				int32 Lines = 0, Patches = 0;
+				double Area = 0;
+				for (const FOTGSourceShape& X : Src.Shapes) { if (X.Kind == TEXT("oob")) { Lines++; Area = PolyArea(X.Pts); } if (X.Kind == TEXT("penalty") && X.bInnerOOB) Patches++; }
+				UE_LOG(LogTemp, Display, TEXT("editortest: oob: %s: %d boundary of %.0f m2, %d patches out of bounds; %s"), What, Lines, Area, Patches, *Status);
+			};
+			auto Draw = [this](const FVector2D& Mid, double R) {
+				SetMode(EMode::Draw, TEXT("oob"));
+				const FGeometry Ge = Canvas->GetCachedGeometry();
+				const FVector2D At = Ge.LocalToAbsolute(Ge.GetLocalSize() / 2);
+				const FPointerEvent Pe(0, At, At, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState());
+				for (const FVector2D& Q : { FVector2D(-R, -R), FVector2D(R, -R), FVector2D(R, R), FVector2D(-R, R) })
+				{
+					Canvas->Cx = Mid.X + Q.X; Canvas->Cz = Mid.Y + Q.Y;
+					Canvas->OnMouseButtonDown(Ge, Pe); Canvas->OnMouseButtonUp(Ge, Pe);
+				}
+				Canvas->OnKeyDown(Ge, FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0));
+				Canvas->Cx = Mid.X; Canvas->Cz = Mid.Y; Canvas->Scale = 4;
+			};
+			TestAt = FPlatformTime::Seconds() + 2;
+			switch (OobTest++)
+			{
+			case 0:
+			{
+				Say(TEXT("opened"));
+				// (the nearest spot to the green with no tee or green within 30 m)
+				FVector2D Mid = G + FVector2D(45, 0);
+				for (int32 k = 0; k < 64; k++)
+				{
+					const double A = k * PI / 4, R = 45 + 15 * (k / 8);
+					const FVector2D Q = G + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R;
+					bool bClear = true;
+					for (const FOTGSourceHole& H : Src.Holes) { bClear &= FVector2D::Distance(H.Green, Q) > 30; for (const auto& Te : H.Tees) bClear &= FVector2D::Distance(Te.Value, Q) > 30; }
+					if (bClear) { Mid = Q; break; }
+				}
+				UE_LOG(LogTemp, Display, TEXT("editortest: oob: drawn at %.1f,%.1f"), Mid.X, Mid.Y);
+				Draw(Mid, 10);
+				Say(TEXT("a small one drawn"));
+				break;
+			}
+			case 1: Shot(TEXT("editor_oob_patch")); break;
+			case 2: Draw(G, 30); Say(TEXT("one round the first green")); break;
+			case 3: Shot(TEXT("editor_oob_line")); break;
+			case 4: Undo(); Say(TEXT("undone")); if (FParse::Param(FCommandLine::Get(), TEXT("editortestoobsave"))) { Save(0); TestAt += 5; } break;
+			case 5: if (bQuicking || bExporting) { OobTest = 5; break; } Say(TEXT("in the game")); break;
+			default: TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); break;
+			}
+		}
 		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestlook")) && !bColourSpecies) { bColourSpecies = true; Canvas->Scale = 2.5; Changed(); TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestremove")) && !Src.RemovedRoads.Num())
 		{
