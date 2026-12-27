@@ -133,11 +133,12 @@ void SOTGCourseEditor::FinishDraw()
 		return;
 	}
 	Change();
-	// (only one boundary)
-	if (ModeKind == TEXT("oob")) Src.Shapes.RemoveAll([](const FOTGSourceShape& S) { return S.Kind == TEXT("oob"); });
 	FOTGSourceShape S;
 	S.Kind = ModeKind;
 	S.Pts = P;
+	const FString Say = ModeKind == TEXT("oob") ? BoundaryOrPatch(S) : FString();
+	// (only one boundary)
+	if (S.Kind == TEXT("oob")) Src.Shapes.RemoveAll([](const FOTGSourceShape& X) { return X.Kind == TEXT("oob"); });
 	S.bEdited = true;
 	// (a green, fairway, tee, bunker or water drawn here is the player's: FOTGSourceShape::Src)
 	if (ModeKind == TEXT("green") || ModeKind == TEXT("fairway") || ModeKind == TEXT("tee") || ModeKind == TEXT("bunker") || ModeKind == TEXT("water")) S.Src = TEXT("user");
@@ -146,7 +147,30 @@ void SOTGCourseEditor::FinishDraw()
 	Src.Shapes.Add(S);
 	ClearPick();
 	SelShape = Src.Shapes.Num() - 1;
+	if (!Say.IsEmpty()) Status = Say;
 	SetMode(EMode::None);
+}
+
+// The out of bounds line goes round the course: everything outside it is out. One with no tee or green
+// in it is a patch that's out of bounds itself (a penalty area, out of bounds inside), the course's line
+// kept: taken as the line, it put every hole out of bounds. Says what it did, and the greens left outside.
+FString SOTGCourseEditor::BoundaryOrPatch(FOTGSourceShape& S) const
+{
+	int32 In = 0, GreensOut = 0;
+	for (const FOTGSourceHole& H : Src.Holes)
+	{
+		if (InPoly(S.Pts, H.Green)) In++; else GreensOut++;
+		for (const auto& T : H.Tees) if (InPoly(S.Pts, T.Value)) In++;
+	}
+	if (Src.Holes.Num() && !In)
+	{
+		S.Kind = TEXT("penalty");
+		S.bInnerOOB = true;
+		return TEXT("Out of bounds inside this shape only. For the course boundary, draw round all the holes");
+	}
+	S.Kind = TEXT("oob");
+	return GreensOut ? FString::Printf(TEXT("This is the course boundary now: everything outside it is out of bounds, with %d green%s. Undo brings the old one back"), GreensOut, GreensOut == 1 ? TEXT("") : TEXT("s"))
+		: FString(TEXT("This is the course boundary now: everything outside it is out of bounds"));
 }
 
 void SOTGCourseEditor::PlacePoint(const FVector2D& P)

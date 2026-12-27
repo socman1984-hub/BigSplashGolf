@@ -19,6 +19,7 @@
 #include "Engine/Texture2D.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
+#include "UObject/Package.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -1325,6 +1326,7 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 		Change();
 		FOTGSourceShape& Sh = Src.Shapes[SelShape];
 		Sh.Kind = P;
+		if (P == TEXT("oob")) Status = BoundaryOrPatch(Sh);
 		if (!Sh.Src.IsEmpty()) Sh.Src = TEXT("user");   // (a traced or generated one made another kind: the player's now)
 		if (Sh.Kind == TEXT("oob")) { const FOTGSourceShape Keep = Sh; Src.Shapes.RemoveAll([](const FOTGSourceShape& X) { return X.Kind == TEXT("oob"); }); Src.Shapes.Add(Keep); SelShape = Src.Shapes.Num() - 1; }
 		Changed();
@@ -1365,6 +1367,7 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Water"), Dropdown(S.bFlow, TEXT("A pond or lake"), TEXT("A stream or river"), [this](bool b) { if (b == Src.Shapes[SelShape].bFlow) return; Change(); Src.Shapes[SelShape].bFlow = b; Changed(); }))];
 		V->AddSlot().AutoHeight()[Note(S.bFlow ? TEXT("Runs downhill: the water slopes with its banks.") : TEXT("Lies flat."))];
 	}
+	if (S.Kind == TEXT("oob")) V->AddSlot().AutoHeight()[Note(TEXT("The course boundary: everything outside this line is out of bounds."))];
 	if (S.Kind == TEXT("penalty"))
 		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Inside it"), Dropdown(S.bInnerOOB, TEXT("A penalty area"), TEXT("Out of bounds"), [this](bool b) { if (b == Src.Shapes[SelShape].bInnerOOB) return; Change(); Src.Shapes[SelShape].bInnerOOB = b; Changed(); }))];
 	V->AddSlot().AutoHeight().Padding(0, 4)[Note(FString::Printf(TEXT("%d points · %s m²%s%s%s"), S.Pts.Num(), *FText::AsNumber(FMath::RoundToInt(PolyArea(S.Pts))).ToString(), S.bInner ? TEXT(" · a cut-out") : TEXT(""),

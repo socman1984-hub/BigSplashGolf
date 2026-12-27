@@ -1261,13 +1261,20 @@ function finishDraw() {
   const kind = mode.kind;
   if (pts.length < 3) { setStatus('A shape needs at least 3 points'); return; }
   change();
-  if (kind === 'oob') shapes = shapes.filter((s) => s.kind !== 'oob'); // only one boundary
-  shapes.push(kind === 'trees' ? { kind, pts, density: treeOpts.density, species: treeOpts.areaKind, hMin: treeOpts.hMin, hMax: treeOpts.hMax } : { kind, pts });
+  const patch = kind === 'oob' && !holdsHoles(pts);
+  if (kind === 'oob' && !patch) shapes = shapes.filter((s) => s.kind !== 'oob'); // only one boundary
+  shapes.push(patch ? { kind: 'penalty', pts, innerOOB: true } : kind === 'trees' ? { kind, pts, density: treeOpts.density, species: treeOpts.areaKind, hMin: treeOpts.hMin, hMax: treeOpts.hMax } : { kind, pts });
   sel.shape = shapes.length - 1;
   clearTreeSel();
   setMode(null);
   renderShapePanel();
+  if (patch) setStatus(PATCH_SAY);
 }
+
+// The out of bounds line goes round the course: everything outside it is out. One drawn with no tee or
+// green in it is a patch that's out of bounds itself (a penalty area with innerOOB), the line kept
+const holdsHoles = (pts) => !holes.length || holes.some((h) => [h.green, ...Object.values(h.tees)].some((p) => p && pointInPoly(pts, p.x, p.z)));
+const PATCH_SAY = 'Out of bounds inside this shape only. For the course boundary, draw round all the holes';
 
 function deleteTree() {
   if (sel.tree < 0) return;
@@ -1483,8 +1490,10 @@ function renderShapePanel() {
     <div class="btn-row"><button id="s-del">Delete shape</button></div>`;
   $('s-kind').onchange = () => {
     change();
-    if ($('s-kind').value === 'oob') shapes = shapes.filter((x, i) => x.kind !== 'oob' || i === sel.shape);
-    shapes[sel.shape = shapes.indexOf(s)].kind = $('s-kind').value;
+    const patch = $('s-kind').value === 'oob' && !holdsHoles(s.pts);
+    if ($('s-kind').value === 'oob' && !patch) shapes = shapes.filter((x, i) => x.kind !== 'oob' || i === sel.shape);
+    shapes[sel.shape = shapes.indexOf(s)].kind = patch ? 'penalty' : $('s-kind').value;
+    if (patch) { s.innerOOB = true; setStatus(PATCH_SAY); }
     if (s.kind === 'trees') s.density ||= treeOpts.density;
     renderShapePanel(); draw();
   };

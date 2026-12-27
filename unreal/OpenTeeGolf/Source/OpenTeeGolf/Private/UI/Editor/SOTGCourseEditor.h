@@ -125,6 +125,7 @@ public:
 	void Changed();                        // (after: the panels again)
 	void SetMode(EMode M, const FString& Kind = FString(), const FString& Key = FString());
 	void FinishDraw();
+	FString BoundaryOrPatch(FOTGSourceShape& S) const;   // (an out of bounds shape: the course boundary, or a patch out of bounds itself)
 	void PlacePoint(const FVector2D& P);
 	void ClearPick();
 	void DeleteSelected();

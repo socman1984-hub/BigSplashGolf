@@ -247,7 +247,13 @@ export function buildCourse(courseData, real = null) {
       dropZone: h.hasDZ && valid(h.DZpos) ? { ...h.DZpos } : null,
     };
   });
-  const oob = courseData.pOOB?.coords?.length > 2 ? courseData.pOOB.coords.map((c) => [c.x, c.z]) : null;
+  let oob = courseData.pOOB?.coords?.length > 2 ? courseData.pOOB.coords.map((c) => [c.x, c.z]) : null;
+  // (a boundary with no tee or green in it isn't one: a patch somebody drew to be out of bounds, which
+  // put the whole course out of bounds instead. It's the patch that's out - as the editors have it now)
+  if (oob && holes.length && !holes.some((h) => [h.greenCenter, ...Object.values(h.tees)].some((p) => p && pointInPoly(oob, p.x, p.z)))) {
+    hazards.push({ poly: oob, coords: courseData.pOOB.coords, level: 0, innerOOB: true, dropZone: null });
+    oob = null;
+  }
 
   // ---- bounds
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, cell = CELL, nx, nz;
