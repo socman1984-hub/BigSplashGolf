@@ -34,10 +34,11 @@ import { removeShadows } from './deshadow.js';
 import { cloudAlpha, cloudAlphaNode, shadowDir, shadowDirCPU } from './clouds.js';
 import { Flotsam } from './flotsam.js';
 import { CreekSound } from './creek-sound.js';
+import { WaterSplash, waveSlope, rainSlope, rainFall, sheetLift } from './splash.js';
 import { pondDepthMap, depthUv, ripples, rippleSlope, addRipple, PondLife, Splashes, pondAbsorb, pondGlow } from './pond.js';
 import { OceanWaves } from './ocean.js';
 import { steadyShadows } from './lean.js';
-import { look, turf, light, air, place, setPlace, loadTurf, sunBehind, underCloud, underCloudMown, turfDetail, turfNormal, roughPatches, mownPatches, landTone } from './look.js';
+import { look, mirrored, turf, light, air, place, setPlace, loadTurf, sunBehind, underCloud, underCloudMown, turfDetail, turfNormal, roughPatches, mownPatches, landTone } from './look.js';
 
 // The course's mowing patterns (pattern numbers from mowing.js), read by the terrain shader
 const mowPattern = { fairway: uniform(1), green: uniform(3) };
@@ -1844,14 +1845,33 @@ export class CourseScene {
       this.reflection.target.rotateX(-Math.PI / 2);
       // (its camera is a copy of ours, which also sees layer 1: grass, reeds, shrubs. Those are
       // never noticed in a reflection but would be drawn a second time, so layer 0 only)
-      this.reflection.reflector.getVirtualCamera(this.camera).layers.set(0);
+      const mirrorCam = this.reflection.reflector.getVirtualCamera(this.camera);
+      mirrorCam.layers.set(0);
+      if (this.renderer.reversedDepthBuffer) mirrorDepth(mirrorCam, this.reflection.target);
       if (old) this.reflection.target.position.copy(old.target.position);
       this.scene.add(this.reflection.target);
     }
-    this.waterMat = waterMaterial(this.scene.environment, this.reflection, this.pondWaves, this.pondDepth, look.on && !this.quality?.toon);
+    const fresh = look.on && !this.quality?.toon;
+    this.waterMat = waterMaterial(this.scene.environment, this.reflection, this.pondWaves, this.pondDepth, fresh);
+    // (the sheet of it that moves where a ball goes in: splash.js)
+    const oldSheet = this.sheetMat;
+    this.sheetMat = look.on && this.pondWaves ? waterMaterial(this.scene.environment, this.reflection, this.pondWaves, this.pondDepth, fresh, true) : null;
+    if (this.sheetMat) this.splashes?.setSheet?.(this.sheetMat);
+    if (oldSheet) setTimeout(() => oldSheet.dispose(), 500);
     for (const m of this.waterMeshes || []) if (!m.userData.flowing) m.material = this.waterMat;
+    // (a wide river has the mirror in it too)
+    if (this.streamMat && this.wideRiver && look.on) {
+      const oldStream = this.streamMat;
+      this.streamMat = this.makeStreamMaterial(); this.applyEnvIntensity(this.streamMat);
+      for (const m of this.waterMeshes || []) if (m.material === oldStream) m.material = this.streamMat;
+      setTimeout(() => oldStream.dispose(), 500);
+    }
     // Let go of the old ones after the next frame has stopped using them
     if (old || oldMat) setTimeout(() => { oldMat?.dispose(); old?.dispose?.(); }, 500);
+  }
+
+  makeStreamMaterial() {
+    return streamMaterial(this.scene.environment, this.rockFlow, look.on && !this.quality?.toon && this.wideRiver ? this.reflection : null);
   }
 
   addWater(course) {
@@ -1889,7 +1909,8 @@ export class CourseScene {
     const boulders = planBoulders(streamChains, meshGroundAt(course));
     this.rockFlow?.tex.dispose();
     this.rockFlow = rockFlowMap(boulders);
-    this.streamMat = streamChains.length ? streamMaterial(this.scene.environment, this.rockFlow) : null;
+    this.wideRiver = streamChains.some((c) => c.hw.some((w) => w > RIVER_HW));
+    this.streamMat = streamChains.length ? this.makeStreamMaterial() : null;
     if (streamChains.length) {
       const q = this.quality?.tier;
       this.flotsam = new Flotsam(streamChains, q === 'high' ? { foam: 600, leaves: 90 } : q === 'performance' ? { foam: 200, leaves: 30 } : { foam: 400, leaves: 60 },
@@ -1898,11 +1919,12 @@ export class CourseScene {
       this.creekSound = new CreekSound(streamChains);
     }
     // (the mirror follows the ponds; streams run and break up any reflection)
-    this.waterCentres = course.waterBodies.filter((wb) => !wb.levelAt && !wb.sea).map((wb) => {
+    const wideRibbon = (wb) => look.on && wb.ribbon && wb.levelAt && wb.ribbon.chain.hw.slice(wb.ribbon.i0, wb.ribbon.i1 + 1).some((w) => w > RIVER_HW);
+    this.waterCentres = course.waterBodies.filter((wb) => (!wb.levelAt && !wb.sea) || wideRibbon(wb)).map((wb) => {
       let x = 0, z = 0;
       for (const [px, pz] of wb.poly) { x += px; z += pz; }
       const xs = wb.poly.map((q) => q[0]), zs = wb.poly.map((q) => q[1]);
-      return { x: x / wb.poly.length, z: z / wb.poly.length, level: wb.level, b: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
+      return { wb, x: x / wb.poly.length, z: z / wb.poly.length, level: wb.level, b: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
     });
     // (the level of any other water at a point: where a stream ends in a pond or another stream)
     const waterBelow = (chain) => (x, z) => {
@@ -2765,6 +2787,7 @@ export class CourseScene {
     this.sunBase = 3.0 * (1 - 0.6 * Math.max(0, cloud - 0.3) / 0.7) * (0.35 + 0.65 * dim) * (1 - 0.6 * fog);
     this.sun.intensity = this.sunBase * (1 - 0.75 * clouds.veil.value);
     creek.murk.value = 0.18 + 0.55 * Math.min(1, rainMm / 4);
+    rainFall.value = rainMm > 0.05 ? Math.min(1, 0.25 + rainMm / 5) : 0; // (its rings on the water)
     this.hemi.color.set(0xdcecff).lerp(c.setRGB(0.96, 0.82, 0.72), low * 0.45);
     this.hemi.intensity = (0.7 + 0.45 * cloud) * (0.62 + 0.38 * S(elev, 0, 25));
     // (eyes adjust to the evening, so it stays playable; heavy cloud and rain darken the day)
@@ -3622,7 +3645,15 @@ export class CourseScene {
   }
 
   // A ball landing in a pond: rings spreading from where it went in (course x, z)
-  splash(x, z) {
+  // (hit: how fast it came, m/s, the angle below the surface, and its way in course x, z)
+  splash(x, z, hit = {}) {
+    if (look.on) {
+      const wb = (this.course?.waterBodies || []).find((w) => pointInPoly(w.poly, x, z));
+      if (!wb) return;
+      const { mps = 20, angle = 45, dir = [0, 0] } = hit;
+      this.waterSplash().add(-x, wb.levelAt ? wb.levelAt(x, z) : wb.level, z, { mps, angle, dir: [-dir[0], dir[1]], lift: !wb.levelAt && !wb.sea });
+      return;
+    }
     addRipple(x, z, 1);
     setTimeout(() => addRipple(x, z, 0.5), 350);
     // (droplets and a ring of foam, at the water's surface there)
@@ -3631,6 +3662,11 @@ export class CourseScene {
     if (level === null) return;
     if (!this.splashes) { this.splashes = new Splashes(); this.scene.add(this.splashes.group); }
     this.splashes.add(x, level, z);
+  }
+
+  waterSplash() {
+    if (!this.splashes) { this.splashes = new WaterSplash(); this.scene.add(this.splashes.group); if (this.sheetMat) this.splashes.setSheet(this.sheetMat); }
+    return this.splashes;
   }
 
   // The other players' balls (a round with several players): each a ball with a pole in that
@@ -4004,11 +4040,16 @@ export class CourseScene {
       const cx = -this.camera.position.x, cz = this.camera.position.z;
       let best = this.waterCentres[0], bd = Infinity;
       for (const w of this.waterCentres) {
-        const dx = Math.max(w.b[0] - cx, 0, cx - w.b[2]), dz = Math.max(w.b[1] - cz, 0, cz - w.b[3]), d = dx * dx + dz * dz;
+        const dx = Math.max(w.b[0] - cx, 0, cx - w.b[2]), dz = Math.max(w.b[1] - cz, 0, cz - w.b[3]);
+        let d = dx * dx + dz * dz;
+        // (a river's box is far bigger than the river: by its outline's points)
+        if (look.on && d < bd) { let e = Infinity; for (const [px, pz] of w.wb.poly) e = Math.min(e, (px - cx) ** 2 + (pz - cz) ** 2); d = Math.max(d, e); }
         if (d < bd) { bd = d; best = w; }
       }
-      this.reflection.target.position.set(-best.x, best.level, best.z);
-      mirrorLevel.value = best.level;
+      // (a river slopes: its level where it's nearest)
+      const level = best.wb.levelAt ? best.wb.levelAt(cx, cz) : best.level;
+      this.reflection.target.position.set(-best.x, level, best.z);
+      mirrorLevel.value = level;
     }
     // The hole locator only matters from a distance
     this.pinMarker.visible = this.camera.position.distanceTo(this.flag.position) > 70;
@@ -4035,6 +4076,7 @@ export class CourseScene {
     this.flotsam?.update(this.camera, raw);
     ripples.now.value = this.clock.elapsedTime;
     this.pondLife?.update(this.camera, raw);
+    if (look.on) this.waterSplash();
     this.splashes?.update(raw);
     this.creekSound?.update(this.camera, raw);
     this.oceanWaves?.update(this.clock.elapsedTime, dt);
@@ -4104,6 +4146,24 @@ function pathMaterial(paved) {
   return m;
 }
 
+// three.js's mirror cuts off what's under the water by tilting its camera's near plane onto it, but
+// worked out for ordinary depth: with ours, reversed (see the renderer), it cut off everything but the
+// sky. The same tilt for reversed depth, put right just before the mirror's picture is drawn (render()
+// updates the camera once more, after the mirror has set it)
+function mirrorDepth(cam, target) {
+  const plane = new THREE.Plane(), up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), base = cam.updateMatrixWorld;
+  cam.updateMatrixWorld = function (force) {
+    base.call(this, force);
+    const e = this.projectionMatrix.elements;
+    if (!e[2] && !e[6]) return; // (not tilted yet)
+    plane.setFromNormalAndCoplanarPoint(up, target.getWorldPosition(at)).applyMatrix4(this.matrixWorldInverse);
+    const { x, y, z } = plane.normal, w = plane.constant;
+    // (the corner of the view furthest beyond the water: depth 0 there, 1 on the water)
+    const k = 1 / (x * ((Math.sign(x) + e[8]) / e[0]) + y * ((Math.sign(y) + e[9]) / e[5]) - z + w / this.far);
+    e[2] = -k * x; e[6] = -k * y; e[10] = -1 - k * z; e[14] = -k * w;
+  };
+}
+
 // Pond water: opaque, ripples drifting in three directions, and a mirror image of the course
 // (trees, sky, hills) that grows stronger at grazing angles (Fresnel), wobbled by the ripples.
 // reflection: a reflector() node, or null for sky reflections only (performance setting).
@@ -4114,14 +4174,17 @@ function pathMaterial(paved) {
 // sunlight dancing on it, and the mirror image of the banks, trees and sky on top, strongest at a
 // low angle. Rings spread where a ball splashes in or a fish rises.
 // fresh: the newer look's pond, a deep clear blue, its mirror a little darker and bluer than the sky
-function waterMaterial(env, reflection, waves = null, depth = null, fresh = false) {
+// lift: for the sheet of water moved by a splash (splash.js), its points lifted by the wave
+function waterMaterial(env, reflection, waves = null, depth = null, fresh = false, lift = false) {
   // (with a depth map: drawn over what's below, without hiding it - the fish and turtles in it are
   // drawn after it, see pond.js)
   const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.06, metalness: 0, ior: 1.33, transparent: !!depth, depthWrite: !depth });
-  if (env) { m.envMap = env; m.envMapIntensity = reflection ? 0.12 : 0.85; }
+  // (with the mirror, the sky is in it already)
+  if (env) { m.envMap = env; m.envMapIntensity = reflection ? (fresh ? 0 : 0.12) : fresh ? 0.35 : 0.85; }
+  if (lift) { m.positionNode = sheetLift(); m.depthWrite = true; }
   const ripples = loadTexture('water_normal.jpg', false);
-  const w = uv();
-  const ring = rippleSlope(positionWorld.xz);
+  const w = waves ? positionWorld.xz.div(14) : uv();
+  const ring = look.on ? waveSlope(positionWorld.xz).add(rainSlope(positionWorld.xz)) : rippleSlope(positionWorld.xz);
   let n;
   if (waves) {
     const L = waves.tiles[0], q = positionWorld.xz;
@@ -4146,8 +4209,9 @@ function waterMaterial(env, reflection, waves = null, depth = null, fresh = fals
   // (the mirror lies at one pond's level: a pond at another level would show it all displaced -
   // the banks and paths in the wrong places - so there the sky's reflection instead)
   const sky = vec3(0.42, 0.52, 0.62).mul(creek.sun.mul(0.7).add(0.3));
-  const mirror = reflection ? (reflection.uvNode = reflection.uvNode.add(n.xy.mul(0.018)),
-    mix(sky, reflection.rgb.mul(0.92), smoothstep(0.12, 0.03, abs(positionWorld.y.sub(mirrorLevel)))).mul(fresh ? turf.mirror : vec3(1))) : null;
+  // (a splash's waves bend it far more than the wind's ripples do)
+  const bent = reflection && reflection.sample(reflection.uvNode.add(fresh ? (waves ? n.xy.sub(vec2(ring.x, ring.y.negate())) : n.xy).mul(turf.wobble) : n.xy.mul(0.018)).add(look.on ? vec2(ring.x, ring.y.negate()).mul(0.09).clamp(-0.12, 0.12) : vec2(0)));
+  const mirror = bent ? (mix(sky, (fresh ? mirrored(bent.rgb) : bent.rgb).mul(0.92), smoothstep(0.12, 0.03, abs(positionWorld.y.sub(mirrorLevel)))).mul(fresh ? turf.mirror : vec3(1))) : null;
   if (!depth) {
     // (no depth map: deep water colour, greener close up, darker further away)
     const dist = distance(cameraPosition, positionWorld);
@@ -4176,8 +4240,9 @@ function waterMaterial(env, reflection, waves = null, depth = null, fresh = fals
   m.colorNode = vec3(0);
   // (the mirror fades out over the shallows at the edge: there it would show the bank's 2 m steps
   // as a row of dark dashes on the water; the sky's reflection instead)
-  const mirrored = mirror ? mix(sky, mirror, smoothstep(0.12, 0.6, deep)) : null;
-  m.emissiveNode = mirrored ? water.mul(fresnel.oneMinus()).add(mirrored.mul(fresnel)) : water.mul(fresnel.oneMinus());
+  // (the new look: only right at the edge, and as dark as the rest of the mirror)
+  const shown = mirror ? (fresh ? mix(sky.mul(turf.mirror).mul(0.6), mirror, smoothstep(0.02, 0.14, deep)) : mix(sky, mirror, smoothstep(0.12, 0.6, deep))) : null;
+  m.emissiveNode = shown ? water.mul(fresnel.oneMinus()).add(shown.mul(fresnel)) : water.mul(fresnel.oneMinus());
   return m;
 }
 
@@ -4585,7 +4650,8 @@ function streamGeometry(wb, groundAt, waterBelow = () => null, rockCol = -1) {
     const [cx, cz] = chain.pts[i], [nx, nz] = chain.nrm[i];
     // (across measured looking downstream, so the two banks keep their sides whichever way it runs)
     const side = chain.down[Math.min(i + 1, n - 1)] >= chain.down[Math.max(0, i - 1)] ? 1 : -1;
-    return { cx, cz, nx, nz, hw: Math.max(MIN_HW, chain.hw[i]), u: chain.down[i], speed: chain.speed[i], fall: chain.fall[i], fade: 1, side };
+    const p = chain.pts[Math.max(0, i - 1)], q = chain.pts[Math.min(n - 1, i + 1)], l = (Math.hypot(q[0] - p[0], q[1] - p[1]) || 1) * side;
+    return { cx, cz, nx, nz, tx: (q[0] - p[0]) / l, tz: (q[1] - p[1]) / l, hw: Math.max(MIN_HW, chain.hw[i]), u: chain.down[i], speed: chain.speed[i], fall: chain.fall[i], fade: 1, side };
   };
   const rows = [];
   for (let i = i0; i <= i1; i++) rows.push(rowAt(i));
@@ -4641,7 +4707,7 @@ function streamGeometry(wb, groundAt, waterBelow = () => null, rockCol = -1) {
   const R = rows.length;
   const pos = new Float32Array(R * A * 3), uvs = new Float32Array(R * A * 2), st = new Float32Array(R * A * 3), fall = new Float32Array(R * A), nrm = new Float32Array(R * A * 3);
   const deep = new Float32Array(R * A); // (how deep the water is there: m to the ground drawn below)
-  const fade = new Float32Array(R * A);
+  const fade = new Float32Array(R * A), dir = new Float32Array(R * A * 4); // (dir: downstream, in scene x, z; the fade; the rocks' column)
   rows.forEach((row, r) => {
     for (let a = 0; a < A; a++) {
       const k = r * A + a, t = ACROSS[a], x = row.cx + row.nx * row.hw * t, z = row.cz + row.nz * row.hw * t;
@@ -4663,6 +4729,7 @@ function streamGeometry(wb, groundAt, waterBelow = () => null, rockCol = -1) {
       fall[k] = row.fall;
       // (fading out at the sides first, so the end is rounded off rather than a straight line)
       fade[k] = row.fade < 1 ? row.fade * (1 - Math.abs(t) * 0.5) : 1;
+      dir[k * 4] = -row.tx; dir[k * 4 + 1] = row.tz; dir[k * 4 + 2] = fade[k]; dir[k * 4 + 3] = rockCol;
       // (the falling curtain faces out over the drop; the rest faces up)
       if (row.face) { nrm[k * 3] = -row.face[0]; nrm[k * 3 + 2] = row.face[1]; } else nrm[k * 3 + 1] = 1;
     }
@@ -4683,8 +4750,8 @@ function streamGeometry(wb, groundAt, waterBelow = () => null, rockCol = -1) {
   g.setAttribute('stream', new THREE.BufferAttribute(st, 3));
   g.setAttribute('fall', new THREE.BufferAttribute(fall, 1));
   g.setAttribute('deep', new THREE.BufferAttribute(deep, 1));
-  g.setAttribute('fade', new THREE.BufferAttribute(fade, 1));
-  g.setAttribute('rockCol', new THREE.BufferAttribute(new Float32Array(R * A).fill(rockCol), 1));
+  // (three in one: a mesh can have eight of these at most, and it has seven)
+  g.setAttribute('dir', new THREE.BufferAttribute(dir, 4));
   g.setIndex(idx);
   return g;
 }
@@ -4710,7 +4777,11 @@ const caustic = (q, t) => {
   return pow(float(1).sub(abs(a.add(b.mul(0.65)).add(c.mul(0.25)))).max(0), 8);
 };
 
-function streamMaterial(env, rocks = null) {
+// (reflection: the pond mirror, for a course with a wide river, in the new look: then where a stream is wide
+// it has a river's water - a chop carried along by the current, the banks and sky mirrored in it, and
+// too deep to see its bed but at the edges)
+const RIVER_HW = 8; // (m from the middle to the bank)
+function streamMaterial(env, rocks = null, reflection = null) {
   const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.07, metalness: 0, ior: 1.33, transparent: true });
   // (the sky's reflection, weaker than open sky: a stream lies between banks and trees)
   if (env) { m.envMap = env; m.envMapIntensity = 0.28; }
@@ -4721,7 +4792,7 @@ function streamMaterial(env, rocks = null) {
   // against each one's upstream face, and a trail of ripples in its lee
   let heap = float(0), heapX = float(0), heapY = float(0), aside = float(0), held = float(0), lee = float(0);
   if (rocks) {
-    const col = attribute('rockCol', 'float'), has = step(0, col);
+    const col = attribute('dir', 'vec4').w, has = step(0, col);
     const at = (du, da) => texture(rocks.tex, vec2(col.mul(rocks.W).add(P.y.add(da).add(rocks.half).div(rocks.res)).div(rocks.W * rocks.N), P.x.add(du).div(rocks.res * rocks.H)));
     const rk = at(0, 0);
     heap = rk.r.mul(has); aside = rk.g.mul(2).sub(1).mul(has); lee = rk.b.mul(has); held = rk.a.mul(has);
@@ -4748,6 +4819,23 @@ function streamMaterial(env, rocks = null) {
   const leeRipple = vec2(sin(P.x.mul(9).sub(time.mul(7)).add(sin(P.y.mul(3)))), cos(P.y.mul(5).add(P.x.mul(8)).sub(time.mul(6)))).mul(lee).mul(0.3);
   const n = normalize(vec3(mix(l1, l0, w0).xy.sub(vec2(heapX, heapY).mul(0.5)).add(leeRipple), mix(l1, l0, w0).z));
   m.normalNode = normalMap(n.mul(0.5).add(0.5), vec2(float(0.18).add(fast.mul(0.28))));
+  const ring = look.on ? waveSlope(positionWorld.xz).add(rainSlope(positionWorld.xz)) : null;
+  const wide = reflection ? smoothstep(RIVER_HW * 0.6, RIVER_HW * 1.4, st.z) : null;
+  let slope = null;
+  if (look.on) {
+    // (the little ripples as they were, as a slope of the world's, with the rings of splashes and rain)
+    const own = n.xy.div(n.z.max(0.2)).mul(float(0.18).add(fast.mul(0.28)));
+    const along = attribute('dir', 'vec4').xy, aside2 = vec2(along.y.negate(), along.x);
+    let s = own;
+    if (reflection) {
+      const wave = (size, run, cross, shift) => texture(ripples, P.sub(vec2(time.mul(run), time.mul(cross))).div(size).add(shift)).xy.mul(2).sub(1);
+      const gust = smoothstep(-0.5, 0.6, texture(ripples, P.div(90).sub(vec2(time.mul(0.01), 0))).x.mul(2).sub(1)).mul(0.7).add(0.4);
+      const chop = wave(17, 0.9, 0.25, 0).add(wave(11, 0.6, -0.5, 0.37)).add(wave(4.3, 0.75, 0.2, 0.71).mul(0.55));
+      s = own.mul(wide.mul(0.5).oneMinus()).add(chop.mul(gust).mul(turf.chop).mul(wide));
+    }
+    slope = along.mul(s.x).add(aside2.mul(s.y)).add(ring);
+    m.normalNode = normalize(transformNormalToView(normalize(vec3(slope.x.negate(), 1, slope.y.negate()))));
+  }
   const crest = mix(l1.x, l0.x, w0).add(mix(l1.y, l0.y, w0)).mul(0.5);
   // A second, stretched sample makes fine bright streaks that travel downstream without the
   // obvious looping cadence of normal-map waves. Higher slope increases both their coverage and
@@ -4781,17 +4869,28 @@ function streamMaterial(env, rocks = null) {
   const dancing = caustic(bedAt, ct).add(caustic(bedAt.mul(1.6).add(15), ct.mul(0.73)).mul(0.45))
     .mul(smoothstep(0.02, 0.2, path)).mul(smoothstep(60, 15, distance(cameraPosition, positionWorld)))
     .mul(creek.murk.oneMinus()).mul(creek.sun).mul(0.35);
-  const water = bed.mul(through).mul(dancing.add(1)).add(glow.mul(through.oneMinus()));
+  let water = bed.mul(through).mul(dancing.add(1)).add(glow.mul(through.oneMinus()));
+  if (reflection) {
+    const clear = exp(vec3(2.6, 1.7, 1.5).mul(path).negate());
+    water = mix(water, bed.mul(clear).add(turf.river.mul(creek.sun.mul(0.7).add(0.3)).mul(clear.oneMinus())), wide);
+  }
   const facing = clamp(dot(normalView, positionViewDirection), 0, 1);
   const fresnel = float(0.02).add(float(0.98).mul(pow(facing.oneMinus(), 5)));
   // (the water's own colour is light that comes through it, not lit again; foam is lit)
   m.colorNode = vec3(0.34, 0.39, 0.33).mul(foam);
-  m.opacityNode = attribute('fade', 'float');
+  m.opacityNode = attribute('dir', 'vec4').z;
   m.emissiveNode = water.mul(fresnel.oneMinus()).mul(foam.oneMinus());
+  if (reflection) {
+    const mirror = reflection.sample(reflection.uvNode.add(vec2(slope.x.sub(ring.x), ring.y.sub(slope.y)).mul(turf.riverWobble)).add(vec2(ring.x, ring.y.negate()).mul(0.09).clamp(-0.12, 0.12)));
+    const sky = vec3(0.42, 0.52, 0.62).mul(creek.sun.mul(0.7).add(0.3));
+    const there = smoothstep(0.35, 0.1, abs(positionWorld.y.sub(mirrorLevel)));
+    m.emissiveNode = m.emissiveNode.add(mix(sky, mirrored(mirror.rgb).mul(0.92), there).mul(turf.riverMirror).mul(fresnel).mul(foam.oneMinus()).mul(wide));
+  }
   m.roughnessNode = mix(float(0.07), float(0.52), foam);
   // (seen at a glancing angle the water would mirror its banks and trees, which the sky's
   // reflection doesn't hold: less of it there)
-  m.specularIntensityNode = mix(float(0.22), float(1), smoothstep(0.04, 0.4, facing));
+  // (a river has them in its mirror)
+  m.specularIntensityNode = mix(float(0.22), float(1), smoothstep(0.04, 0.4, facing)).mul(wide ? wide.mul(0.75).oneMinus() : 1);
   return m;
 }
 

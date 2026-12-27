@@ -1629,7 +1629,11 @@ function tick(dt) {
     showShotData(S.lastShot.shot, { ...a.res, total: null });
   }
   if (n >= pts.length) {
-    if (a.res.result === 'water') scene.splash(p.x, p.z);
+    if (a.res.result === 'water') {
+      // (how it came in, from the last of its path)
+      const q = pts[Math.max(0, pts.length - 3)], dt = Math.max(1e-3, p.t - q.t), vx = (p.x - q.x) / dt, vz = (p.z - q.z) / dt, flat = Math.hypot(vx, vz), down = Math.max(0, (q.y - p.y) / dt);
+      scene.splash(p.x, p.z, { mps: Math.hypot(flat, down), angle: (Math.atan2(down, flat) * 180) / Math.PI, dir: flat > 0.01 ? [vx / flat, vz / flat] : [0, 0] });
+    }
     finishShot(a.res);
   }
 }

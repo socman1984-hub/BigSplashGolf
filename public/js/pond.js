@@ -8,6 +8,8 @@
 import * as THREE from 'three/webgpu';
 import { Fn, uniform, vec2, vec3, float, sin, cos, exp, length, time, mix, select, attribute, instancedBufferAttribute, positionLocal, positionGeometry, positionWorld, cameraPosition, uv, texture } from 'three/tsl';
 import { pointInPoly, noise } from './course.js';
+import { look } from './look.js';
+import { waves } from './splash.js';
 
 // How murky each kind of pond is (0 clear .. 1 thick with silt and algae)
 const MURK = { manicured: 0.3, rocky: 0.22, natural: 0.5, reedy: 0.65 };
@@ -73,6 +75,7 @@ export const ripples = { now: uniform(0), rings: Array.from({ length: RINGS }, (
 
 // Start a ring at course (x, z): strength 1 for a golf ball, less for a fish
 export function addRipple(x, z, strength = 1) {
+  if (look.on) { waves.add(-x, z, 3 + 6 * strength, 1.8); return; }
   const u = ripples.rings[ripples.next];
   ripples.next = (ripples.next + 1) % RINGS;
   u.value.set(-x, z, ripples.now.value, strength);
