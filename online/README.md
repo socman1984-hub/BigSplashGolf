@@ -4,8 +4,8 @@ The server for Big Splash Golf's **optional** online backup: a player who turns 
 players, club bags, rounds and range games kept here, and on every PC they enter their sync code on.
 A [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1 (SQLite) database.
 
-**Not on Cloudflare yet.** The game's side is `OTGOnlineBackup.cpp` in `unreal/`; it stays hidden until it has
-a server's address. To try it with this one, run it (below) and start the game with
+**Live since 26 December 2026** at `https://api.bigsplashgolf.com`, but not in the game yet: its side,
+`OTGOnlineBackup.cpp` in `unreal/`, stays hidden until it has the address. To try it with this one, run it (below) and start the game with
 `-onlinebackup=http://127.0.0.1:8791`. GPL-3.0-or-later, as the course helper.
 
 ## Run it on this PC
@@ -78,13 +78,15 @@ course, tees, format, scores, and whether it had gimmes, auto-putt or club boost
 nothing in it is public: a leaderboard has to be something a player joins separately. An account's `id`
 stays the same when its code changes, so a public name or a sign-in can be tied to it.
 
-## Going live
+## The live server
 
-1. `npx wrangler login`, then `npx wrangler d1 create bigsplashgolf-online`; put its id in
-   `wrangler.jsonc`.
-2. Check that the rate limits work on the plan in use, and that the privacy page is up. It must say
-   that a deleted account can still be in Cloudflare's own database history (Time Travel) for 7 days on
-   the free plan, 30 on the paid one.
-3. `npx wrangler d1 migrations apply DB --remote`, uncomment `routes`, `npx wrangler deploy`.
-4. Put `https://api.bigsplashgolf.com` in the game as `DefaultServer` (`OTGOnlineBackup.cpp`). From the next
-   release its add-on is there, off until a player turns it on.
+- `npx wrangler login --device` once per PC, then `npx wrangler deploy` puts this folder's server up. A new
+  migration first: `npx wrangler d1 migrations apply DB --remote`.
+- `node test/live.js` tries it with two made-up accounts and deletes them. `node test/live.js limits` checks
+  that asking too often is refused. Cloudflare counts roughly: a quick burst gets some way past the numbers in
+  `wrangler.jsonc` before it's stopped.
+- A deleted account can still be in Cloudflare's own database history (Time Travel) for 7 days on the free
+  plan, 30 on the paid one. The privacy page says so.
+
+Left to do, together: publish the privacy page, and put the address in the game as `DefaultServer`
+(`OTGOnlineBackup.cpp`). From that release its add-on is on the Add-ons page, off until a player turns it on.
