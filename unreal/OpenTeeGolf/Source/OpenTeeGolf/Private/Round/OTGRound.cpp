@@ -1615,7 +1615,11 @@ void AOTGRound::Tick(float Dt)
 	// the ball a little bigger the further off it is while it flies, so it can be followed against the
 	// sky; on the ground, its true size (blown up four times at 30 m it looked like a beach ball by the pin)
 	const float CamDist = FVector::Dist(Camera.CamPos, BallMesh->GetComponentLocation());
-	const float K = Phase == EPhase::Flying ? FMath::Clamp(CamDist / 2500.f, 1.f, 6.f) : 1.f;
+	// (and the player's size for it: Ball size. In the cup always a real ball's, or it would stick out of it)
+	const FVector BallFoot = World(BallShown), CupFoot = World(Pin());
+	const bool bInCup = !bRange && BallFoot.Z < CupFoot.Z - 0.5 && FVector::DistSquared2D(BallFoot, CupFoot) < 5.4 * 5.4;
+	const float SizeK = bInCup ? 1.f : otg::prefs::BallScale();
+	const float K = SizeK * (Phase == EPhase::Flying ? FMath::Clamp(CamDist / 2500.f, 1.f, 6.f) : 1.f);
 	BallMesh->SetWorldScale3D(FVector(0.0427 * K));
 	BallMesh->SetWorldLocation(BallWorld(BallShown)); // (sitting on the ground at its new size)
 	if (TurfContact)
@@ -1630,12 +1634,13 @@ void AOTGRound::Tick(float Dt)
 	if (BallContact)
 	{
 		const FVector Foot=World(BallShown);
-		const double Lift=BallMesh->GetComponentLocation().Z-Foot.Z;
+		const double Lift=BallMesh->GetComponentLocation().Z-Foot.Z-2.135*(K-1);   // (as a real ball's)
 		const bool Grounded=BallMesh->IsVisible() && Phase!=EPhase::Flying && Lift>1.9 && !bMini;
 		BallContact->SetVisibility(Grounded);
 		if (Grounded)
 		{
 			BallContact->SetWorldLocation(Foot);
+			BallContact->SetRelativeScale3D(FVector(1,SizeK,SizeK));
 			const FLinearColor Shade(1.f,Lift>3. ? .48f:.87f,0.f);
 			if (BallContact->DecalColor!=Shade) BallContact->SetDecalColor(Shade);
 		}

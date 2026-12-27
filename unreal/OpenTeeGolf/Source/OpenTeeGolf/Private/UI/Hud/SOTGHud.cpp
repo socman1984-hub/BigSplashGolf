@@ -699,6 +699,7 @@ const TArray<SOTGHud::FShotItem>& SOTGHud::ShotItems()
 		{ TEXT("face"), TEXT("Face to target"), false },
 		{ TEXT("loft"), TEXT("Dynamic loft"), false },
 		{ TEXT("carry"), TEXT("Carry"), true },
+		{ TEXT("lmcarry"), TEXT("Monitor's carry"), false },
 		{ TEXT("total"), TEXT("Total"), true },
 		{ TEXT("offline"), TEXT("Offline"), true },
 		{ TEXT("apex"), TEXT("Height"), true },
@@ -1325,7 +1326,7 @@ void SOTGHud::ShowShotSettings(bool bShow)
 			ShotValues = { { TEXT("ballspeed"), otg::units::Speed(148.2, 1) }, { TEXT("clubspeed"), otg::units::Speed(101.4, 1) }, { TEXT("smash"), TEXT("1.46") }, { TEXT("launch"), TEXT("12.1°") },
 				{ TEXT("direction"), TEXT("R1.2°") }, { TEXT("spin"), TEXT("2,650 rpm") }, { TEXT("backspin"), TEXT("2,610 rpm") }, { TEXT("sidespin"), TEXT("460 rpm R") },
 				{ TEXT("axis"), TEXT("R4.1°") }, { TEXT("aoa"), TEXT("2.0° up") }, { TEXT("path"), TEXT("R1.5°") }, { TEXT("face"), TEXT("R0.4°") }, { TEXT("loft"), TEXT("14.2°") },
-				{ TEXT("carry"), otg::units::Distance(225) }, { TEXT("total"), otg::units::Distance(248) }, { TEXT("offline"), otg::units::Distance(8) + TEXT(" R") }, { TEXT("apex"), otg::units::Height(28.6) } };
+				{ TEXT("carry"), otg::units::Distance(225) }, { TEXT("lmcarry"), otg::units::Distance(221) }, { TEXT("total"), otg::units::Distance(248) }, { TEXT("offline"), otg::units::Distance(8) + TEXT(" R") }, { TEXT("apex"), otg::units::Height(28.6) } };
 			bSample = true;
 			BuildTiles();
 		}
@@ -1785,16 +1786,20 @@ void SOTGHud::HideVote()
 
 void SOTGHud::ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options)
 {
-	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	for (const FChoice& O : Options)
+	// (a big scramble team has more than fit side by side: four to a row)
+	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	TSharedPtr<SHorizontalBox> Row;
+	for (int32 i = 0; i < Options.Num(); i++)
 	{
+		const FChoice& O = Options[i];
+		if (i % 4 == 0) Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, i ? 8 : 0, 0, 0)[SAssignNew(Row, SHorizontalBox)];
 		TFunction<void()> Pick = O.OnPick;
 		Row->AddSlot().AutoWidth().Padding(4, 0)[Button(O.Label, [Pick]() { if (Pick) Pick(); }, 16, O.bOn)];
 	}
 	ChoiceSlot->SetContent(Box(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 4)[Text(Title, 20, Ink, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 10)[Text(Small, 13, Soft)]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Row],
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Rows],
 		FMargin(22, 14), Solid));
 	ChoiceSlot->SetVisibility(EVisibility::Visible);
 }

@@ -4,6 +4,7 @@
 #include "Round/OTGRound.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGPrefs.h"
 #include "Round/OTGMiniGolf.h"
 
 #include "Camera/CameraActor.h"
@@ -76,8 +77,9 @@ void FOTGRoundTurns::ShowOtherBalls()
 		OtherBalls[i]->SetVisibility(bShow);
 		if (bShow)
 		{
-			OtherBalls[i]->SetWorldScale3D(FVector(0.0427 * 2));
-			OtherBalls[i]->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, 2.135 * 2));
+			const double Big = FMath::Max(2.f, otg::prefs::BallScale());
+			OtherBalls[i]->SetWorldScale3D(FVector(0.0427 * Big));
+			OtherBalls[i]->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, 2.135 * Big));
 		}
 	}
 }
@@ -86,6 +88,8 @@ void FOTGRoundTurns::ShowOtherBalls()
 // best shot once everyone's hit), then whoever's next in the turn order. False: the same player plays on.
 bool FOTGRoundTurns::RoundAfterShot()
 {
+	// (a shot already waiting: out of bounds or the water as it was lit, without the buttons left up)
+	if (Round->Penalty.bOn) { Round->Penalty = AOTGRound::FPenaltyChoice(); if (Round->Hud) Round->Hud->HideChoice(); }
 	FOTGSide& Sd = Game->Sides[SideIdx];
 	// (online, everyone at once: this computer's player plays on, whatever the others do)
 	if (Game->Single() || Round->Online.bTogether)
@@ -99,24 +103,108 @@ bool FOTGRoundTurns::RoundAfterShot()
 	{
 		FOTGAttempt A;
 		A.Ball = Round->Ball; A.Lie = Round->Lie; A.Strokes = Round->Strokes;
-		const TOptional<FOTGAttempt> Best = Game->ScrambleAttempt(Sd, A, D);
-		if (!Best)
+		if (!Game->ScrambleAttempt(Sd, A))
 		{
 			// (back to the spot for the next player in the team)
 			BeginTurn(SideIdx, true);
 			return true;
 		}
-		Sd.PrevBall = Sd.Ball;
-		Sd.Ball = Best->Ball; Sd.Lie = Best->Lie; Sd.Strokes = Best->Strokes;
-		Sd.Shots++;
-		Round->HudView.Toast(FString::Printf(TEXT("%s plays %s's shot"), *Sd.Name, *Game->Players[Best->By].Name), 3.f);
+		// (the last of them has had their putt, somebody else's already in: that's the score)
+		if (Sd.InFor > 0)
+		{
+			Round->Strokes = Sd.InFor;
+			Round->HoleOut(false, FString());
+			return true;
+		}
+		if (TeamHitting() && Round->Setup_.ScrambleShot == TEXT("choose")) { OfferTeamShot(); return true; }
+		return TakeTeamShot(Game->BestAttempt(Sd, D));
 	}
-	else
-	{
-		SaveSide();
-		Sd.Shots++;
-	}
+	SaveSide();
+	Sd.Shots++;
 	const int32 Next = Game->Next(D, SideIdx);
+	if (Next < 0) return false;
+	BeginTurn(Next, false);
+	return true;
+}
+
+// ---- a scramble's team
+
+bool FOTGRoundTurns::TeamHitting() const
+{
+	return Game && !Round->Online.bOn && Game->F.Shared == TEXT("scramble") && Game->Sides.IsValidIndex(SideIdx) && Game->Sides[SideIdx].Members.Num() > 1;
+}
+
+bool FOTGRoundTurns::TeamStillPutts()
+{
+	if (!TeamHitting()) return false;
+	FOTGSide& Sd = Game->Sides[SideIdx];
+	// (a putt only - Lie is still where it was hit from: a chip or a drive that goes in ends the hole)
+	if (!Sd.InFor && (!Round->Setup_.bScrambleAllPutt || Round->Lie != otg::Surface::Green)) return false;
+	FOTGAttempt A;
+	A.Ball = Round->Ball; A.Lie = Round->Lie; A.Strokes = Round->Strokes; A.bHoled = true;
+	const FString Who = Game->Players[Game->Hitter(Sd)].Name;
+	const bool bFirst = !Sd.InFor;
+	if (bFirst) Sd.InFor = Round->Strokes;
+	if (Game->ScrambleAttempt(Sd, A)) { Round->Strokes = Sd.InFor; return false; }
+	// (the side's own record is left where they all putt from: BeginTurn puts the ball back there)
+	if (bFirst) Round->Commentary.Holed(Sd.InFor);
+	UE_LOG(LogOTGRound, Display, TEXT("Scramble: %s holed it, %s in for %d, %s still to putt"), *Who, *Sd.Name, Sd.InFor, *Game->Players[Game->Hitter(Sd)].Name);
+	Round->HudView.Banner(FString::Printf(TEXT("%s holed it!"), *Who),
+		FString::Printf(TEXT("%s in for %d  ·  %s still gets a putt"), *Sd.Name, Sd.InFor, *Game->Players[Game->Hitter(Sd)].Name), 2.6f);
+	NextSide = SideIdx;
+	Round->PendingShot.Reset();
+	Round->Phase = AOTGRound::EPhase::Between;
+	Round->PhaseTimer = 2.4;
+	Round->AimMesh->SetVisibility(false);
+	Round->TellLaunchMonitor(false);
+	Round->HudView.UpdateHudInfo();
+	return true;
+}
+
+void FOTGRoundTurns::OfferTeamShot()
+{
+	const FOTGSide& Sd = Game->Sides[SideIdx];
+	int32 Fewest = MAX_int32;
+	for (const FOTGAttempt& A : Sd.Attempts) Fewest = FMath::Min(Fewest, A.Strokes);
+	AOTGRound::FPenaltyChoice C;
+	C.bOn = C.bTeam = true;
+	C.Picked = Game->BestAttempt(Sd, [this](const otg::V3& B) { return Round->PinDist(B); });
+	for (const FOTGAttempt& A : Sd.Attempts)
+	{
+		FString L = FString::Printf(TEXT("%s: %s, %s"), *Game->Players[A.By].Name, *ToPin(A.Ball, A.Lie), *SurfaceDisplay(A.Lie).ToLower());
+		if (A.Strokes > Fewest) L += FString::Printf(TEXT(" (+%d)"), A.Strokes - Fewest);
+		C.Options.Add({ L, A.Ball, A.Strokes });
+	}
+	Round->Penalty = C;
+	Round->PendingShot.Reset();
+	Round->Phase = AOTGRound::EPhase::Resting;
+	Round->PhaseTimer = 1e9;   // (play waits for it: PickPenalty, or Enter for the one lit)
+	Round->TellLaunchMonitor(false);
+	Round->ShowPenaltyChoice(FString::Printf(TEXT("%s: which ball do you play?"), *Sd.Name));
+	Round->HudView.UpdateHudInfo();
+}
+
+bool FOTGRoundTurns::TakeTeamShot(int32 I)
+{
+	FOTGSide& Sd = Game->Sides[SideIdx];
+	if (!Sd.Attempts.IsValidIndex(I)) return false;
+	const FOTGAttempt Best = Sd.Attempts[I];
+	Sd.PrevBall = Sd.Ball;
+	Sd.Ball = Best.Ball; Sd.Lie = Best.Lie; Sd.Strokes = Best.Strokes;
+	Sd.Shots++;
+	Sd.Attempts.Reset();
+	const FString Who = Game->Players[Best.By].Name;
+	UE_LOG(LogOTGRound, Display, TEXT("Scramble: %s plays %s's shot, %.1f m from the pin, %d taken"), *Sd.Name, *Who, Round->PinDist(Best.Ball), Best.Strokes);
+	Round->HudView.Toast(FString::Printf(TEXT("%s plays %s's shot"), *Sd.Name, *Who), 3.f);
+	if (TeamHitting())
+	{
+		// (what's settled for a ball of your own as it stops waits, in a team, for which ball it is)
+		Round->Ball = Sd.Ball; Round->PrevBall = Sd.PrevBall; Round->Lie = Sd.Lie; Round->Strokes = Sd.Strokes;
+		Round->PlaceBall(Round->Ball);
+		if (Round->PuttsSettled()) { Round->SettlePutts(); return true; }
+		if (Round->Strokes >= Round->MaxStrokes()) { Round->HoleOut(true, TEXT("Maximum strokes reached: picked up")); return true; }
+	}
+	const int32 Next = Game->Next([this](const otg::V3& B) { return Round->PinDist(B); }, SideIdx);
 	if (Next < 0) return false;
 	BeginTurn(Next, false);
 	return true;
@@ -141,11 +229,14 @@ FString FOTGRoundTurns::UpNext() const
 	// (a scramble's team-mates, all from the one spot)
 	if (bScramble && S.Attempts.Num() + 1 < S.Members.Num())
 		return FString::Printf(TEXT("%s, %s"), *Game->Players[S.Members[S.Attempts.Num() + 1]].Name, *ToPin(S.Ball, S.Lie));
+	// (in already, this the last of the team's putts: whoever's next to play is another side, if there is one)
+	const bool bTeamIn = S.InFor > 0;
 	bool bOnceIn = false;
 	const int32 Other = Game->Upcoming(SideIdx, [this](const otg::V3& B) { return Round->PinDist(B); }, bOnceIn);
 	// (stopped, with nothing left to settle: still furthest away, and everyone's teed off - the same side again)
 	const bool bStopped = Round->Phase == EPhase::Resting && !Round->Penalty.bOn && !Round->bAutoPuttDue && !bScramble;
 	if (Other >= 0 && !bOnceIn && !(bStopped && Game->Sides[Other].Strokes > 0 && Round->PinDist(Round->Ball) > Round->PinDist(Game->Sides[Other].Ball))) return Named(Other);
+	if (bTeamIn) return FString();
 	// (a team sharing a ball: the partner, wherever this shot leaves it)
 	if (S.Members.Num() > 1)
 	{

@@ -57,6 +57,7 @@ namespace
 
 	const double BackupEvery = 30 * 60, BackupRetry = 5 * 60;   // (seconds: looked at again; and after no answer)
 	constexpr int64 BackupBatchBytes = 700 * 1024;             // (in one push; the server takes 1.5 MB of base64)
+	constexpr int32 BackupFormat = 2;                          // (how the server keeps things: FORMAT in online/src/check.js)
 	constexpr int64 BackupItemBytes = 500000;                  // (the server's most for one thing, locked)
 
 	UOTGOnlineBackup* TheBackup = nullptr;   // (the game's, for the otg::backup calls)
@@ -161,13 +162,32 @@ namespace
 		for (TCHAR C : S) if (C >= 32 && C != 127) X.AppendChar(C);
 		return X.Left(Most);
 	}
-	// A round's result, for leaderboards later (online/src/check.js)
-	TSharedPtr<FJsonObject> BackupResult(const FOTGHistoryRound& R)
+	// A round's file with its name in front (2 bytes of its length, low first): its key doesn't say it
+	TArray<uint8> BackupNamed(const FString& Name, const TArray<uint8>& B)
+	{
+		const TArray<uint8> N = BackupBytes(Name);
+		TArray<uint8> Out;
+		Out.Reserve(2 + N.Num() + B.Num());
+		Out.Add(uint8(N.Num()));
+		Out.Add(uint8(N.Num() >> 8));
+		Out.Append(N);
+		Out.Append(B);
+		return Out;
+	}
+	bool BackupUnnamed(TArray<uint8>& B, FString& Name)
+	{
+		const int32 N = B.Num() < 2 ? 0 : B[0] | B[1] << 8;
+		if (!N || B.Num() < 2 + N) return false;
+		Name = BackupText(TArray<uint8>(&B[2], N));
+		B.RemoveAt(0, 2 + N);
+		return true;
+	}
+	// A round's result, for leaderboards later (online/src/check.js). Course: its number (CourseNumber)
+	TSharedPtr<FJsonObject> BackupResult(const FOTGHistoryRound& R, const FString& Course)
 	{
 		if (!R.Players.Num() || R.Players.Num() > 16) return nullptr;
 		TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
-		O->SetStringField(TEXT("course"), R.CourseId.IsEmpty() ? FString(TEXT("?")) : BackupWord(R.CourseId, 200));
-		O->SetStringField(TEXT("courseName"), BackupWord(R.CourseName, 200));
+		O->SetStringField(TEXT("course"), Course);
 		// (kept in this PC's time: near enough by the clock's offset now)
 		O->SetNumberField(TEXT("started"), double(FMath::Max<int64>(0, BackupMs(R.Start - (FDateTime::Now() - FDateTime::UtcNow())))));
 		O->SetStringField(TEXT("format"), R.Format.IsEmpty() ? FString(TEXT("stroke")) : BackupWord(R.Format, 40));
@@ -323,6 +343,11 @@ void UOTGOnlineBackup::Load()
 	O->TryGetStringField(TEXT("account"), Account);
 	O->TryGetNumberField(TEXT("cursor"), Cursor);
 	if (FString At; O->TryGetStringField(TEXT("lastOk"), At)) FDateTime::ParseIso8601(*At, LastOk);
+	// (from when the server had rounds and courses by name: it has none of them now, and they're sent again)
+	int32 Format = 1;
+	O->TryGetNumberField(TEXT("format"), Format);
+	const bool bNamed = Format < BackupFormat;
+	if (bNamed) Cursor = 0;
 	const TSharedPtr<FJsonObject>* Items = nullptr;
 	if (O->TryGetObjectField(TEXT("items"), Items))
 		for (const auto& X : (*Items)->Values)
@@ -334,7 +359,7 @@ void UOTGOnlineBackup::Load()
 			(*I)->TryGetStringField(TEXT("hash"), K.Hash);
 			(*I)->TryGetBoolField(TEXT("deleted"), K.bDeleted);
 			(*I)->TryGetBoolField(TEXT("toDelete"), K.bToDelete);
-			Known.Add(FString(*X.Key), K);
+			if (const FString Id(*X.Key); !bNamed || !(Id.StartsWith(TEXT("round/")) || Id.StartsWith(TEXT("course/")))) Known.Add(Id, K);
 		}
 	const TArray<TSharedPtr<FJsonValue>>* As = nullptr;
 	if (O->TryGetArrayField(TEXT("asking"), As))
@@ -352,7 +377,8 @@ void UOTGOnlineBackup::Load()
 	O->TryGetBoolField(TEXT("coursesTaken"), bCoursesTaken);
 	const TSharedPtr<FJsonObject>* Cs = nullptr;
 	// (from before there were courses: any online were passed over, so it's all fetched again)
-	if (!O->TryGetObjectField(TEXT("courses"), Cs)) Cursor = 0;
+	if (bNamed) DropCourses();
+	else if (!O->TryGetObjectField(TEXT("courses"), Cs)) Cursor = 0;
 	else
 		for (const auto& X : (*Cs)->Values)
 		{
@@ -376,6 +402,7 @@ void UOTGOnlineBackup::Save() const
 	if (Code.IsEmpty()) { IFileManager::Get().Delete(*BackupStatePath(), false, true, true); return; }
 	TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
 	O->SetStringField(TEXT("server"), BackupServer());
+	O->SetNumberField(TEXT("format"), BackupFormat);
 	O->SetStringField(TEXT("code"), Code);
 	if (!NextCode.IsEmpty()) O->SetStringField(TEXT("nextCode"), NextCode);
 	O->SetStringField(TEXT("key"), FBase64::Encode(Secret));
@@ -473,6 +500,69 @@ FString UOTGOnlineBackup::Trouble(int32 Status, const TSharedPtr<FJsonObject>& S
 	return FString::Printf(TEXT("The online backup had a problem (%d). Your rounds are safe on this PC, and it tries again by itself."), Status);
 }
 
+// ------------------------------------------------------------------ what the server calls things
+
+FString UOTGOnlineBackup::WireKey(const FString& Kind, const FString& Key) const
+{
+	// (one of a course only known by the server's key: SettleCourses)
+	if (Kind == TEXT("course")) return Key.StartsWith(TEXT("~")) ? Key.RightChop(1) : otg::backuplock::Scramble(Secret, IdOf(Kind, Key));
+	if (Kind != TEXT("round")) return Key;
+	// (its time, as its name starts: 20261206-170658)
+	bool bTime = Key.Len() > 15 && Key[8] == TEXT('-');
+	for (int32 i = 0; bTime && i < 15; i++) bTime = i == 8 || (Key[i] >= TEXT('0') && Key[i] <= TEXT('9'));
+	return (bTime ? Key.Left(15) : FString(TEXT("00000000-000000"))) + TEXT("-") + otg::backuplock::Scramble(Secret, IdOf(Kind, Key));
+}
+
+FString UOTGOnlineBackup::WireId(const FString& Id) const
+{
+	FString Kind, Key;
+	Id.Split(TEXT("/"), &Kind, &Key);
+	return IdOf(Kind, WireKey(Kind, Key));
+}
+
+bool UOTGOnlineBackup::Open(FThere& T, const FString& Data, const TMap<FString, FHere>& Here) const
+{
+	const bool bRound = T.Kind == TEXT("round"), bCourse = T.Kind == TEXT("course");
+	const FString Wire = T.Key;
+	if (!T.bDeleted)
+	{
+		if (!BackupOpen(Secret, T.Kind, IdOf(T.Kind, Wire), Data, T.Bytes)) return false;
+		if (bRound && !BackupUnnamed(T.Bytes, T.Key)) return false;
+		if (bCourse)
+		{
+			FString Text;
+			const TSharedPtr<FJsonObject>* Course = nullptr;
+			const TSharedPtr<FJsonObject> J = otg::coursefile::Unpack(T.Bytes, Text) ? BackupParse(Text) : nullptr;
+			if (!J.IsValid() || !J->TryGetObjectField(TEXT("course"), Course)) return false;
+			T.Key = otg::coursefile::MapSource(*Course);
+		}
+		return WireKey(T.Kind, T.Key) == Wire;
+	}
+	if (!bRound && !bCourse) return true;
+	// (deleted: nothing in it says what it was, so it's looked for among what's known here)
+	auto Is = [&](const FString& Id) {
+		if (!Id.StartsWith(T.Kind + TEXT("/")) || WireId(Id) != IdOf(T.Kind, Wire)) return false;
+		T.Key = Id.RightChop(T.Kind.Len() + 1);
+		return true;
+	};
+	for (const auto& X : Known) if (Is(FString(X.Key))) return true;
+	for (const auto& X : Here) if (Is(FString(X.Key))) return true;
+	for (const auto& X : CoursesThere) if (Is(IdOf(TEXT("course"), X.Key))) return true;
+	// (a course may be here all the same: they're looked at last)
+	T.Key = TEXT("~") + Wire;
+	return bCourse;
+}
+
+// (a course from the map: by its number there, so it's one course however it's named. Any other by its folder)
+FString UOTGOnlineBackup::CourseNumber(const FString& CourseId)
+{
+	if (const FString* N = CourseNumbers.Find(CourseId)) return *N;
+	FString Map;
+	const UOTGHelperSubsystem* H = GetGameInstance()->GetSubsystem<UOTGHelperSubsystem>();
+	if (H && H->HasSource(CourseId)) Map = otg::coursefile::MapSource(otg::coursefile::Read(FPaths::Combine(H->SourcesDir(), CourseId, CourseId + TEXT(".course.json"))));
+	return CourseNumbers.Add(CourseId, otg::backuplock::CourseNumber(Map.IsEmpty() ? TEXT("folder/") + CourseId : Map));
+}
+
 // ------------------------------------------------------------------ what's here
 
 TMap<FString, UOTGOnlineBackup::FHere> UOTGOnlineBackup::LookHere()
@@ -549,6 +639,14 @@ void UOTGOnlineBackup::Pull()
 		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
 		int64 Next = 0;
 		if (Status != 200 || !Said->TryGetArrayField(TEXT("items"), Items) || !Said->TryGetNumberField(TEXT("next"), Next)) { Finish(Trouble(Status == 200 ? 0 : Status, Said), Status == 429 ? 70 : BackupRetry); return; }
+		// (nothing's sent to a server that would keep it another way)
+		int32 Format = 1;
+		Said->TryGetNumberField(TEXT("format"), Format);
+		if (Format != BackupFormat)
+		{
+			Finish(Format < BackupFormat ? TEXT("The online backup is being updated. Your rounds are safe on this PC, and it tries again by itself.") : TEXT("Update the game to carry on backing up. Your rounds are safe on this PC."), BackupRetry);
+			return;
+		}
 		const TArray<TSharedPtr<FJsonValue>>* Kinds = nullptr;
 		bCoursesTaken = Said->TryGetArrayField(TEXT("kinds"), Kinds) && Kinds->ContainsByPredicate([](const TSharedPtr<FJsonValue>& V) { FString K; return V.IsValid() && V->TryGetString(K) && K == TEXT("course"); });
 		// (a round started, or the players opened, meanwhile: all this again once that's over)
@@ -565,7 +663,8 @@ void UOTGOnlineBackup::Pull()
 				(*I)->TryGetNumberField(TEXT("changed"), T.Changed);
 				(*I)->TryGetBoolField(TEXT("deleted"), T.bDeleted);
 				FString Data;
-				if (!T.bDeleted && (!(*I)->TryGetStringField(TEXT("data"), Data) || !BackupOpen(Secret, T.Kind, IdOf(T.Kind, T.Key), Data, T.Bytes))) continue;
+				if (!T.bDeleted && !(*I)->TryGetStringField(TEXT("data"), Data)) continue;
+				if (!Open(T, Data, Here)) continue;
 				Put(T, Here);
 			}
 		}
@@ -738,7 +837,7 @@ void UOTGOnlineBackup::Push()
 	auto Add = [&](const FString& Kind, const FString& Key, int64 Changed) {
 		TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
 		O->SetStringField(TEXT("kind"), Kind);
-		O->SetStringField(TEXT("key"), Key);
+		O->SetStringField(TEXT("key"), WireKey(Kind, Key));
 		O->SetNumberField(TEXT("changed"), double(Changed));
 		Items.Add(MakeShared<FJsonValueObject>(O));
 		return O;
@@ -762,22 +861,17 @@ void UOTGOnlineBackup::Push()
 		{
 			FOTGHistoryRound R;
 			// (one that can't be read isn't a round to keep)
-			if (FFileHelper::LoadFileToArray(H.Bytes, *H.File) && BackupHash(H.Bytes) == H.Hash && otg::history::Decode(H.Bytes, R)) Result = BackupResult(R);
+			if (FFileHelper::LoadFileToArray(H.Bytes, *H.File) && BackupHash(H.Bytes) == H.Hash && otg::history::Decode(H.Bytes, R)) Result = BackupResult(R, CourseNumber(R.CourseId));
 			if (!Result.IsValid()) { Refused.Add(X.Key, H.Hash); continue; }
 		}
-		if (H.Bytes.Num() && BackupLocked(H.Kind)) H.Bytes = otg::backuplock::Lock(Secret, X.Key, H.Bytes);
+		if (H.Kind == TEXT("round")) H.Bytes = BackupNamed(H.Key, H.Bytes);
+		if (H.Bytes.Num() && BackupLocked(H.Kind)) H.Bytes = otg::backuplock::Lock(Secret, WireId(X.Key), H.Bytes);
 		if (!H.Bytes.Num() || H.Bytes.Num() > BackupItemBytes) { Refused.Add(X.Key, H.Hash); continue; }
 		if (Items.Num() && Bytes + H.Bytes.Num() > BackupBatchBytes) continue;
 		H.Time = TimeOf(H, K);
 		TSharedRef<FJsonObject> O = Add(H.Kind, H.Key, H.Time);
 		O->SetStringField(TEXT("data"), FBase64::Encode(H.Bytes));
 		if (Result.IsValid()) O->SetObjectField(TEXT("result"), Result);
-		if (H.Kind == TEXT("course"))
-			if (const otg::coursefile::FHere* C = CoursesHere.Courses.FindByPredicate([&](const otg::coursefile::FHere& X2) { return X2.Key == H.Key; }))
-			{
-				const FString Name = BackupWord(C->Name, 200);
-				O->SetStringField(TEXT("name"), Name.IsEmpty() ? BackupWord(C->Id, 200) : Name);
-			}
 		Bytes += H.Bytes.Num();
 		H.Bytes.Empty();
 		Sent.Add(MoveTemp(H));
@@ -834,7 +928,7 @@ void UOTGOnlineBackup::Pushed(int32 Status, TSharedPtr<FJsonObject> Said, const 
 		if (H.Kind == TEXT("course"))
 		{
 			const otg::coursefile::FHere* C = CoursesHere.Courses.FindByPredicate([&](const otg::coursefile::FHere& X) { return X.Key == H.Key && X.Hash == H.Hash; });
-			if (Saved.Contains(Id) && C)
+			if (Saved.Contains(WireId(Id)) && C)
 			{
 				Known.Add(Id, FKnown{ H.Time, H.Hash, false, false });
 				KeepCourse(H.Key, C->Packed, FCourseThere{ H.Time, C->Hash, C->Name, C->Where });
@@ -844,12 +938,12 @@ void UOTGOnlineBackup::Pushed(int32 Status, TSharedPtr<FJsonObject> Said, const 
 			else bBehind = true;
 			continue;
 		}
-		if (Saved.Contains(Id) || bLetBe) Known.Add(Id, FKnown{ H.Time, H.Hash, false, false });
+		if (Saved.Contains(WireId(Id)) || bLetBe) Known.Add(Id, FKnown{ H.Time, H.Hash, false, false });
 		else bBehind = true;
 	}
 	for (const FString& Id : Gone)
 	{
-		if (Saved.Contains(Id) || bLetBe) { FKnown& K = Known.FindOrAdd(Id); K.bToDelete = false; K.bDeleted = true; K.Hash.Empty(); if (Id.StartsWith(TEXT("course/"))) DropCourse(Id.RightChop(7)); }
+		if (Saved.Contains(WireId(Id)) || bLetBe) { FKnown& K = Known.FindOrAdd(Id); K.bToDelete = false; K.bDeleted = true; K.Hash.Empty(); if (Id.StartsWith(TEXT("course/"))) DropCourse(Id.RightChop(7)); }
 		else bBehind = true;
 	}
 	// (nothing but these since the last fetch: no need to fetch them back)
@@ -904,6 +998,7 @@ void UOTGOnlineBackup::PutCourse(const FThere& T)
 		K.bToDelete = false;
 		return;
 	}
+	Known.Remove(IdOf(T.Kind, TEXT("~") + WireKey(T.Kind, T.Key)));   // (deleted once, and sent again since)
 	FString Text;
 	if (!otg::coursefile::CanTravel(T.Key) || !otg::coursefile::Unpack(T.Bytes, Text)) return;
 	const TSharedPtr<FJsonObject> J = BackupParse(Text);
@@ -960,6 +1055,8 @@ void UOTGOnlineBackup::SettleCourses()
 	{
 		Here.Add(C.Key);
 		const FString Id = IdOf(TEXT("course"), C.Key);
+		// (deleted online before this PC had seen it there)
+		if (FKnown Gone; Known.RemoveAndCopyValue(IdOf(TEXT("course"), TEXT("~") + WireKey(TEXT("course"), C.Key)), Gone) && !Known.Contains(Id)) Known.Add(Id, Gone);
 		if (const FKnown* K = Known.Find(Id); K && K->bToDelete) continue;
 		// (built from the one online. Not quite the same as it, as it's made on this PC, but nobody's changed it)
 		int64 Built = 0;
@@ -1307,6 +1404,7 @@ void UOTGOnlineBackup::DownloadPage(const FString& Folder, int64 Since, int32 Go
 			FString Kind, Key, Data;
 			TArray<uint8> B;
 			if (!V.IsValid() || !V->TryGetObject(I) || !(*I)->TryGetStringField(TEXT("kind"), Kind) || !(*I)->TryGetStringField(TEXT("key"), Key) || !(*I)->TryGetStringField(TEXT("data"), Data) || !BackupOpen(Secret, Kind, IdOf(Kind, Key), Data, B)) continue;
+			if (Kind == TEXT("round") && !BackupUnnamed(B, Key)) continue;
 			// (a course as a shared one, which the game can load)
 			if (FString Text; Kind == TEXT("course")) { if (!otg::coursefile::Unpack(B, Text)) continue; B = BackupBytes(Text); }
 			// (rounds as the game's own files; the rest is text)
@@ -1316,7 +1414,7 @@ void UOTGOnlineBackup::DownloadPage(const FString& Folder, int64 Since, int32 Go
 				const TSharedPtr<FJsonObject> J = BackupParse(BackupText(B));
 				FString Its;
 				if (J.IsValid()) J->TryGetStringField(TEXT("id"), Its);
-				Name = FPaths::MakeValidFileName((Its.IsEmpty() ? FString() : Its + TEXT(" ")) + Name, TEXT('_')).Replace(TEXT(".."), TEXT("_")) + TEXT(".otgcourse");
+				Name = FPaths::MakeValidFileName((Its.IsEmpty() ? FString() : Its + TEXT(" ")) + Name.Left(6), TEXT('_')).Replace(TEXT(".."), TEXT("_")) + TEXT(".otgcourse");
 			}
 			else if (Kind != TEXT("round")) Name += Kind == TEXT("bag") ? TEXT(".txt") : TEXT(".json");
 			if (!BackupWrite(Folder / FPaths::MakeValidFileName(Kind, TEXT('_')) / Name, B)) { Done(TEXT("Couldn't write the files in your Documents folder.")); return; }

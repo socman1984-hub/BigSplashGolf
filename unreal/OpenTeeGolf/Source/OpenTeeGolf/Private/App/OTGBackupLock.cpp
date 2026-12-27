@@ -107,3 +107,16 @@ bool otg::backuplock::Unlock(const TArray<uint8>& Key, const FString& Id, const 
 	if (!bOk) Open.Reset();
 	return bOk;
 }
+
+FString otg::backuplock::Scramble(const TArray<uint8>& Key, const FString& Id)
+{
+	if (Key.Num() != LockKey) return FString();
+	const TArray<uint8> H = LockHash({ LockUtf8(TEXT("Big Splash Golf backup name")), Key, LockUtf8(Id) });
+	return BytesToHex(H.GetData(), H.Num()).ToLower().Left(32);
+}
+
+FString otg::backuplock::CourseNumber(const FString& Map)
+{
+	const TArray<uint8> H = LockHash({ LockUtf8(TEXT("Big Splash Golf course")), LockUtf8(Map) });
+	return BytesToHex(H.GetData(), H.Num()).ToLower().Left(32);
+}

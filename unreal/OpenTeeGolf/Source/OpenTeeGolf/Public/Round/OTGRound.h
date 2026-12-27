@@ -366,10 +366,12 @@ private:
 	mutable TMap<FString, otg::V3> DryTees;
 	// Out of bounds or the water, offline: replay or drop, the player's pick (OfferPenaltyChoice)
 	struct FPenaltyOption { FString Label; otg::V3 Ball; int32 Strokes = 0; };
-	struct FPenaltyChoice { bool bOn = false; TArray<FPenaltyOption> Options; int32 Picked = 0; FString Title; };
+	struct FPenaltyChoice { bool bOn = false; TArray<FPenaltyOption> Options; int32 Picked = 0; FString Title; bool bTeam = false; };   // (bTeam: a scramble's shots, one to play on from)
 	FPenaltyChoice Penalty;
 	void OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOption>& Options, int32 Default);
 	void ShowPenaltyChoice(const FString& Title);
+	bool PuttsSettled() const;   // (the ball's on the green with the rest counted for them: auto-putt, or inside the gimme circle)
+	void SettlePutts();
 public:
 	void PickPenalty(int32 I);
 private:

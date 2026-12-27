@@ -21,7 +21,7 @@ Nothing here goes online. The local database is in `.wrangler/`.
 
 The game's own tests need the editor build and start this server themselves: `test/game_sync.py` (two
 copies syncing, and no names in the database), `test/game_page.py` (the page), `test/game_round.py`
-(real rounds) and `test/game_course.py` (courses). Set `BACKUP_TEST_PORT` to run them at the same time.
+(real rounds), `test/game_course.py` (courses) and `test/game_upgrade.py` (a PC from before format 2). Set `BACKUP_TEST_PORT` to run them at the same time.
 
 ## What can be read here, and what can't
 
@@ -32,9 +32,14 @@ a push of one that isn't locked is refused. The sync code never comes here:
   **key**. Neither gives away the other, or the code. Only the token is sent, and only its hash kept.
 - What locks the data is the account's own random key. It's kept here as the account's **box**: locked with
   the code's key, for the player's other PCs. A new code makes a new token and box, and the data stays as it is.
-- Readable: each thing's `kind`, `key` and time (a round's file name has its date and course), bags, a
-  course's name and its number on the map, and `round_results`. None has a player's name in it; players go
-  by a random id.
+- Readable: each thing's `kind`, `key` and time, bags, and `round_results`. None has a player's name in it;
+  players go by a random id.
+- **No course is named here**, in words or by its number on the map, and a key that says more is refused. A round's
+  key is its time and 32 hex digits, a course's just the digits: scrambled with the account's key, so nobody
+  else can try names against them. The name itself is inside what's locked.
+- `round_results.course` is a number too, but the same for everyone (`CourseNumber`, SHA-256 of the course's
+  place on the map), so rounds on one course can be put together for leaderboards. It doesn't say which course.
+  Someone who works it out for a course they know can find that course's rounds: the numbers on the map are public.
 
 So a lost code can't be got round, by anyone. `test/lock.js` is the same lock written apart from the game's.
 
@@ -50,15 +55,16 @@ JSON both ways. All but the first want `Authorization: Bearer <token>`; an error
 | `DELETE /v1/account` | Everything of theirs, gone |
 | `POST /v1/account/code` | A new code's `{ token, box }`; the old one stops working |
 | `POST /v1/push` | Save or delete up to 10 items: `{ from, rev, items: [{ kind, key, saved }] }` |
-| `GET /v1/changes?since=N` | What changed after N, oldest first: `{ items, next, more, kinds }` (`kinds`: what this server takes) |
+| `GET /v1/changes?since=N` | What changed after N, oldest first: `{ items, next, more, kinds, format }` (`kinds`: what this server takes; `format`: how things are kept, 2. The game sends nothing to a server with another) |
 
 An item: `{ kind, key, changed, data }`, or `{ kind, key, changed, deleted: true }`. `kind` is `player`,
-`bag`, `round`, `game` or `course`; `key` the profile's id, the round's file name or the course's place on
-the map (`way/326388023`); `changed` ms since 1970
+`bag`, `round`, `game` or `course`; `key` the profile's id, or for a round and a course the scrambled one above
+(`WireKey` in `OTGOnlineBackup.cpp`); `changed` ms since 1970
 (UTC); `data` the game's own bytes in base64, locked
 but for a bag. A round also has a `result` (see `src/check.js`): the
 course, tees, format, scores, and whether it had gimmes, auto-putt or club boost.
-A course also has its `name`. Its data is what it's made of, as in a shared `.otgcourse` file (its design,
+A round's data is its file's name (2 bytes of its length, then UTF-8) and the file.
+A course's is what it's made of, as in a shared `.otgcourse` file (its design,
 shapes, trees and settings, not its heights or photos), zipped: 4 bytes of its full length, then zlib.
 
 ## How the game should sync

@@ -1,44 +1,49 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { start, player, b64, lock, unlock } from './helper.js';
+import { start, round, roundKey, scrambled, b64, lock, unlock } from './helper.js';
 
 let s;
 before(async () => { s = await start(); });
 after(() => s.stop());
 
-const course = (key, data, changed = 1000, name = 'Majestic Springs Golf Club') => ({ kind: 'course', key, changed, name, data: b64(lock(data)) });
-const row = (account, key) => s.db.prepare("SELECT name, deleted, size FROM items WHERE account = ? AND kind = 'course' AND key = ?").bind(account, key).first();
+const K = scrambled('way/1');
+const course = (key, data, changed = 1000) => ({ kind: 'course', key, changed, data: b64(lock(data)) });
 
-test('a course comes back byte for byte, its name kept readable', async () => {
-  const { code, account } = await s.join();
-  const bytes = randomBytes(150_000), name = 'Næstved Golfklub 제주';
-  assert.equal((await s.push(code, course('way/1', bytes, 1000, name))).body.items[0].saved, true);
-  const { body } = await s.changes(code);
-  assert.ok(unlock(body.items[0].data).equals(bytes));
-  assert.equal((await row(account, 'way/1')).name, name);
-  assert.equal((await s.push(code, course('way/1', 'new', 2000, 'Renamed'))).body.items[0].saved, true);
-  assert.equal((await row(account, 'way/1')).name, 'Renamed');
-});
-
-test('deleted: its name and data go', async () => {
-  const { code, account } = await s.join();
-  await s.push(code, course('way/1', 'x'));
-  await s.push(code, { kind: 'course', key: 'way/1', changed: 2000, deleted: true });
-  assert.deepEqual({ ...await row(account, 'way/1') }, { name: null, deleted: 1, size: 0 });
-});
-
-test('a course without a name, or not locked, is refused; other things keep no name', async () => {
-  const { code, account } = await s.join();
-  for (const name of [undefined, '', 7, 'x'.repeat(201)]) assert.equal((await s.push(code, { ...course('way/1', 'x'), name })).status, 400);
-  assert.equal((await s.push(code, { ...course('way/1', 'x'), data: b64('{"format":"OpenTeeGolf course"}') })).status, 400);
-  await s.push(code, { ...player('p', 'x'), name: 'Sam' });
-  assert.equal((await s.db.prepare('SELECT name FROM items WHERE account = ?').bind(account).first()).name, null);
-});
-
-test('the game is told what can be sent, with changes or without', async () => {
+test('a course comes back byte for byte', async () => {
   const { code } = await s.join();
-  assert.ok((await s.changes(code)).body.kinds.includes('course'));
-  await s.push(code, course('way/1', 'x'));
-  assert.ok((await s.changes(code)).body.kinds.includes('course'));
+  const bytes = randomBytes(150_000);
+  assert.equal((await s.push(code, course(K, bytes))).body.items[0].saved, true);
+  assert.ok(unlock((await s.changes(code)).body.items[0].data).equals(bytes));
+  assert.equal((await s.push(code, course(K, 'new', 2000))).body.items[0].saved, true);
+});
+
+test('a course that could be read, by its name or its number on the map, is refused', async () => {
+  const { code } = await s.join();
+  const no = async it => assert.equal((await s.push(code, it)).status, 400, JSON.stringify(it).slice(0, 200));
+  for (const key of ['way/326388023', 'Majestic Springs', K.toUpperCase(), K + '0']) await no(course(key, 'x'));
+  await no({ ...course(K, 'x'), data: b64('{"format":"OpenTeeGolf course"}') });
+  const r = round('r', 'x');
+  for (const key of ['20261206-170658_Majestic_Springs_Golf_Club.otground', `${r.key}.otground`, K]) { await no({ ...r, key }); await no({ kind: 'round', key, changed: 1, deleted: true }); }
+  for (const c of ['Majestic_Springs_Golf_Club', '', 'way/1']) await no({ ...r, result: { ...r.result, course: c } });
+});
+
+test('a name sent anyway is kept nowhere', async () => {
+  const { code } = await s.join();
+  const r = round('r', 'x');
+  await s.push(code, { ...course(K, 'x'), name: 'Majestic Springs' }, { ...r, name: 'Majestic Springs', result: { ...r.result, courseName: 'Majestic Springs' } });
+  for (const t of ['items', 'round_results']) {
+    const { results } = await s.db.prepare(`SELECT * FROM ${t}`).all();
+    assert.ok(results.length && !JSON.stringify(results).includes('Majestic'), t);
+  }
+});
+
+test('the game is told what can be sent, and how things are kept', async () => {
+  const { code } = await s.join();
+  for (const _ of [0, 1]) {
+    const { body } = await s.changes(code);
+    assert.ok(body.kinds.includes('course')); assert.equal(body.format, 2);
+    await s.push(code, course(K, 'x'));
+  }
+  assert.ok(roundKey('x').startsWith('20261206-220152-'));
 });

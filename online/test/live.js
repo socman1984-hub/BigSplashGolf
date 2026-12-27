@@ -2,7 +2,7 @@
 // also asks too often, on purpose (nothing is saved by it): this address then waits a minute.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { round } from './helper.js';
+import { round, roundKey, scrambled } from './helper.js';
 import { lock, unlock, keyOf, tokenOf } from './lock.js';
 
 const LIVE = process.env.BACKUP_LIVE ?? 'https://api.bigsplashgolf.com';
@@ -35,10 +35,10 @@ async function join() {
 }
 try {
   const a = await join(), b = await join(); ok('accounts made');
-  const file = '20261226-120000_Made_up.otground', bytes = randomBytes(12_000), at = Date.now() - 1000;
+  const file = roundKey('Made up'), way = scrambled('way/1'), bytes = randomBytes(12_000), at = Date.now() - 1000;
   const items = [
     { kind: 'player', key: 'made-up', changed: at, data: lock(a.key, 'player/made-up', '{"name":"Madeupname"}').toString('base64') },
-    { ...round(file, 'x', at), data: lock(a.key, `round/${file}`, bytes).toString('base64') },
+    { ...round('Made up', 'x', at), data: lock(a.key, `round/${file}`, bytes).toString('base64') },
   ];
   const t = Date.now(), pushed = await call('POST', '/v1/push', { token: a.token, body: { items } });
   assert.equal(pushed.status, 200, JSON.stringify(pushed.body)); assert.ok(pushed.body.items.every(i => i.saved)); ok(`saved in ${Date.now() - t} ms`);
@@ -49,10 +49,12 @@ try {
   assert.equal((await call('GET', '/v1/changes?since=0')).status, 401);
   assert.equal((await call('GET', '/v1/changes?since=0', { token: tokenOf(code()) })).status, 401); ok('no token or a wrong one: refused');
   assert.equal((await call('POST', '/v1/push', { token: a.token, body: { items: [{ ...items[0], data: Buffer.from('{"name":"Madeupname","more":"enough of it"}').toString('base64') }] } })).status, 400); ok('a name not encrypted: refused');
-  const design = randomBytes(150_000), course = { kind: 'course', key: 'way/1', name: 'Made up', changed: at, data: lock(a.key, 'course/way/1', design).toString('base64') };
+  const design = randomBytes(150_000), course = { kind: 'course', key: way, changed: at, data: lock(a.key, `course/${way}`, design).toString('base64') };
   assert.equal((await call('POST', '/v1/push', { token: a.token, body: { items: [course] } })).body.items?.[0].saved, true);
   const since = (await call('GET', `/v1/changes?since=${pushed.body.rev}`, { token: a.token })).body;
-  assert.ok(since.kinds.includes('course') && unlock(key, 'course/way/1', Buffer.from(since.items[0].data, 'base64')).equals(design)); ok('a course: the same');
+  assert.ok(since.kinds.includes('course') && unlock(key, `course/${way}`, Buffer.from(since.items[0].data, 'base64')).equals(design)); ok('a course: the same');
+  assert.equal(since.format, 2);
+  assert.equal((await call('POST', '/v1/push', { token: a.token, body: { items: [{ ...course, key: 'way/1' }] } })).status, 400); ok('a course that can be told: refused');
   const plain = await call('GET', '/v1/account', { token: a.token, origin: LIVE.replace('https:', 'http:') });
   assert.ok(plain.status !== 200, String(plain.status)); ok(`without https: refused (${plain.status})`);
 } finally {

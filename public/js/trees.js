@@ -235,6 +235,34 @@ async function fineLeaves(kind, map) {
   return t;
 }
 
+// The newer look draws the common trees as the Unreal game does: every broadleaf one of a few broad
+// domes, pines tall and bare-trunked, spruces narrow (DRAWN in grow.js). Only the drawing, and what
+// the ball meets: the species' own models above are still what the Unreal game is given.
+// kind: [leaf picture, bark picture]
+const REDRAWN = {
+  oak: ['elm', 'elm'], ash: ['beech', 'ash'], aspen: ['beech', 'beech'], poplar: ['beech', 'poplar'], maple: ['redmaple', 'maple'], birch: ['elm', 'beech'],
+  redmaple: ['redmaple', 'redmaple'], tuliptree: ['tuliptree', 'tuliptree'], beech: ['beech', 'beech'], elm: ['elm', 'elm'], sycamore: ['sycamore', 'sycamore'],
+  pine: ['ponderosa', 'ponderosa'], loblolly: ['loblolly', 'ponderosa'], ponderosa: ['ponderosa', 'ponderosa'], douglasfir: ['loblolly', 'ponderosa'], spruce: ['douglasfir', 'spruce'], hemlock: ['douglasfir', 'spruce'],
+};
+const TALL = new Set(['pine', 'loblolly', 'ponderosa', 'douglasfir']), NARROW = new Set(['spruce', 'hemlock']);
+const DOMES = [['dome', 11], ['low', 12], ['airy', 13], ['dome', 14], ['airy', 15], ['low', 16], ['dome', 17]];
+const drawnShapes = new Map();
+function drawnModel(v, n) {
+  const [leaf, bark] = REDRAWN[v.kind];
+  const [shape, seed] = TALL.has(v.kind) ? ['scots', 21 + (n % 3)] : NARROW.has(v.kind) ? ['fir', 31 + (n % 3)] : DOMES[n % DOMES.length];
+  const key = shape + seed, cone = shape === 'fir', tall = shape === 'scots';
+  if (!drawnShapes.has(key)) drawnShapes.set(key, Object.fromEntries(['near', 'mid'].map((lod) => {
+    const g = buildGrown(shape, seed, lod), m = finishModel({}, g.bark, g.leaves, null, null, { x: 1, y: 1 });
+    m.trunk = g.trunk;
+    return [lod, m];
+  })));
+  const plain = (t) => { if (!t) return null; const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(1, 1); c.needsUpdate = true; return c; };
+  const from = own.bark[bark];
+  const mats = { barkMat: { map: plain(from.map), normalMap: plain(from.normal), color: cone || tall ? new THREE.Color(0.32, 0.3, 0.28) : new THREE.Color(0.55, 0.52, 0.48) }, leafMat: { map: own.leaves[leaf], alphaTest: 0.5, color: new THREE.Color(1, 1, 1) } };
+  const s = drawnShapes.get(key);
+  return { v: { ...v, kind: v.kind === 'birch' ? 'elm' : v.kind, raw: true, green: false, tint: cone ? [2, 1.75, 1.5] : tall ? [1.15, 1.08, 1] : (v.tint || [1, 1, 1]).map((c, k) => c * [0.84, 0.8, 0.72][k]) }, leaf, cone, near: { ...s.near, ...mats }, mid: { ...s.mid, ...mats } };
+}
+
 function buildModel(v, lod) {
   if (v.grow === 'sugar-maple') {
     // Our own sugar maple (see sugarmaple.js): bark uv already tiled, so repeat 1
@@ -677,13 +705,16 @@ export class Forest {
     const models = [];
     for (let i = 0; i < VARIANTS.length; i++) {
       const v = VARIANTS[i];
-      const near = buildModel(v, 'near'), mid = buildModel(v, 'mid');
-      near.size = Math.hypot(near.height, near.crown * 2) * 1.02;
-      near.fine = await fineLeaves(v.kind, near.leafMat.map);
-      models.push({ v, near, mid });
+      const near = buildModel(v, 'near'), drawn = look.on && REDRAWN[v.kind] ? drawnModel(v, i) : null;
+      // (drawing a model widens its index numbers to 32 bits; one only exported gets the same, so its file is too)
+      if (drawn) for (const g of [near.bark, near.leaves]) if (g.index?.array instanceof Uint16Array) g.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index.array), 1));
+      const mid = drawn ? null : buildModel(v, 'mid'), shown = drawn ? drawn.near : near;
+      shown.size = Math.hypot(shown.height, shown.crown * 2) * 1.02;
+      shown.fine = await fineLeaves(drawn ? drawn.leaf : v.kind, shown.leafMat.map);
+      models.push({ v, near, mid, drawn });
       await onProgress('trees', 'Growing tree models', i + 1, VARIANTS.length);
     }
-    this.atlas = await bakeImpostors(renderer, models, (d, t) => onProgress('impostors', 'Distant tree pictures', d, t));
+    this.atlas = await bakeImpostors(renderer, models.map((m) => m.drawn || m), (d, t) => onProgress('impostors', 'Distant tree pictures', d, t));
     this.models = models;
   }
 
@@ -699,7 +730,13 @@ export class Forest {
       const fit = options.filter((i) => !!this.models[i].v.big === t.h > 17);
       const pool = fit.length ? fit : options.length ? options : [0];
       t.variant = pool[Math.floor(hash(t.x, t.z, 3.1) * pool.length)];
-      byVariant[t.variant].push(t);
+      // (show: the one it's drawn as - a juniper as tall as a tree as a spruce, like the Unreal game's)
+      t.show = t.variant;
+      if (look.on && t.kind === 'juniper' && t.h > 7) {
+        const firs = this.models.map((md, i) => i).filter((i) => this.models[i].v.kind === 'spruce');
+        t.show = firs[Math.floor(hash(t.x, t.z, 3.1) * firs.length)];
+      }
+      byVariant[t.show].push(t);
     }
     this.trees = trees;
     const n = trees.length;
@@ -708,13 +745,14 @@ export class Forest {
       center: new Float32Array(n * 3), size: new Float32Array(n * 2), data: new Float32Array(n * 4),
     };
     this.variants = byVariant.map((list, vi) => {
-      const { v, near, mid } = this.models[vi];
+      const md = this.models[vi], { v, near, mid } = md.drawn || md;
       const mats = new Float32Array(list.length * 16), tints = new Float32Array(list.length * 3);
       list.forEach((t, i) => {
         const y = heightAt(t.x, t.z) ?? 0;
         // Each tree its own height, spread, lean and turn
         const sy = t.h / near.height;
-        const sxz = Math.min(sy * 1.5, Math.max(sy * 0.7, t.r / Math.max(0.1, near.crown))) * (0.92 + 0.16 * hash(t.x, t.z, 5.3));
+        const spread = 0.92 + 0.16 * hash(t.x, t.z, 5.3), wide = (m, s, lo, hi) => Math.min(s * hi, Math.max(s * lo, t.r / Math.max(0.1, m.crown))) * spread;
+        const sxz = md.drawn ? wide(near, sy, 0.85, 1.12) : wide(near, sy, 0.7, 1.5);
         const sx = sxz * (0.9 + 0.2 * hash(t.x, t.z, 7.7)), sz = sxz * (0.9 + 0.2 * hash(t.x, t.z, 9.1));
         const rot = hash(t.x, t.z, 2.9) * Math.PI * 2;
         const lean = (hash(t.x, t.z, 4.4) - 0.5) * 0.06;
@@ -733,10 +771,16 @@ export class Forest {
         t.size = [near.size * Math.max(sx, sz), near.size * sy];
         t.center = [-t.x, y - 0.15 + (near.height * sy) / 2, t.z];
         // Collision shape for the ball, matching what's drawn
-        t.trunkR = Math.max(0.12, near.trunk * sxz);
-        const crownBase = y + near.crownBase * t.h;
-      if (CONES.has(v.kind)) Object.assign(t, { trunkTop: crownBase + 0.6, coneBase: crownBase, coneH: t.h - near.crownBase * t.h, coneR: near.crown * sxz });
-        else Object.assign(t, { trunkTop: crownBase + 0.3, cy: (crownBase + y + t.h) / 2, rh: near.crown * sxz, rv: (y + t.h - crownBase) / 2 });
+        const meets = (m, s, cone) => {
+          const crownBase = y + m.crownBase * t.h, trunkR = Math.max(0.12, m.trunk * s);
+          return cone ? { trunkR, trunkTop: crownBase + 0.6, coneBase: crownBase, coneH: t.h - m.crownBase * t.h, coneR: m.crown * s }
+            : { trunkR, trunkTop: crownBase + 0.3, cy: (crownBase + y + t.h) / 2, rh: m.crown * s, rv: (y + t.h - crownBase) / 2 };
+        };
+        Object.assign(t, { coneBase: undefined, coneH: undefined, coneR: undefined, cy: undefined, rh: undefined, rv: undefined });
+        Object.assign(t, meets(near, sxz, md.drawn ? md.drawn.cone : CONES.has(v.kind)));
+        // (the species' own model's, for the Unreal game: export-unreal.js)
+        const own = this.models[t.variant].near;
+        t.built = md.drawn ? meets(own, wide(own, t.h / own.height, 0.7, 1.5), CONES.has(t.kind)) : null;
       });
       const barkM = barkMaterial(near.barkMat, v), leafM = leafMaterial(near.fine ? { ...near.leafMat, map: near.fine, fine: true } : near.leafMat, v);
       envApply(barkM); envApply(leafM);
@@ -756,7 +800,7 @@ export class Forest {
     trees.forEach((t, i) => {
       this.imp.center.set(t.center, i * 3);
       this.imp.size.set(t.size, i * 2);
-      this.imp.data.set([t.variant, t.rot, t.tint[0], t.tint[1]], i * 4);
+      this.imp.data.set([t.show, t.rot, t.tint[0], t.tint[1]], i * 4);
     });
     // One draw call for every distant tree
     const cap = Math.max(1, n);
@@ -806,7 +850,7 @@ export class Forest {
     let nNear = 0, nMid = 0;
     for (const V of this.variants) { V.nearUsed = 0; V.midUsed = 0; }
     for (const [e, i] of scored) {
-      const vi = this.trees[i].variant, V = this.variants[vi];
+      const vi = this.trees[i].show, V = this.variants[vi];
       if (e < lim.nearR && nNear < lim.near && V.nearUsed < V.near.bark.userData.cap) { lod[i] = 2; nNear++; V.nearUsed++; }
       else if (nMid < lim.mid && V.midUsed < V.mid.bark.userData.cap) { lod[i] = 1; nMid++; V.midUsed++; }
     }
@@ -815,7 +859,7 @@ export class Forest {
     const ia = this.impAttrs;
     let ni = 0;
     for (let i = 0; i < this.trees.length; i++) {
-      const t = this.trees[i], V = this.variants[t.variant], k = t.k;
+      const t = this.trees[i], V = this.variants[t.show], k = t.k;
       const src = V.mats.subarray(k * 16, k * 16 + 16), tint = V.tints.subarray(k * 3, k * 3 + 3);
       if (lod[i] === 2) { const n = V.cn++; V.near.bark.instanceMatrix.array.set(src, n * 16); V.near.leaves.instanceMatrix.array.set(src, n * 16); V.near.leaves.instanceColor.array.set(tint, n * 3); }
       else if (lod[i] === 1) { const n = V.cm++; V.mid.bark.instanceMatrix.array.set(src, n * 16); V.mid.leaves.instanceMatrix.array.set(src, n * 16); V.mid.leaves.instanceColor.array.set(tint, n * 3); }

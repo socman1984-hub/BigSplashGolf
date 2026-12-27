@@ -199,6 +199,7 @@ void FOTGGame::StartHole(int32 H, TFunctionRef<otg::V3(const FOTGSide&)> TeeAt)
 		S.Lie = otg::Surface::Tee;
 		S.Strokes = S.Shots = 0;
 		S.bHoled = S.bPicked = false;
+		S.InFor = 0;
 		S.Attempts.Reset();
 	}
 	// (alternate shot: the players take turns teeing off, hole by hole)
@@ -279,17 +280,16 @@ int32 FOTGGame::Hitter(const FOTGSide& S) const
 	return S.Members[0];
 }
 
-TOptional<FOTGAttempt> FOTGGame::ScrambleAttempt(FOTGSide& S, const FOTGAttempt& A, TFunctionRef<double(const otg::V3&)> DistToPin)
+bool FOTGGame::ScrambleAttempt(FOTGSide& S, const FOTGAttempt& A) const
 {
 	FOTGAttempt Mine = A;
 	Mine.By = Hitter(S);
 	S.Attempts.Add(Mine);
-	if (A.bHoled)
-	{
-		S.Attempts.Reset();
-		return Mine;
-	}
-	if (S.Attempts.Num() < S.Members.Num()) return {};
+	return S.Attempts.Num() >= S.Members.Num();
+}
+
+int32 FOTGGame::BestAttempt(const FOTGSide& S, TFunctionRef<double(const otg::V3&)> DistToPin) const
+{
 	auto LieCost = [](otg::Surface L) {
 		switch (L)
 		{
@@ -305,9 +305,8 @@ TOptional<FOTGAttempt> FOTGGame::ScrambleAttempt(FOTGSide& S, const FOTGAttempt&
 		}
 	};
 	auto Score = [&](const FOTGAttempt& X) { return X.Strokes * 1000 + DistToPin(X.Ball) * (1 + LieCost(X.Lie) * 0.12); };
-	FOTGAttempt Best = S.Attempts[0];
-	for (const FOTGAttempt& X : S.Attempts) if (Score(X) < Score(Best)) Best = X;
-	S.Attempts.Reset();
+	int32 Best = 0;
+	for (int32 i = 1; i < S.Attempts.Num(); i++) if (Score(S.Attempts[i]) < Score(S.Attempts[Best])) Best = i;
 	return Best;
 }
 

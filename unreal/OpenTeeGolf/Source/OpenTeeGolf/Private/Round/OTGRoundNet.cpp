@@ -5,6 +5,7 @@
 
 #include "Round/OTGRound.h"
 #include "App/OTGNetSubsystem.h"
+#include "App/OTGPrefs.h"
 #include "Tracer/OTGShotTracerComponent.h"
 #include "Dom/JsonObject.h"
 #include "JsonObjectConverter.h"
@@ -492,8 +493,9 @@ void FOTGRoundNet::PlaceOthers()
 		const bool bShow = !S.bHoled && Connected(s) && Dist(S.Ball, Round->Ball) > 1.0;
 		Ball->SetVisibility(bShow);
 		if (!bShow) continue;
-		Ball->SetWorldScale3D(FVector(0.0427 * 2));
-		Ball->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, 2.135 * 2));
+		const double Big = FMath::Max(2.f, otg::prefs::BallScale());
+		Ball->SetWorldScale3D(FVector(0.0427 * Big));
+		Ball->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, 2.135 * Big));
 	}
 }
 

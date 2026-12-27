@@ -89,6 +89,12 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		HudView.Toast(FString::Printf(TEXT("It's %s's turn"), *Online.SideName(Turns.SideIdx)), 2.f);
 		return;
 	}
+	// (a scramble's team choosing which ball to play: a stray swing mustn't choose for them)
+	if (Penalty.bOn && Penalty.bTeam)
+	{
+		HudView.Toast(TEXT("Pick which ball the team plays first: the shot wasn't played"), 2.5f);
+		return;
+	}
 	// A swing while the last ball is still moving: finish that one at once, then play this one
 	// from where it stops (rather than losing it)
 	if (Phase == EPhase::Flying || Phase == EPhase::Resting)
@@ -332,6 +338,7 @@ void AOTGRound::FinishShotHere()
 	{
 		Ball = Res.rest;
 		PlaceBall(Ball);
+		if (Turns.TeamStillPutts()) return;   // (a scramble: the rest of the team have theirs too)
 		return HoleOut(false, FString());
 	}
 	// (putt-putt: anywhere off the felt is out, and the pond's water too: from where it was)
@@ -400,33 +407,30 @@ void AOTGRound::FinishShotHere()
 	}
 	PlaceBall(Ball);
 	HudView.ShowShotData(true);
-	// (auto-putt: stopped on the green - a moment to see it there, then the putts counted and the hole done)
-	if (AutoPutting() && Lie == otg::Surface::Green && Title.IsEmpty())
-	{
-		bAutoPuttDue = true;
-		// (the circle turns green when the ball's stopped inside it: one putt)
-		const otg::V3 Pn = Pin();
-		SetPuttCircleIn(Dist(Ball, Pn) <= AutoPuttRadiusM());
-		Phase = EPhase::Resting;
-		PhaseTimer = 1.4;
-		HudView.UpdateHudInfo();
-		return;
-	}
-	// (gimmes: stopped on the green inside the circle - the circle lit green a moment, then the next putt given)
-	if (Gimmes() && Lie == otg::Surface::Green && Title.IsEmpty() && Dist(Ball, Pin()) <= GimmeRadiusM())
-	{
-		bAutoPuttDue = true;
-		SetPuttCircleIn(true);
-		Phase = EPhase::Resting;
-		PhaseTimer = 1.4;
-		HudView.UpdateHudInfo();
-		return;
-	}
-	if (Strokes >= MaxStrokes()) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); return HoleOut(true, TEXT("Maximum strokes reached: picked up")); }
+	// (a scramble's team: not till they've all hit, and it's known which ball they play - TakeTeamShot)
+	const bool bTeam = Turns.TeamHitting();
+	if (!bTeam && Title.IsEmpty() && PuttsSettled()) return SettlePutts();
+	if (!bTeam && Strokes >= MaxStrokes()) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); return HoleOut(true, TEXT("Maximum strokes reached: picked up")); }
 	Phase = EPhase::Resting;
 	PhaseTimer = PendingShot ? 0.0 : Title.IsEmpty() ? 1.6 : 2.4;
 	// (a choice to make: play waits for it - PickPenalty, or Enter for the one lit)
 	if (Penalty.bOn) PhaseTimer = 1e9;
+	HudView.UpdateHudInfo();
+}
+
+bool AOTGRound::PuttsSettled() const
+{
+	return Lie == otg::Surface::Green && (AutoPutting() || (Gimmes() && Dist(Ball, Pin()) <= GimmeRadiusM()));
+}
+
+// Stopped on the green - a moment to see it there, then (AutoPutt) auto-putt's putts counted, or the gimme
+// given, and the hole done. The circle turns green with the ball inside it: one putt
+void AOTGRound::SettlePutts()
+{
+	bAutoPuttDue = true;
+	SetPuttCircleIn(!AutoPutting() || Dist(Ball, Pin()) <= AutoPuttRadiusM());
+	Phase = EPhase::Resting;
+	PhaseTimer = 1.4;
 	HudView.UpdateHudInfo();
 }
 
@@ -436,6 +440,7 @@ void AOTGRound::OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOp
 {
 	Penalty = FPenaltyChoice();
 	if (bMini || bRange || Online.bOn || PendingShot || Options.Num() < 2) return;
+	if (Turns.TeamHitting() && Turns.Game->Sides[Turns.SideIdx].InFor > 0) return;   // (a scramble team already in: where it drops doesn't matter)
 	if (bPractice && otg::prefs::PracticeSameSpot()) return;   // (practice from one spot: straight back to it)
 	Penalty.bOn = true;
 	Penalty.Options = Options;
@@ -459,6 +464,13 @@ void AOTGRound::ShowPenaltyChoice(const FString& Title)
 void AOTGRound::PickPenalty(int32 I)
 {
 	if (!Penalty.bOn || !Penalty.Options.IsValidIndex(I) || Phase != EPhase::Resting) return;
+	if (Penalty.bTeam)
+	{
+		Penalty = FPenaltyChoice();
+		if (Hud) Hud->HideChoice();
+		if (!Turns.TakeTeamShot(I)) NextShot();
+		return;
+	}
 	const FPenaltyOption& O = Penalty.Options[I];
 	Ball = O.Ball;
 	Strokes = O.Strokes;
@@ -469,7 +481,7 @@ void AOTGRound::PickPenalty(int32 I)
 	if (Hud) Hud->HideChoice();
 	UE_LOG(LogOTGRound, Display, TEXT("Penalty: %s - stroke %d next"), *O.Label, Strokes + 1);
 	HudView.UpdateHudInfo();
-	if (Strokes >= MaxStrokes()) return HoleOut(true, TEXT("Maximum strokes reached: picked up"));
+	if (!Turns.TeamHitting() && Strokes >= MaxStrokes()) return HoleOut(true, TEXT("Maximum strokes reached: picked up"));
 	PhaseTimer = 0.4;
 }
 
@@ -597,6 +609,8 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 		return;
 	}
 	FOTGSide& Sd = Turns.Game->Sides[Turns.SideIdx];
+	const bool bCalled = Sd.InFor > 0;   // (a scramble team's putt, called as it went in)
+	Sd.InFor = 0;
 	Sd.Attempts.Reset();
 	Strokes = Total;
 	Turns.SaveSide();
@@ -605,7 +619,7 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 	Sd.Ball = Pin();
 	const FString ToPar = Total == H.Par ? TEXT("E") : FString::Printf(TEXT("%+d"), Total - H.Par);
 	const FString Who = Turns.Game->Single() ? FString() : Sd.Name + TEXT(": ");
-	if (!bPickedUp) Commentary.Holed(Total);   // (the score called)
+	if (!bPickedUp && !bCalled) Commentary.Holed(Total);   // (the score called)
 	const FString Title = Who + (bPickedUp ? FString(TEXT("Picked up")) : ScoreName(Total, H.Par));
 	FString Small = FString::Printf(TEXT("Hole %d: %d (%s)%s"), H.Number, Total, *ToPar, Note.IsEmpty() ? TEXT("") : *(TEXT("  ·  ") + Note));
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d: %s%d (%s)"), H.Number, *Who, Total, *ToPar);

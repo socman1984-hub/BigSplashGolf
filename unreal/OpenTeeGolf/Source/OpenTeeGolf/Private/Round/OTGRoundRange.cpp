@@ -70,6 +70,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 	S.Club = Round->Club;
 	S.ClubName = Clubs[ClubIndex(Round->Club)].Name;
 	S.CarryYd = Round->Res.carry * M_TO_YD;
+	S.LmCarryYd = Round->LastShot.LmCarryYd;
 	S.TotalYd = Round->Res.total * M_TO_YD;
 	S.OfflineYd = Round->Res.offline * M_TO_YD;
 	S.ApexFt = Round->Res.apex * M_TO_FT;

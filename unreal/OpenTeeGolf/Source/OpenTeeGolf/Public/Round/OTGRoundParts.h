@@ -69,6 +69,11 @@ struct FOTGRoundTurns
 	void SaveSide();
 	bool RoundAfterShot();
 	void BeginTurn(int32 I, bool bSameSpot);
+	// A scramble at this computer (OTGRoundTurns.cpp)
+	bool TeamHitting() const;          // (the side up is a team that all hit from the one spot)
+	bool TeamStillPutts();             // (a putt's in: true with somebody on the team still to have their go)
+	void OfferTeamShot();              // (everyone's hit: which ball to play, as buttons)
+	bool TakeTeamShot(int32 I);        // (that one of the team's Attempts played on from; false: the same side again)
 	void RecordRound();
 	void ShowOtherBalls();
 	void AddReferencedObjects(FReferenceCollector& Collector);

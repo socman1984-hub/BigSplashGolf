@@ -165,6 +165,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 			[Again](const FString& V) { otg::prefs::SetHoleIntro(V); Again(); }, 14));
 		Row(TEXT("Skip the scorecard between holes"), Check(TEXT("Go straight on"), otg::prefs::SkipScorecard(), [Again](bool b) { otg::prefs::SetSkipScorecard(b); Again(); }, 14));
 		Section(TEXT("How it reads and plays"));
+		Row(TEXT("Ball size"), Dropdown(otg::prefs::BallSizes(), otg::prefs::BallSize(), [](const FString& V) { return otg::prefs::BallSizeLabel(V); },
+			[Again](const FString& V) { otg::prefs::SetBallSize(V); Again(); }, 14));
 		Row(TEXT("Units"), Dropdown({ TEXT("Imperial"), TEXT("Metric") }, otg::units::Metric() ? TEXT("Metric") : TEXT("Imperial"),
 			[](const FString& U) { return U == TEXT("Metric") ? FString(TEXT("Metric (metres, km/h)")) : FString(TEXT("Imperial (yards, mph)")); },
 			[Again](const FString& U) { otg::units::SetMetric(U == TEXT("Metric")); Again(); }, 14));
@@ -505,6 +507,8 @@ void AOTGRound::GoToHoleNow(int32 Index)
 // than the hole's most
 int32 AOTGRound::FinishScore(int32* ToHoleOut) const
 {
+	// (a scramble team already in: that, whatever the rest do)
+	if (Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx) && Turns.Game->Sides[Turns.SideIdx].InFor > 0) { if (ToHoleOut) *ToHoleOut = 0; return Turns.Game->Sides[Turns.SideIdx].InFor; }
 	const double D = DistToPin();
 	const double Yd = D * M_TO_YD;
 	int32 More = 0;
@@ -526,6 +530,13 @@ void AOTGRound::FinishHole()
 	if (Turns.Game->Sides[Turns.SideIdx].bHoled) return;
 	if (bPaused) TogglePause();
 	Flyover.Stop(false);
+	// (a scramble team that's in, the rest still putting: they've had enough - the score as it is, no penalty)
+	if (const int32 In = Turns.Game->Sides[Turns.SideIdx].InFor; In > 0)
+	{
+		Strokes = In;
+		HoleOut(false, FString());
+		return;
+	}
 	int32 More = 0;
 	const int32 Total = FinishScore(&More);
 	const FString Note = FString::Printf(TEXT("Finished: %d taken, about %d to hole out, +1 penalty"), Strokes, More);

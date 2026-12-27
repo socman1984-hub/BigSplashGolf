@@ -1,6 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, player, round, opening, b64 } from './helper.js';
+import { start, player, round, roundKey, opening, b64 } from './helper.js';
 
 let s;
 before(async () => { s = await start(); });
@@ -43,7 +43,7 @@ test('one account never sees or touches another', async () => {
   const a = await s.join(), b = await s.join();
   await s.push(a.code, player('same', 'mine'), round('r', 'my round'));
   assert.equal((await s.changes(b.code)).body.items.length, 0);
-  await s.push(b.code, { kind: 'player', key: 'same', changed: 9e12, deleted: true }, { kind: 'round', key: 'r', changed: 9e12, deleted: true });
+  await s.push(b.code, { kind: 'player', key: 'same', changed: 9e12, deleted: true }, { kind: 'round', key: roundKey('r'), changed: 9e12, deleted: true });
   const got = (await s.changes(a.code)).body.items;
   assert.deepEqual(got.map(i => !!i.deleted), [false, false]);
   assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM round_results WHERE account = ?').bind(a.account).first()).n, 2);

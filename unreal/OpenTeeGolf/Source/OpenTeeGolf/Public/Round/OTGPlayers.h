@@ -60,6 +60,11 @@ struct FOTGRoundSetup
 	// (each plays the hole out before the next tees off) or "hands" (the left-handers and the right-handers each
 	// finish it together, so whoever sets up the hitting side changes it once a hole)
 	UPROPERTY() FString TurnOrder = TEXT("away");
+	// A scramble's next spot, once everyone on the team has hit: "best" (the game takes the best-placed ball) or
+	// "choose" (the team picks one). And, once somebody's putt is in, the rest still putt: the score's theirs
+	// already, it's only so everyone gets their go. Not online: there the game picks, and the first putt in ends it
+	UPROPERTY() FString ScrambleShot = TEXT("best");
+	UPROPERTY() bool bScrambleAllPutt = false;
 	// Auto-putt: on the green the hole's done - 1 putt inside a circle round the hole AutoPuttFt across
 	// its radius, 2 outside (main.js autoPutt, autoPuttR)
 	UPROPERTY() bool bAutoPutt = false;
@@ -137,6 +142,7 @@ struct FOTGSide
 	otg::Surface Lie = otg::Surface::Tee;
 	int32 Strokes = 0, Shots = 0;
 	bool bHoled = false, bPicked = false;
+	int32 InFor = 0;           // a scramble team in for this many, the rest still to putt for the fun of it (0: not in yet)
 	TArray<FOTGAttempt> Attempts;
 };
 
@@ -172,8 +178,10 @@ public:
 	// bOnceIn: they only play once the side now playing has finished the hole
 	int32 Upcoming(int32 Playing, TFunctionRef<double(const otg::V3&)> DistToPin, bool& bOnceIn) const;
 	int32 Hitter(const FOTGSide& S) const;       // which of the side's players hits now
-	// A scramble side's shot from one of its players: the chosen one once everyone's hit
-	TOptional<FOTGAttempt> ScrambleAttempt(FOTGSide& S, const FOTGAttempt& A, TFunctionRef<double(const otg::V3&)> DistToPin);
+	// A scramble side's shot from one of its players, kept. True once everyone on it has hit
+	bool ScrambleAttempt(FOTGSide& S, const FOTGAttempt& A) const;
+	// The best-placed of a scramble side's shots: which of its Attempts (there's at least one)
+	int32 BestAttempt(const FOTGSide& S, TFunctionRef<double(const otg::V3&)> DistToPin) const;
 	void HoleOut(FOTGSide& S, int32 Strokes, bool bPicked);
 	void EndHole();                              // the honour on the next tee to the best score here
 	TOptional<int32> Net(const FOTGSide& S, int32 H) const;

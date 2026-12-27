@@ -1,6 +1,6 @@
 // The Worker as wrangler.jsonc and the migrations have it, in Cloudflare's own local runtime with a
 // database of its own: nothing goes online.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
 
@@ -38,11 +38,14 @@ export const b64 = v => Buffer.from(v).toString('base64');
 // (as locked by the game, so far as the server can tell)
 export const lock = v => Buffer.concat([Buffer.from([1]), Buffer.alloc(28), Buffer.from(v)]);
 export const unlock = data => Buffer.from(data, 'base64').subarray(29);
+// (keys as the game scrambles them: any will do here)
+export const scrambled = v => createHash('sha256').update(v).digest('hex').slice(0, 32);
+export const roundKey = v => `20261206-220152-${scrambled(v)}`;
 export const player = (key, data, changed = 1000) => ({ kind: 'player', key, changed, data: b64(lock(data)) });
 export const round = (key, data, changed = 1000, strokes = 72) => ({
-  kind: 'round', key, changed, data: b64(lock(data)),
+  kind: 'round', key: roundKey(key), changed, data: b64(lock(data)),
   result: {
-    course: 'majestic', courseName: 'Majestic Springs', started: 1_766_000_000_000, format: 'stroke', finished: true, gimmes: false, autoPutt: true, boost: false,
+    course: scrambled('majestic'), started: 1_766_000_000_000, format: 'stroke', finished: true, gimmes: false, autoPutt: true, boost: false,
     players: [{ id: 'sam-id', tee: 'White', holes: 18, strokes, par: 72, handicap: 8.5 }, { id: '', tee: 'Red', holes: 18, strokes: 90, par: 72, handicap: 0 }],
   },
 });

@@ -222,6 +222,7 @@ void FOTGRoundKeep::Save()
 		X->SetNumberField(TEXT("shots"), Sd.Shots);
 		X->SetBoolField(TEXT("holed"), Sd.bHoled);
 		X->SetBoolField(TEXT("picked"), Sd.bPicked);
+		X->SetNumberField(TEXT("inFor"), Sd.InFor);
 		TArray<TSharedPtr<FJsonValue>> Tries;
 		for (const FOTGAttempt& A : Sd.Attempts)
 		{
@@ -251,6 +252,7 @@ void FOTGRoundKeep::Save()
 		S->SetArrayField(TEXT("penalty"), Options);
 		S->SetStringField(TEXT("penaltyTitle"), R.Penalty.Title);
 		S->SetNumberField(TEXT("penaltyPicked"), R.Penalty.Picked);
+		S->SetBoolField(TEXT("penaltyTeam"), R.Penalty.bTeam);
 	}
 	O->SetObjectField(TEXT("play"), S);
 
@@ -488,6 +490,7 @@ bool FOTGRoundKeep::RestorePlay()
 		Sd.Shots = KeepInt(X, TEXT("shots"));
 		Sd.bHoled = KeepBool(X, TEXT("holed"));
 		Sd.bPicked = KeepBool(X, TEXT("picked"));
+		Sd.InFor = KeepInt(X, TEXT("inFor"));
 		Sd.Attempts.Reset();
 		for (const TSharedPtr<FJsonObject>& T : KeepReadObjects(X, TEXT("attempts")))
 		{
@@ -533,6 +536,7 @@ bool FOTGRoundKeep::RestorePlay()
 			R.Penalty = AOTGRound::FPenaltyChoice();
 			for (const TSharedPtr<FJsonObject>& X : Options) R.Penalty.Options.Add({ KeepString(X, TEXT("label")), KeepV3(X, TEXT("ball")), KeepInt(X, TEXT("strokes")) });
 			R.Penalty.bOn = true;
+			R.Penalty.bTeam = KeepBool(S, TEXT("penaltyTeam"));
 			R.Penalty.Picked = FMath::Clamp(KeepInt(S, TEXT("penaltyPicked")), 0, Options.Num() - 1);
 			R.PhaseTimer = 1e9;
 			R.ShowPenaltyChoice(KeepString(S, TEXT("penaltyTitle")));
