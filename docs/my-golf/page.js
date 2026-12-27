@@ -144,7 +144,7 @@ function show() {
   if (!data.rows.some(r => r.R.course === picks.course)) picks.course = '';
   const again = change => v => { change(v); show(); };
   const head = h('div', { class: 'golf-head' },
-    h('h1', {}, 'My golf'),
+    h('h1', {}, 'My golf ', h('span', { class: 'trial' }, 'Experimental')),
     h('button', { type: 'button', class: 'plain-link', on: { click: leave } }, 'Sign out'));
   const unread = data.unread > 0 && h('p', { class: 'small' }, `${plural(data.unread, 'thing')} in your backup couldn’t be read here. ${data.unread === 1 ? 'It' : 'They'} may be from a newer version of the game.`);
   const unitsPick = dropdown('Units', [['yd', 'Yards'], ['m', 'Meters']], units.metric ? 'm' : 'yd', again(v => { units.metric = v === 'm'; }));

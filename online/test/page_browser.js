@@ -61,6 +61,7 @@ async function look(name, width, height, mobile) {
   const t = await tab(name, width, height, mobile), { run, until, photo, pick } = t;
   await t.load();
   await photo('front');
+  check(`${name}: the experimental warning is above the code, and in view`, await run("(() => { const w = document.querySelector('.front .tip'), r = w.getBoundingClientRect(), at = document.elementFromPoint(r.left + 30, r.top + 20); return /experimental/.test(w.textContent) && r.bottom <= document.querySelector('#front form').getBoundingClientRect().top + (innerWidth >= 1000 ? 9999 : 0) && w.contains(at); })()"));
   await t.type(full.code.match(/.{5}/g).join('-').toLowerCase());
   await until("!document.querySelector('#golf').hidden && document.querySelector('.tiles')", 'the numbers');
   await wait(300);
