@@ -585,7 +585,7 @@ async function exportCourse({ course, scene, id, solids, status, withModels, loa
     })),
     dropZones: (course.hazards || []).filter((z) => z.dropZone).map((z) => ({ ...PT(z.dropZone), bbox: z.poly?.length ? bboxOf(z.poly) : null })),
     // trees: [x, z, trunkTop, trunkR, kind, cone ? 1 : 0, coneBase | cy, coneH | rh, coneR | rv]
-    trees: (scene.trees?.all || []).filter((t) => t.trunkTop != null).map((t) => t.coneBase != null
+    trees: (scene.trees?.all || []).map((t) => (t.built ? { ...t, ...t.built, ...(t.built.coneBase == null ? { coneBase: null } : {}) } : t)).filter((t) => t.trunkTop != null).map((t) => t.coneBase != null
       ? [r3(t.x), r3(t.z), r3(t.trunkTop), r3(t.trunkR), t.kind || '', 1, r3(t.coneBase), r3(t.coneH), r3(t.coneR)]
       : [r3(t.x), r3(t.z), r3(t.trunkTop), r3(t.trunkR), t.kind || '', 0, r3(t.cy), r3(t.rh), r3(t.rv)]),
     solids: solids.filter((b) => b.pts?.length >= 3).map((b) => ({ h: r3(b.h), kind: b.kind || 'building', pts: b.pts.map(([x, z]) => [r3(x), r3(z)]) })),
