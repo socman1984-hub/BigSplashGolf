@@ -2,7 +2,8 @@
 // mottled rough, straw in the deep rough, and the air's haze. Only how things are drawn: nothing
 // here moves a tree, a blade's place or an outline, so what the Unreal game is given (the export,
 // export-unreal.js) stays as it was. Off with ?oldlook, and always off in the helper's hidden export.
-// The numbers were set by photographing the same spots in both games (Majestic Springs, midday, calm).
+// The numbers were set by photographing the same spots in both games (Majestic Springs, and Banff Springs
+// for the mountains; midday, calm, the sun as at midsummer: main.js setupSun).
 
 import * as THREE from 'three/webgpu';
 import { uniform, vec2, vec3, floor, fract, mix, dot, clamp, smoothstep, texture } from 'three/tsl';
@@ -13,19 +14,23 @@ export const look = { on: !params.has('oldlook') && !params.has('export') };
 const rgb = (r, g, b) => uniform(new THREE.Vector3(r, g, b));
 // Each surface's colour (linear, before the light)
 export const turf = {
-  fairway: rgb(0.151, 0.185, 0.042), fringe: rgb(0.142, 0.173, 0.039), green: rgb(0.212, 0.225, 0.053),
-  rough: rgb(0.105, 0.15, 0.018), blade: rgb(0.232, 0.325, 0.115), native: rgb(0.07, 0.098, 0.018),
-  sand: rgb(0.614, 0.439, 0.222), leaf: rgb(1.95, 1.65, 1.25),
+  fairway: rgb(0.173, 0.196, 0.0371), fringe: rgb(0.163, 0.184, 0.0348), green: rgb(0.279, 0.269, 0.0526),
+  rough: rgb(0.0909, 0.15, 0.0135), blade: rgb(0.227, 0.374, 0.0675), native: rgb(0.0609, 0.0972, 0.0135),
+  sand: rgb(0.59, 0.397, 0.179), leaf: rgb(1.95, 1.65, 1.25),
   olive: rgb(1.12, 1, 0.42), even: uniform(0.6), shade: uniform(2.4), crown: uniform(1.38), bough: uniform(5), gap: uniform(0.15),
   // (far woods, trees.js farSpots: spot size for each metre away, how strong, and how much lighter)
   spot: uniform(0.0014), spark: uniform(1), farLeaf: rgb(3.5, 3, 2.5), farBush: rgb(3.4, 3.7, 2.8), bush: rgb(2.3, 1.9, 1),
   // (grass with the sun behind you is lit blade by blade with no shade showing, so it's brighter)
   sunny: uniform(0.6), cloudy: uniform(0),
-  pond: rgb(0.03, 0.105, 0.22), mirror: rgb(0.6, 0.78, 1),
+  pond: rgb(0.096, 0.21, 0.385), mirror: rgb(0.6, 0.78, 1),
   mow: uniform(0.09), vary: uniform(1),
+  // (the land beyond the course, drawn from photos: how much of their colour is kept, and a tint)
+  landColour: uniform(1), land: rgb(1, 1, 1),
 };
-// The light (scene.js updateLighting): how it differs from the older look's
-export const light = { sun: 1.3, sunColour: [1, 0.93, 0.8], sky: 1.15, skyColour: 0xe6ecf2, cloudy: [1, 0.8, 0.7], ground: 0x6b6a3e, exposure: 1, fog: 0x7fb2dc, air: 0.42 };
+// The light (scene.js updateLighting): how it differs from the older look's (exposure: under a high sun)
+export const light = { sun: 1.3, sunColour: [1, 0.93, 0.8], sky: 1.15, skyColour: 0xe6ecf2, cloudy: [1, 0.8, 0.7], ground: 0x6b6a3e, exposure: 0.62, fog: 0x7fb2dc, air: 0.42 };
+// The far land's colour. In the mountains the photos' shaded rock is blue-green, which read as mint ice
+export const landTone = (c) => mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, turf.landColour).mul(turf.land);
 // Haze in the air near the course: how much of it there can be (0 none), and how quickly it gathers (m)
 export const air = { amount: uniform(0), reach: uniform(500) };
 
@@ -33,20 +38,24 @@ export const air = { amount: uniform(0), reach: uniform(500) };
 // anywhere, but dry country has clear air, straw in its rough and no wildflowers, and mountain woods
 // have cool greens and low scrub. air: how much haze; olive, leaf, far, bush: the leaves' colours (as
 // above); bushes: how many, and their size; straw: the least of it in the tall grass (0..1),
-// and its colour
-const HOME = { air: 1, olive: turf.olive.value.toArray(), leaf: turf.leaf.value.toArray(), far: turf.farLeaf.value.toArray(), farBush: turf.farBush.value.toArray(), bush: turf.bush.value.toArray(), bushes: 1, size: 1, straw: 0, gold: [0.56, 0.43, 0.07], flowers: true };
+// and its colour; tall: its height; flowers, beds, bloom: how many wildflowers in it, how thick in their own beds (0: no beds), and the colour of those that aren't white; shade, gap: how dark the inside of a crown is; ground: turf and sand against the parkland's; landColour, land: the far land's photos
+const HOME = { air: 1, olive: turf.olive.value.toArray(), leaf: turf.leaf.value.toArray(), far: turf.farLeaf.value.toArray(), farBush: turf.farBush.value.toArray(), bush: turf.bush.value.toArray(), bushes: 1, size: 1, straw: 0, gold: [0.56, 0.43, 0.07], flowers: 1, beds: 0, tall: 1, bloom: [0.66, 0.48, 1], ground: {}, landColour: 1, land: [1, 1, 1], shade: turf.shade.value, gap: turf.gap.value };
+const GROUND = Object.fromEntries(['fairway', 'fringe', 'green', 'rough', 'blade', 'native', 'sand'].map((k) => [k, turf[k].value.toArray()]));
 const COOL = { olive: [1, 1.02, 0.55], leaf: [1.6, 1.62, 1.25], far: [2.7, 2.75, 2.2] };
-const DRY = { ...COOL, air: 0.45, bush: [1.5, 1.5, 0.95], farBush: [2.4, 2.6, 2], bushes: 0.5, size: 0.6, straw: 0.75, gold: [0.43, 0.36, 0.15], flowers: false };
+const DRY = { ...COOL, air: 0.45, bush: [1.5, 1.5, 0.95], farBush: [2.4, 2.6, 2], bushes: 0.5, size: 0.6, straw: 0.75, gold: [0.43, 0.36, 0.15], flowers: 0 };
 const PLACES = {
-  mountain: { ...COOL, air: 0.6, bush: [1.15, 1.25, 0.85], farBush: [2, 2.3, 1.8], bushes: 0.45, size: 0.55 },
+  mountain: { ...COOL, air: 1.15, olive: [1.05, 1, 0.55], leaf: [2.6, 2.4, 1.6], far: [3.1, 3, 2.3], bush: [2.5, 2.35, 1.05], farBush: [3, 2.9, 1.9], bushes: 0.8, size: 0.7, landColour: 0.3, land: [2, 1.9, 1.95], shade: 1.5, gap: 0.4, straw: 0.7, gold: [0.72, 0.63, 0.27], flowers: 1, beds: 0.8, tall: 0.65, bloom: [1, 0.72, 0.06],
+    ground: { fairway: [1.21, 1.33, 1.76], fringe: [1.21, 1.33, 1.76], green: [0.986, 1.08, 1.51], rough: [1.27, 1.01, 2.5], blade: [1.27, 1.01, 2.5], native: [1.27, 1.01, 2.5], sand: [0.875, 0.848, 0.779] } },
   pacificnw: { ...COOL, bush: [1.5, 1.6, 0.95] },
   desert: DRY, sonoran: DRY, socal: { ...DRY, air: 0.7 }, calcoast: { ...DRY, air: 0.9, straw: 0.5 },
-  mediterranean: { ...DRY, air: 0.8, straw: 0.5, flowers: true },
+  mediterranean: { ...DRY, air: 0.8, straw: 0.5, flowers: 1 },
 };
 export const place = { ...HOME };
 export function setPlace(region) {
   Object.assign(place, HOME, PLACES[region]);
-  for (const [k, u] of [['olive', turf.olive], ['leaf', turf.leaf], ['far', turf.farLeaf], ['farBush', turf.farBush], ['bush', turf.bush]]) u.value.fromArray(place[k]);
+  for (const [k, u] of [['olive', turf.olive], ['leaf', turf.leaf], ['far', turf.farLeaf], ['farBush', turf.farBush], ['bush', turf.bush], ['land', turf.land]]) u.value.fromArray(place[k]);
+  for (const k of ['landColour', 'shade', 'gap']) turf[k].value = place[k];
+  for (const k in GROUND) turf[k].value.fromArray(GROUND[k].map((v, i) => v * (place.ground[k]?.[i] ?? 1)));
 }
 
 // ---- the GolfTurf ground pictures (made by the Big Splash Golf authors), each surface a layer of one
@@ -95,8 +104,8 @@ export function turfDetail(name, q, camD) {
 export const sunBehind = (toEye, toSun) => smoothstep(0.84, 1, dot(toEye, toSun)).mul(turf.sunny).add(1);
 // Under heavy cloud (turf.cloudy 0..1) dark olive grass turns a strong plain green on screen: greyed
 // (the mown turf, lighter, needs less of it: with as much it goes brown)
-export const underCloud = mix(vec3(1), vec3(1.18, 0.87, 1.6), turf.cloudy);
-export const underCloudMown = mix(vec3(1), vec3(1.05, 0.95, 1.2), turf.cloudy);
+export const underCloud = mix(vec3(1), vec3(1.15, 0.632, 0.914), turf.cloudy);
+export const underCloudMown = mix(vec3(1), vec3(1.03, 0.69, 0.686), turf.cloudy);
 export const turfNormal = (name, q) => texture(layered('normal', false), q.mul(0.4)).depth(LAYERS.indexOf(name)).xyz;
 
 // ---- soft patches (value noise; no sin(): the same on every graphics card)

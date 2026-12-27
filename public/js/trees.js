@@ -636,7 +636,7 @@ function impostorMaterial(atlas, attrs) {
   const spots = look.on ? farSpots(vec3(uv().mul(size), data.y.mul(9)), length(cameraPosition.sub(center))) : null;
   // (the spots also break up the crown's outline)
   const cover = c.a.mul(1.6).mul(lod.mul(0.45).add(1));
-  const albedo = vec4(c.rgb.div(max(c.a, 0.02)), clamp(spots ? cover.sub(spots.spot.oneMinus().mul(0.6).mul(spots.far)) : cover, 0, 1));
+  const albedo = vec4(look.on ? c.rgb.div(max(c.a, 0.02)).min(1) : c.rgb.div(max(c.a, 0.02)), clamp(spots ? cover.sub(spots.spot.oneMinus().mul(0.6).mul(spots.far)) : cover, 0, 1));
   const nv = n.rgb.div(max(n.a, 0.02)).mul(2).sub(1);
   // Baked normals are in the picture's camera frame; turn them into the world, then the view
   const f = local, r = normalize(cross(vec3(0, 1, 0), f).add(vec3(1e-4, 0, 0))), u = cross(f, r);
