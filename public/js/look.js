@@ -22,7 +22,11 @@ export const turf = {
   spot: uniform(0.0014), spark: uniform(1), farLeaf: rgb(3.5, 3, 2.5), farBush: rgb(3.4, 3.7, 2.8), bush: rgb(2.3, 1.9, 1),
   // (grass with the sun behind you is lit blade by blade with no shade showing, so it's brighter)
   sunny: uniform(0.6), cloudy: uniform(0),
-  pond: rgb(0.096, 0.21, 0.385), mirror: rgb(0.6, 0.78, 1),
+  // (water: its own colour, how it tints what it mirrors, how far its ripples pull that about, and how
+  // much of the colour goes: the sky overhead is far bluer than what water shows of it)
+  pond: rgb(0.02, 0.042, 0.08), mirror: rgb(0.27, 0.34, 0.37), wobble: uniform(new THREE.Vector2(0.16, 1)), grey: uniform(0.5),
+  // (a river: 8 m and more from its middle to its bank)
+  river: rgb(0.026, 0.09, 0.105), riverMirror: rgb(0.5, 0.65, 0.67), riverWobble: uniform(new THREE.Vector2(0.08, 0.45)), chop: uniform(0.28),
   mow: uniform(0.09), vary: uniform(1),
   // (the land beyond the course, drawn from photos: how much of their colour is kept, and a tint)
   landColour: uniform(1), land: rgb(1, 1, 1),
@@ -31,6 +35,7 @@ export const turf = {
 export const light = { sun: 1.3, sunColour: [1, 0.93, 0.8], sky: 1.15, skyColour: 0xe6ecf2, cloudy: [1, 0.8, 0.7], ground: 0x6b6a3e, exposure: 0.62, fog: 0x7fb2dc, air: 0.42 };
 // The far land's colour. In the mountains the photos' shaded rock is blue-green, which read as mint ice
 export const landTone = (c) => mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, turf.landColour).mul(turf.land);
+export const mirrored = (c) => mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), turf.grey);
 // Haze in the air near the course: how much of it there can be (0 none), and how quickly it gathers (m)
 export const air = { amount: uniform(0), reach: uniform(500) };
 
