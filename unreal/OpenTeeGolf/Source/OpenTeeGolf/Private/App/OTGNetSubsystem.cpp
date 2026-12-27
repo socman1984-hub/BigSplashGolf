@@ -143,7 +143,7 @@ bool UOTGNetSubsystem::Host(const FOTGRoundSetup& InSetup, bool bInTogether, con
 	Setup.Picked.Reset();
 	Setup.Teams.Reset();
 	Setup.LastPlayed.Reset();
-	bTogether = bInTogether;
+	bTogether = bInTogether && !Teams();   // (a scramble's team hits in turn, from the one spot)
 	Me = InMe;
 	HostPort = InPort;
 	LocalPlayerId = 1;
@@ -689,6 +689,11 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 				Changed();
 			}
 		}
+		else if (T == TEXT("team") && P.Player)
+		{
+			FString Team;
+			if (M->TryGetStringField(TEXT("team"), Team)) SetTeam(P.Player, Team);
+		}
 		else if (T == TEXT("want") && P.Player)
 		{
 			P.Want.Reset();
@@ -795,6 +800,7 @@ TSharedRef<FJsonObject> UOTGNetSubsystem::PlayersJson() const
 		O->SetBoolField(TEXT("host"), P.bHost);
 		O->SetNumberField(TEXT("boost"), P.Boost);
 		O->SetBoolField(TEXT("boostOk"), P.bBoostOk);
+		O->SetStringField(TEXT("team"), P.Team);
 		L.Add(MakeShared<FJsonValueObject>(O));
 	}
 	M->SetArrayField(TEXT("players"), L);
@@ -826,6 +832,8 @@ void UOTGNetSubsystem::ReadPlayers(const TSharedPtr<FJsonObject>& M)
 		O->TryGetNumberField(TEXT("boost"), Boost);
 		P.Boost = float(Boost);
 		O->TryGetBoolField(TEXT("boostOk"), P.bBoostOk);
+		FString Team;
+		P.Team = O->TryGetStringField(TEXT("team"), Team) && Team == TEXT("B") ? TEXT("B") : TEXT("A");
 		Out.Add(P);
 	}
 	PlayerList = Out;
@@ -869,6 +877,29 @@ void UOTGNetSubsystem::LocalStatus(const FString& State, float Progress)
 		TSharedRef<FJsonObject> M = Msg(TEXT("status"));
 		M->SetStringField(TEXT("course"), State);
 		M->SetNumberField(TEXT("progress"), Progress);
+		Send(*Peers[0], M);
+	}
+	Changed();
+}
+
+bool UOTGNetSubsystem::Teams() const { return FOTGGame::FormatOf(Setup.Format).Shared == TEXT("scramble"); }
+
+void UOTGNetSubsystem::SetTeam(int32 Id, const FString& InTeam)
+{
+	const FString Team = InTeam == TEXT("B") ? TEXT("B") : TEXT("A");
+	FOTGNetPlayer* Pl = PlayerList.FindByPredicate([&](const FOTGNetPlayer& X) { return X.Id == Id; });
+	if (!Pl || !MaySetTeam(Id) || Pl->Team == Team) return;
+	if (IsHost())
+	{
+		Pl->Team = Team;
+		UE_LOG(LogOTGNet, Display, TEXT("%s is on team %s"), *Pl->Name, *Team);
+		SendAll(PlayersJson());
+	}
+	// (the host's game says who's where: shown once it has)
+	else if (Peers.Num())
+	{
+		TSharedRef<FJsonObject> M = Msg(TEXT("team"));
+		M->SetStringField(TEXT("team"), Team);
 		Send(*Peers[0], M);
 	}
 	Changed();

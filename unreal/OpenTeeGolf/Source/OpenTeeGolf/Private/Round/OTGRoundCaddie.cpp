@@ -62,7 +62,7 @@ bool FOTGRoundCaddie::Here() const
 	const AOTGRound* R = Round;
 	return R && R->Data && R->Turns.Game && !R->bRange && !R->bMini && !R->Replay.bWatch
 		&& R->Data->Holes.IsValidIndex(R->HoleIndex) && R->Turns.Game->Sides.IsValidIndex(R->Turns.SideIdx)
-		&& R->Online.IsLocalSide(R->Turns.SideIdx) && !R->OnGreen();
+		&& R->Online.MayHit() && !R->OnGreen();
 }
 
 FString FOTGRoundCaddie::HitterKey() const

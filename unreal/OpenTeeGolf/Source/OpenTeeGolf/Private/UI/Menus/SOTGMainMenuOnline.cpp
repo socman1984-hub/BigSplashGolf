@@ -69,7 +69,7 @@ void SOTGMainMenu::SaveOnline() const
 // -netport=<port> on that port),
 // -netstart=<players> starts the round once that many have the course; -netjoin=<address> joins,
 // -netchoose=copy|overwrite|leave answers the different-version window; -netboost=<percent> has club boost
-// on, -netboostchoice=accept|decline answers the others' club boost; the round: -netbot)
+// on, -netteam=B goes on that team of a scramble, -netboostchoice=accept|decline answers the others' club boost; the round: -netbot)
 void SOTGMainMenu::OnlineTest()
 {
 	const TCHAR* Cmd = FCommandLine::Get();
@@ -78,7 +78,8 @@ void SOTGMainMenu::OnlineTest()
 	FParse::Value(Cmd, TEXT("netname="), Name);
 	FParse::Value(Cmd, TEXT("netjoin="), Join);
 	FParse::Value(Cmd, TEXT("netchoose="), Choose);
-	FString BoostChoice;
+	FString BoostChoice, Team;
+	FParse::Value(Cmd, TEXT("netteam="), Team);
 	FParse::Value(Cmd, TEXT("netboostchoice="), BoostChoice);
 	FParse::Value(Cmd, TEXT("netcourse="), CourseArg);
 	FParse::Value(Cmd, TEXT("netstart="), StartAt);
@@ -107,9 +108,10 @@ void SOTGMainMenu::OnlineTest()
 	int32 ShotPlayers = 2;
 	FParse::Value(Cmd, TEXT("netshotplayers="), ShotPlayers);
 	TSharedRef<double> ShotAt = MakeShared<double>(0);
-	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, BoostChoice, StartAt, ShotName, ShotPlayers, ShotAt](double, float) {
+	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, BoostChoice, Team, StartAt, ShotName, ShotPlayers, ShotAt](double, float) {
 		UOTGNetSubsystem* X = Net();
 		if (!X) return EActiveTimerReturnType::Stop;
+		if (!Team.IsEmpty()) X->SetTeam(X->LocalId(), Team);
 		if (!ShotName.IsEmpty() && *ShotAt >= 0 && X->Players().Num() >= ShotPlayers && !(X->IsHost() && X->PublicAddressState() == EOTGPublicAddress::Looking))
 		{
 			if (*ShotAt == 0) *ShotAt = FPlatformTime::Seconds() + 3;
@@ -149,8 +151,9 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 	const FString Error = N->LastError();
 	auto RoundLine = [](const FOTGRoundSetup& S) {
 		const FOTGFormat& F = FOTGGame::FormatOf(S.Format);
-		// (team games aren't played online: stroke play instead)
-		const FString Game = F.bTeams || !F.Shared.IsEmpty() ? FString(TEXT("Stroke play")) : F.Name;
+		// (a scramble is; the other team games aren't played online: stroke play instead)
+		const FString Game = F.Shared == TEXT("scramble") ? F.Name + (S.ScrambleShot == TEXT("choose") ? TEXT(", the team chooses the ball") : TEXT("")) + (S.bScrambleAllPutt && !S.bAutoPutt ? TEXT(", everyone putts") : TEXT(""))
+			: F.bTeams || !F.Shared.IsEmpty() ? FString::Printf(TEXT("Stroke play (%s isn't played online yet)"), *F.Name) : F.Name;
 		return FString::Printf(TEXT("%s tees  ·  %s pins  ·  %s from hole %d  ·  %s%s"), *S.Tee, *S.Pin, S.Holes == 9 ? TEXT("9 holes") : TEXT("all the holes"), S.StartHole, *Game,
 			*(S.bAutoPutt ? FString(TEXT("  ·  auto-putt")) : S.bGimmes ? FString::Printf(TEXT("  ·  %s gimmes"), *GimmeSize(S.GimmeFt)) : FString()));
 	};
@@ -175,7 +178,8 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 		Head->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Para(RoundLine(N->GameSetup()), 14)];
 		Head->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
 		[
-			Para(N->Together() ? TEXT("Everyone at once: hit whenever you're ready and watch the others' balls fly. Nobody goes on to the next hole until everyone has finished it.")
+			Para(N->Teams() ? TEXT("Teams: everyone on a team hits in turn from the same spot, then the team plays on from one of their balls. Everyone watches each shot.")
+				: N->Together() ? TEXT("Everyone at once: hit whenever you're ready and watch the others' balls fly. Nobody goes on to the next hole until everyone has finished it.")
 				: TEXT("Taking turns: whoever's away hits, and everyone watches their shot."), 13, Dim)
 		];
 		if (bHost)
@@ -234,6 +238,15 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 		}
 		Col->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Card(Head, FMargin(24, 18))];
 
+		// (a scramble: which team - your own to pick, and the host anyone's)
+		auto TeamOf = [this, N](const FOTGNetPlayer& P) -> TSharedRef<SWidget> {
+			auto Name = [](const FString& T) { return TEXT("Team ") + T; };
+			if (!N->Teams() || !P.bConnected) return SNullWidget::NullWidget;
+			if (!N->MaySetTeam(P.Id)) return Text(Name(P.Team), 14, Ink, "Bold");
+			const int32 Id = P.Id;
+			return SNew(SBox).WidthOverride(120)
+				[Dropdown({ TEXT("A"), TEXT("B") }, P.Team, Name, [this, Id](const FString& T) { if (UOTGNetSubsystem* X = Net()) X->SetTeam(Id, T); }, 14)];
+		};
 		// everyone, and whether they have the course
 		TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
 		for (const FOTGNetPlayer& P : N->Players())
@@ -259,10 +272,14 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 					[SNew(SBox).WidthOverride(14).HeightOverride(14)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(P.Colour).Padding(0)]]
 					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(Name, 16, P.bConnected ? Ink : Dim, "Bold")]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(State, 14, C)]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16, 0, 0, 0)[TeamOf(P)]
 				]
 			];
 		}
 		// (this computer's download: how far)
+		if (N->Teams())
+			Rows->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
+			[Hint(FString(bHost ? TEXT("Put everyone on Team A to play as one team, or split them to play A against B.") : TEXT("Pick your team. The host can move anyone.")) + TEXT(" Team-mates hit in the order they're listed."))];
 		Rows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 		[
 			SNew(SVerticalBox).Visibility_Lambda([this]() { UOTGNetSubsystem* X = Net(); return X && X->DownloadTotal() > 0 && !X->CourseReady() ? EVisibility::Visible : EVisibility::Collapsed; })
@@ -355,7 +372,9 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 	if (bCanHost) HostRows->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(RoundLine(Setup), 13)];
 	HostRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Hint(TEXT("The tees, pins, holes, weather and game are the Play page's. Anyone who hasn't got the course gets it from you, only the files they don't have."))];
 	HostRows->AddSlot().AutoHeight().Padding(0, 16, 0, 0)[Caps(TEXT("How you play"), 10)];
-	HostRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+	// (a scramble has only the one way)
+	const bool bScramble = FOTGGame::FormatOf(Setup.Format).Shared == TEXT("scramble");
+	if (!bScramble) HostRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Take turns"), [this]() { bOnlineTogether = false; SaveOnline(); Rebuild(); }, !bOnlineTogether)]
@@ -363,7 +382,8 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 	];
 	HostRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 	[
-		Hint(bOnlineTogether ? TEXT("Everyone hits whenever they're ready and sees the others' balls fly. Each of you finishes the hole; nobody goes on to the next until everyone has.")
+		Hint(bScramble ? TEXT("A scramble takes turns: everyone on a team hits from the same spot. You pick the teams once everyone has joined.")
+			: bOnlineTogether ? TEXT("Everyone hits whenever they're ready and sees the others' balls fly. Each of you finishes the hole; nobody goes on to the next until everyone has.")
 			: TEXT("One ball at a time: whoever's away hits, and everyone watches their shot."))
 	];
 	HostRows->AddSlot().AutoHeight().Padding(0, 16, 0, 0)

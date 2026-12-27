@@ -69,10 +69,13 @@ struct FOTGRoundTurns
 	void SaveSide();
 	bool RoundAfterShot();
 	void BeginTurn(int32 I, bool bSameSpot);
-	// A scramble at this computer (OTGRoundTurns.cpp)
+	// A scramble (OTGRoundTurns.cpp)
 	bool TeamHitting() const;          // (the side up is a team that all hit from the one spot)
 	bool TeamStillPutts();             // (a putt's in: true with somebody on the team still to have their go)
+	bool TeamAllHit();                 // (the last of them has: in for what they're in for, or on to the next ball; false: the same side again)
 	void OfferTeamShot();              // (everyone's hit: which ball to play, as buttons)
+	void TeamPicks(int32 I);           // (a button pressed, or online what the host's game settled on: played on from)
+	void HitterGone();                 // (online: whoever's up has left - the team goes on without them)
 	bool TakeTeamShot(int32 I);        // (that one of the team's Attempts played on from; false: the same side again)
 	void RecordRound();
 	void ShowOtherBalls();
@@ -522,7 +525,7 @@ private:
 };
 
 // An online game (UOTGNetSubsystem, OTGNetSubsystem.h): the players at the other computers, a side
-// each. Taking turns, every game plays the same round: the shot of whoever's turn it is comes to all
+// each - or in a scramble teams of them, which always takes turns. Taking turns, every game plays the same round: the shot of whoever's turn it is comes to all
 // of them and flies on each from the same start with the same wind and the same luck (its random
 // numbers seeded), and the hitter's game says where it finished. Everyone at once: your ball is
 // yours to play whenever you're ready; the others' balls fly as their shots come in, each with its
@@ -540,8 +543,13 @@ struct FOTGRoundNet
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	bool MayHit() const;                    // (this computer's player may hit now)
-	bool IsLocalSide(int32 Side) const { return !bOn || Side == LocalSide; }
+	bool IsLocalSide(int32 Side) const { return !bOn || Side == LocalSide; }   // (theirs, or their team's)
 	FString SideName(int32 Side) const;
+	int32 UpPlayer() const;                 // (taking turns: which of the game's players is to hit, or hitting)
+	FString UpName() const;
+	// (a scramble's team choosing its ball: a pick here goes to the host's game, whose word - the first pick
+	// it hears - every game plays on from, so two at once can't send the games different ways)
+	void PickTeamShot(int32 I);
 	bool HoldFinish() const;                // (taking turns: the hitter's game hasn't said where it finished yet)
 	bool AllDone();                         // (everyone at once: everyone's finished the hole)
 	FString WaitingFor() const;
@@ -551,17 +559,19 @@ struct FOTGRoundNet
 	void SendShot(const struct FOTGShot& Shot, const otg::Shot& Play, const otg::ShotOptions& O, double FxSpeed, double FxSpin, int32 Seed);
 	void SendUpdate(const otg::Shot& Play, int32 Seed);
 	void SendRest();
-	// (FinNote set: the hole finished from the menu - taking turns, the others score it as this game did)
-	void SendHoled(int32 Strokes, bool bPicked, const FString& FinNote = FString());
+	// (bFin: the hole finished from the menu - taking turns, the others score it as this game did)
+	void SendHoled(int32 Strokes, bool bPicked, bool bFin = false, const FString& FinNote = FString());
 	// (taking turns: a click on a player's name - this computer's player up: their turn now, the others
 	// told; else the game of whoever's up asked to hand it over, so it happens in step with their shots)
 	void AskTurn(int32 Side);
 	void ClearWaiting() { Waiting.Reset(); PendingRest.Reset(); bRemoteShot = false; }   // (going to another hole: what was waiting is done with)
+	void SettleHoled();                     // (taking turns: and first, on whether it went in)
 	void ApplyRest();                       // (taking turns: the hitter's word on where it finished)
 
 	bool bOn = false, bTogether = false, bHost = false;
-	int32 LocalSide = 0;
-	TArray<int32> PlayerOfSide;             // (the online player's id, for each side)
+	bool bTeams = false;                    // (a scramble: the sides are teams)
+	int32 LocalPlayer = 0, LocalSide = 0;   // (this computer's player among the game's, and their side)
+	TArray<int32> NetIds;                   // (the online player's id, for each of the game's players: a side each, but for a scramble)
 	bool bRemoteShot = false;               // (taking turns: the shot in the air is another computer's)
 	bool bWaiting = false;                  // (everyone at once: holed out, the others still playing)
 	int32 ShotSeed = 0;
@@ -569,12 +579,15 @@ struct FOTGRoundNet
 	bool bAnyBoost = false;                 // (anyone in the game has club boost on: the round is marked boosted)
 
 private:
-	int32 SideOf(int32 PlayerId) const;
-	bool Connected(int32 Side) const;
+	int32 PlayerAt(int32 NetId) const { return NetIds.IndexOfByKey(NetId); }
+	int32 SideOf(int32 NetId) const;
+	bool Connected(int32 Player) const;     // (one of the game's players: the same number as their side, but for a scramble)
+	bool WaitingOn(int32 Player) const;     // (something of theirs not dealt with yet)
+	void SettlePick(int32 I);               // (the host: this one, and everyone told)
 	void ApplyWeather(const TSharedPtr<FJsonObject>& M);
 	void SendWeather();
 	// (taking turns) / (everyone at once): a message dealt with now (true), or left waiting
-	bool TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Side, const FString& K, int32 Hole);
+	bool TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Player, const FString& K, int32 Hole);
 	bool TakeTogether(const TSharedPtr<FJsonObject>& M, int32 Side, const FString& K, int32 Hole);
 	void PlaceOthers();
 

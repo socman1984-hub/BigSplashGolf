@@ -114,8 +114,15 @@ the most strokes looked at.
 
 With Everyone putts (`bScrambleAllPutt`), a putt that goes in sets `FOTGSide::InFor`, the team's
 score, and the rest putt from the same spot before the hole is finished. A chip or a full shot
-that goes in still ends it. There are no scrambles online: `FOTGRoundNet::Begin`
-makes any team game stroke play.
+that goes in still ends it.
+
+Online, a scramble always takes turns and every game plays the same round, so the same rules run on
+each (`FOTGRoundNet::UpPlayer` is who may hit). Teams are picked in the lobby
+(`UOTGNetSubsystem::SetTeam`). The hitter's game says where the ball stopped and whether it went in,
+to the last bit, so the best ball is the same everywhere. A pick of the team's ball goes to the host's
+game (`pick`), and every game plays on from its answer (`picked`): the first pick it hears. When
+someone leaves, `FOTGRoundTurns::HitterGone` takes them off the team at their next turn. Best ball
+and alternate shot are still played as stroke play online.
 
 ## The ball's size
 

@@ -88,7 +88,7 @@ bool FOTGRoundNet::Begin(FOTGRoundSetup& Setup, TArray<FOTGGamePlayer>& Players)
 	Boost = N->Player(N->LocalId()) ? N->Player(N->LocalId())->Boost : 0;
 	bAnyBoost = N->Players().ContainsByPredicate([](const FOTGNetPlayer& P) { return P.bConnected && P.Boost > 0; });
 	Players.Reset();
-	PlayerOfSide.Reset();
+	NetIds.Reset();
 	TArray<FOTGNetPlayer> L = N->Players();
 	L.Sort([](const FOTGNetPlayer& A, const FOTGNetPlayer& B) { return A.Id < B.Id; });
 	for (const FOTGNetPlayer& P : L)
@@ -103,17 +103,21 @@ bool FOTGRoundNet::Begin(FOTGRoundSetup& Setup, TArray<FOTGGamePlayer>& Players)
 		G.Handicap = P.Handicap;
 		G.bLeftHanded = P.bLeftHanded;
 		G.Tee = P.Tee;
-		G.Team = TEXT("A");
-		if (bHere) LocalSide = Players.Num();
+		G.Team = P.Team;
+		if (bHere) LocalPlayer = Players.Num();
 		Players.Add(G);
-		PlayerOfSide.Add(P.Id);
+		NetIds.Add(P.Id);
 	}
-	// (games of one ball a player: stroke play, Stableford, skins, match play between two)
+	LocalSide = LocalPlayer;   // (a team's: AfterSetup)
+	// (games of one ball a player: stroke play, Stableford, skins, match play between two - and a scramble,
+	// everyone on it hitting in turn)
 	const FOTGFormat& F = FOTGGame::FormatOf(Setup.Format);
 	TArray<FString> Ids;
 	for (const FOTGGamePlayer& G : Players) Ids.Add(G.Id);
-	if (F.bTeams || !F.Shared.IsEmpty() || !FOTGGame::Problem(Setup.Format, Ids, TMap<FString, FString>()).IsEmpty()) Setup.Format = TEXT("stroke");
-	UE_LOG(LogOTGRoundNet, Display, TEXT("Online round: %d players, %s, %s; this computer's player is side %d"), Players.Num(), bTogether ? TEXT("everyone at once") : TEXT("taking turns"), *Setup.Format, LocalSide);
+	bTeams = F.Shared == TEXT("scramble");
+	if (bTeams) bTogether = false;   // (the host's game has it so already)
+	else if (F.bTeams || !F.Shared.IsEmpty() || !FOTGGame::Problem(Setup.Format, Ids, TMap<FString, FString>()).IsEmpty()) Setup.Format = TEXT("stroke");
+	UE_LOG(LogOTGRoundNet, Display, TEXT("Online round: %d players, %s, %s; this computer's player is number %d%s"), Players.Num(), bTogether ? TEXT("everyone at once") : TEXT("taking turns"), *Setup.Format, LocalPlayer, bTeams ? *(TEXT(", team ") + Players[LocalPlayer].Team) : TEXT(""));
 	return true;
 }
 
@@ -121,6 +125,7 @@ void FOTGRoundNet::AfterSetup()
 {
 	if (!bOn) return;
 	const int32 N = Round->Turns.Game->Sides.Num();
+	LocalSide = FMath::Max(0, Round->Turns.Game->Sides.IndexOfByPredicate([this](const FOTGSide& S) { return S.Members.Contains(LocalPlayer); }));
 	Flights.SetNum(N);
 	// (everyone at once: a tracer for each of the others, in their colour)
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
@@ -167,13 +172,34 @@ void FOTGRoundNet::OnStartHole()
 
 // ------------------------------------------------------------------ who's who
 
-int32 FOTGRoundNet::SideOf(int32 PlayerId) const { return PlayerOfSide.IndexOfByKey(PlayerId); }
-
-bool FOTGRoundNet::Connected(int32 Side) const
+int32 FOTGRoundNet::SideOf(int32 NetId) const
 {
-	if (!bOn || Side == LocalSide) return true;
+	const int32 P = PlayerAt(NetId);
+	return P < 0 || !Round->Turns.Game ? -1 : Round->Turns.Game->Sides.IndexOfByPredicate([P](const FOTGSide& S) { return S.Members.Contains(P); });
+}
+
+bool FOTGRoundNet::Connected(int32 Player) const
+{
+	if (!bOn || Player == LocalPlayer) return true;
 	UOTGNetSubsystem* N = UOTGNetSubsystem::Get(Round);
-	return N && PlayerOfSide.IsValidIndex(Side) && N->IsConnected(PlayerOfSide[Side]);
+	return N && NetIds.IsValidIndex(Player) && N->IsConnected(NetIds[Player]);
+}
+
+bool FOTGRoundNet::WaitingOn(int32 Player) const
+{
+	return Waiting.ContainsByPredicate([&](const TSharedPtr<FJsonObject>& M) { return PlayerAt(NetInt(M, TEXT("p"))) == Player; });
+}
+
+int32 FOTGRoundNet::UpPlayer() const
+{
+	const FOTGGame* G = Round->Turns.Game.Get();
+	return G && G->Sides.IsValidIndex(Round->Turns.SideIdx) ? G->Hitter(G->Sides[Round->Turns.SideIdx]) : 0;
+}
+
+FString FOTGRoundNet::UpName() const
+{
+	const int32 P = UpPlayer();
+	return Round->Turns.Game && Round->Turns.Game->Players.IsValidIndex(P) ? Round->Turns.Game->Players[P].Name : FString(TEXT("someone"));
 }
 
 FString FOTGRoundNet::SideName(int32 Side) const
@@ -183,12 +209,12 @@ FString FOTGRoundNet::SideName(int32 Side) const
 
 bool FOTGRoundNet::MayHit() const
 {
-	return !bOn || bTogether || Round->Turns.SideIdx == LocalSide;
+	return !bOn || bTogether || UpPlayer() == LocalPlayer;
 }
 
 bool FOTGRoundNet::HoldFinish() const
 {
-	return bOn && !bTogether && bRemoteShot && !PendingRest.IsValid() && Connected(Round->Turns.SideIdx);
+	return bOn && !bTogether && bRemoteShot && !PendingRest.IsValid() && Connected(UpPlayer());
 }
 
 bool FOTGRoundNet::AllDone()
@@ -267,10 +293,11 @@ void FOTGRoundNet::SendRest()
 	M->SetNumberField(TEXT("lie"), int32(Round->Lie));
 	M->SetNumberField(TEXT("strokes"), Round->Strokes);
 	M->SetBoolField(TEXT("holed"), S.bHoled);
+	M->SetBoolField(TEXT("in"), Round->Res.result == "holed");
 	N->SendGame(M);
 }
 
-void FOTGRoundNet::SendHoled(int32 Strokes, bool bPicked, const FString& FinNote)
+void FOTGRoundNet::SendHoled(int32 Strokes, bool bPicked, bool bFin, const FString& FinNote)
 {
 	UOTGNetSubsystem* N = bOn ? UOTGNetSubsystem::Get(Round) : nullptr;
 	if (!N) return;
@@ -279,17 +306,17 @@ void FOTGRoundNet::SendHoled(int32 Strokes, bool bPicked, const FString& FinNote
 	M->SetNumberField(TEXT("hole"), Round->HoleIndex);
 	M->SetNumberField(TEXT("strokes"), Strokes);
 	M->SetBoolField(TEXT("picked"), bPicked);
-	if (!FinNote.IsEmpty()) { M->SetBoolField(TEXT("fin"), true); M->SetStringField(TEXT("note"), FinNote); }
+	if (bFin) { M->SetBoolField(TEXT("fin"), true); M->SetStringField(TEXT("note"), FinNote); }
 	N->SendGame(M);
 }
 
 void FOTGRoundNet::AskTurn(int32 Side)
 {
 	UOTGNetSubsystem* N = bOn ? UOTGNetSubsystem::Get(Round) : nullptr;
-	if (!N || !PlayerOfSide.IsValidIndex(Side)) return;
+	if (!N || bTeams || !NetIds.IsValidIndex(Side)) return;   // (a scramble has its own order)
 	TSharedRef<FJsonObject> M = MakeShared<FJsonObject>();
 	M->SetNumberField(TEXT("hole"), Round->HoleIndex);
-	M->SetNumberField(TEXT("to"), PlayerOfSide[Side]);
+	M->SetNumberField(TEXT("to"), NetIds[Side]);
 	if (Round->Turns.SideIdx == LocalSide)
 	{
 		Round->SwitchTurn(Side);
@@ -300,6 +327,36 @@ void FOTGRoundNet::AskTurn(int32 Side)
 	M->SetStringField(TEXT("k"), TEXT("turn_req"));
 	N->SendGame(M);
 	Round->HudView.Toast(FString::Printf(TEXT("Handing the turn from %s to %s"), *SideName(Round->Turns.SideIdx), *SideName(Side)), 2.5f);
+}
+
+// ---- a scramble's ball, chosen
+
+void FOTGRoundNet::PickTeamShot(int32 I)
+{
+	if (bHost) return SettlePick(I);
+	UOTGNetSubsystem* N = bOn ? UOTGNetSubsystem::Get(Round) : nullptr;
+	if (!N) return;
+	TSharedRef<FJsonObject> M = MakeShared<FJsonObject>();
+	M->SetStringField(TEXT("k"), TEXT("pick"));
+	M->SetNumberField(TEXT("hole"), Round->HoleIndex);
+	M->SetNumberField(TEXT("side"), Round->Turns.SideIdx);
+	M->SetNumberField(TEXT("shots"), Round->Turns.Game->Sides[Round->Turns.SideIdx].Shots);
+	M->SetNumberField(TEXT("i"), I);
+	N->SendGame(M);
+}
+
+void FOTGRoundNet::SettlePick(int32 I)
+{
+	UOTGNetSubsystem* N = bOn ? UOTGNetSubsystem::Get(Round) : nullptr;
+	if (!N || !Round->Penalty.Options.IsValidIndex(I)) return;
+	TSharedRef<FJsonObject> M = MakeShared<FJsonObject>();
+	M->SetStringField(TEXT("k"), TEXT("picked"));
+	M->SetNumberField(TEXT("hole"), Round->HoleIndex);
+	M->SetNumberField(TEXT("side"), Round->Turns.SideIdx);
+	M->SetNumberField(TEXT("shots"), Round->Turns.Game->Sides[Round->Turns.SideIdx].Shots);
+	M->SetNumberField(TEXT("i"), I);
+	N->SendGame(M);
+	Round->Turns.TeamPicks(I);
 }
 
 void FOTGRoundNet::SendWeather()
@@ -392,8 +449,9 @@ void FOTGRoundNet::Tick(float Dt)
 		const int32 Hole = NetInt(M, TEXT("hole"));
 		FString K;
 		M->TryGetStringField(TEXT("k"), K);
-		if (Side < 0 || Side == LocalSide || Hole < Round->HoleIndex) { Waiting.RemoveAt(i); continue; }
-		if (bTogether ? TakeTogether(M, Side, K, Hole) : TakeTurns(M, Side, K, Hole)) Waiting.RemoveAt(i);
+		const int32 Player = PlayerAt(P);
+		if (Side < 0 || Player == LocalPlayer || Hole < Round->HoleIndex) { Waiting.RemoveAt(i); continue; }
+		if (bTogether ? TakeTogether(M, Side, K, Hole) : TakeTurns(M, Player, K, Hole)) Waiting.RemoveAt(i);
 		else { Held.Add(P); i++; }
 	}
 
@@ -459,21 +517,30 @@ void FOTGRoundNet::Tick(float Dt)
 		}
 		PlaceOthers();
 	}
-	// (taking turns: whoever's turn it is has left - picked up)
-	else if (Round->Phase == AOTGRound::EPhase::Ready && !IsLocalSide(Round->Turns.SideIdx) && !Connected(Round->Turns.SideIdx))
+	// (taking turns: whoever's turn it is has left, with nothing of theirs still to play here - picked up, or
+	// their team goes on without them)
+	else if (Round->Phase == AOTGRound::EPhase::Ready && !Round->Replay.bOn && !Connected(UpPlayer()) && !WaitingOn(UpPlayer()))
 	{
-		Round->HudView.Toast(FString::Printf(TEXT("%s has left the game: picked up"), *SideName(Round->Turns.SideIdx)), 3.f);
-		Round->HoleOut(true, TEXT("Left the game"));
+		const bool bTeam = Round->Turns.TeamHitting();
+		Round->HudView.Toast(UpName() + (bTeam ? TEXT(" has left the game: the team plays on") : TEXT(" has left the game: picked up")), 3.f);
+		if (bTeam) Round->Turns.HitterGone();
+		else Round->HoleOut(true, TEXT("Left the game"));
 	}
+	// (a team that's all left with its ball to choose: the host's game picks for them)
+	else if (bHost && Round->Penalty.bOn && Round->Penalty.bTeam && Round->Phase == AOTGRound::EPhase::Resting && !Round->Replay.bOn
+		&& !Round->Turns.Game->Sides[Round->Turns.SideIdx].Members.ContainsByPredicate([this](int32 P) { return Connected(P); }))
+		SettlePick(Round->Penalty.Picked);
 	// (testing: hit when it's ours to; at the end, back to the lobby)
 	if (bBot)
 	{
-		const bool bReady = Round->Phase == AOTGRound::EPhase::Ready && MayHit() && !Round->bPaused;
+		const bool bPick = Round->Penalty.bOn && Round->Penalty.bTeam && Round->Phase == AOTGRound::EPhase::Resting && IsLocalSide(Round->Turns.SideIdx);
+		const bool bReady = (bPick || (Round->Phase == AOTGRound::EPhase::Ready && MayHit())) && !Round->bPaused;
 		if (!bReady && Round->Phase != AOTGRound::EPhase::Done) BotIn = FMath::FRandRange(1.0, 2.5);
 		else if ((BotIn -= Dt) <= 0)
 		{
 			BotIn = 5;
 			if (Round->Phase == AOTGRound::EPhase::Done) Round->QuitToMenu();
+			else if (bPick) Round->PickPenalty(FMath::RandRange(0, Round->Penalty.Options.Num() - 1));
 			else Round->TestShot();
 		}
 	}
@@ -501,16 +568,18 @@ void FOTGRoundNet::PlaceOthers()
 
 // ------------------------------------------------------------------ taking turns
 
-bool FOTGRoundNet::TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Side, const FString& K, int32 Hole)
+bool FOTGRoundNet::TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Player, const FString& K, int32 Hole)
 {
 	if (Hole > Round->HoleIndex) return false;   // (once this game's on that hole)
-	const bool bTheirs = Round->Turns.SideIdx == Side;
+	const bool bTheirs = UpPlayer() == Player;
+	const FOTGGame& G = *Round->Turns.Game;
+	const int32 Side = G.Sides.IndexOfByPredicate([Player](const FOTGSide& S) { return S.Members.Contains(Player); });
 	if (K == TEXT("shot"))
 	{
 		// (once it's their turn here, the last shot done with)
 		if (Round->Phase != AOTGRound::EPhase::Ready || !bTheirs) return false;
 		const otg::V3 From = NetV3(M, TEXT("from"));
-		if (Dist(From, Round->Ball) > 0.05) UE_LOG(LogOTGRoundNet, Warning, TEXT("%s's ball was %.2f m from where it is here"), *SideName(Side), Dist(From, Round->Ball));
+		if (Dist(From, Round->Ball) > 0.05) UE_LOG(LogOTGRoundNet, Warning, TEXT("%s's ball was %.2f m from where it is here"), *UpName(), Dist(From, Round->Ball));
 		Round->Ball = From;
 		Round->Heading = NetUnbits(M->GetStringField(TEXT("heading")));
 		FString Club;
@@ -529,6 +598,23 @@ bool FOTGRoundNet::TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Side, const
 	if (K == TEXT("upd"))
 	{
 		if (bRemoteShot && bTheirs && Round->Phase == AOTGRound::EPhase::Flying) Round->RefineShot(NetPlay(M), NetInt(M, TEXT("seed")));
+		return true;
+	}
+	// (a scramble's ball, chosen: asked of the host's game, and its word)
+	if (K == TEXT("pick") || K == TEXT("picked"))
+	{
+		const bool bWord = K == TEXT("picked");
+		UOTGNetSubsystem* N = UOTGNetSubsystem::Get(Round);
+		const FOTGNetPlayer* From = N ? N->Player(NetInt(M, TEXT("p"))) : nullptr;
+		const int32 Of = NetInt(M, TEXT("side")), I = NetInt(M, TEXT("i"));
+		if (bWord ? !From || !From->bHost : !bHost || Of != Side) return true;
+		// (one already settled, or not a side: done with)
+		if (!G.Sides.IsValidIndex(Of) || G.Sides[Of].bHoled || G.Sides[Of].Shots > NetInt(M, TEXT("shots"))) return true;
+		// (once this game's at that choice)
+		if (Round->Turns.SideIdx != Of || G.Sides[Of].Shots != NetInt(M, TEXT("shots")) || Round->Phase != AOTGRound::EPhase::Resting || !Round->Penalty.bOn || !Round->Penalty.bTeam) return false;
+		if (!Round->Penalty.Options.IsValidIndex(I)) return true;
+		if (bWord) Round->Turns.TeamPicks(I);
+		else SettlePick(I);
 		return true;
 	}
 	if (K == TEXT("turn"))
@@ -557,7 +643,7 @@ bool FOTGRoundNet::TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Side, const
 		// (their shot still in the air here: where it finished, for when it does)
 		if (bRemoteShot && bTheirs && Round->Phase == AOTGRound::EPhase::Flying) { PendingRest = M; return true; }
 		// (finished here already: set right, if it isn't)
-		if (!M->GetBoolField(TEXT("holed")) && !bTheirs && Round->Turns.Game->Sides.IsValidIndex(Side))
+		if (!bTeams && !M->GetBoolField(TEXT("holed")) && !bTheirs && Round->Turns.Game->Sides.IsValidIndex(Side))
 		{
 			FOTGSide& S = Round->Turns.Game->Sides[Side];
 			if (!S.bHoled) { S.Ball = NetV3(M, TEXT("ball")); S.Strokes = NetInt(M, TEXT("strokes")); S.Lie = otg::Surface(NetInt(M, TEXT("lie"))); }
@@ -565,6 +651,16 @@ bool FOTGRoundNet::TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Side, const
 		return true;
 	}
 	return true;   // (holed: every game holes them out itself)
+}
+
+// (their game and this one can come down on different sides of the hole's edge: theirs counts)
+void FOTGRoundNet::SettleHoled()
+{
+	bool bIn = false;
+	if (!PendingRest.IsValid() || !PendingRest->TryGetBoolField(TEXT("in"), bIn) || bIn == (Round->Res.result == "holed")) return;
+	UE_LOG(LogOTGRoundNet, Warning, TEXT("%s's ball %s in their game, not here: as they have it"), *UpName(), bIn ? TEXT("went in") : TEXT("stayed out"));
+	Round->Res.result = bIn ? "holed" : "rest";
+	Round->Res.rest = bIn ? Round->Pin() : NetV3(PendingRest, TEXT("ball"));
 }
 
 void FOTGRoundNet::ApplyRest()
@@ -577,9 +673,11 @@ void FOTGRoundNet::ApplyRest()
 	if (M->GetBoolField(TEXT("holed")) || Round->Phase != AOTGRound::EPhase::Resting) return;
 	const otg::V3 B = NetV3(M, TEXT("ball"));
 	const int32 Strokes = NetInt(M, TEXT("strokes"));
-	if (Dist(B, Round->Ball) > 0.05 || Strokes != Round->Strokes)
+	const bool bOff = Dist(B, Round->Ball) > 0.05 || Strokes != Round->Strokes;
+	// (a scramble: to the last bit, or the games could each find a different ball the best)
+	if (bOff || bTeams)
 	{
-		UE_LOG(LogOTGRoundNet, Warning, TEXT("%s's ball finished %.2f m from here (%d strokes, here %d): put where their game has it"), *SideName(Round->Turns.SideIdx), Dist(B, Round->Ball), Strokes, Round->Strokes);
+		if (bOff) UE_LOG(LogOTGRoundNet, Warning, TEXT("%s's ball finished %.2f m from here (%d strokes, here %d): put where their game has it"), *UpName(), Dist(B, Round->Ball), Strokes, Round->Strokes);
 		Round->Ball = B;
 		Round->Strokes = Strokes;
 		Round->Lie = otg::Surface(NetInt(M, TEXT("lie")));

@@ -88,7 +88,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 			// finishing it: the strokes it would likely take from here, and a penalty stroke (practice: nothing to score)
 			if (!bPractice)
 			{
-				const bool bMine = !Online.bOn || Online.bTogether || Online.IsLocalSide(Turns.SideIdx);
+				const bool bMine = Online.MayHit();
 				const bool bCan = Phase == EPhase::Ready && bMine && !Replay.bOn && !Turns.Game->Sides[Turns.SideIdx].bHoled;
 				int32 More = 0;
 				const int32 Score = FinishScore(&More);
@@ -526,7 +526,7 @@ void AOTGRound::FinishHole()
 {
 	if (bRange || !Data) return;
 	if (Phase != EPhase::Ready || Replay.bOn) { HudView.Toast(TEXT("Once the ball has stopped"), 2.f); return; }
-	if (Online.bOn && !Online.bTogether && !Online.IsLocalSide(Turns.SideIdx)) { HudView.Toast(TEXT("Only on your own turn"), 2.f); return; }
+	if (!Online.MayHit()) { HudView.Toast(TEXT("Only on your own turn"), 2.f); return; }
 	if (Turns.Game->Sides[Turns.SideIdx].bHoled) return;
 	if (bPaused) TogglePause();
 	Flyover.Stop(false);
@@ -534,7 +534,9 @@ void AOTGRound::FinishHole()
 	if (const int32 In = Turns.Game->Sides[Turns.SideIdx].InFor; In > 0)
 	{
 		Strokes = In;
+		bFinishingHole = true;
 		HoleOut(false, FString());
+		bFinishingHole = false;
 		return;
 	}
 	int32 More = 0;

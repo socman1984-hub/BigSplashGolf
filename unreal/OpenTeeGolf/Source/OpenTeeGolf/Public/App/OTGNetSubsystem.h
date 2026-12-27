@@ -39,6 +39,7 @@ struct FOTGNetPlayer
 {
 	int32 Id = 0;
 	FString Name, Tee, ProfileId;
+	FString Team = TEXT("A"); // (A or B: a scramble's teams)
 	FLinearColor Colour = FLinearColor::White;
 	double Handicap = 0;
 	bool bLeftHanded = false;
@@ -118,6 +119,11 @@ public:
 	bool NeedsBoostChoice() const;
 	TArray<FOTGNetPlayer> Boosted() const;   // (the others in the game with club boost on)
 	void ChooseBoost(bool bAccept);          // (turned down: a player leaves; the host sends the boosted players away)
+
+	// ---- a scramble's teams: everyone picks their own, and the host anyone's (before the round starts)
+	bool Teams() const;
+	bool MaySetTeam(int32 Id) const { return InSession() && !bRoundOn && (IsHost() || Id == LocalPlayerId); }
+	void SetTeam(int32 Id, const FString& Team);
 
 	// ---- the round
 	bool CanStart(FString& Why) const;

@@ -83,16 +83,17 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		return;
 	}
 	Replay.Stop();
-	// (online, taking turns: someone else's turn - their shot comes from their computer)
-	if (!Online.MayHit())
-	{
-		HudView.Toast(FString::Printf(TEXT("It's %s's turn"), *Online.SideName(Turns.SideIdx)), 2.f);
-		return;
-	}
 	// (a scramble's team choosing which ball to play: a stray swing mustn't choose for them)
 	if (Penalty.bOn && Penalty.bTeam)
 	{
-		HudView.Toast(TEXT("Pick which ball the team plays first: the shot wasn't played"), 2.5f);
+		HudView.Toast(Online.IsLocalSide(Turns.SideIdx) ? FString(TEXT("Pick which ball the team plays first: the shot wasn't played"))
+			: FString::Printf(TEXT("%s is still choosing its ball: the shot wasn't played"), *Online.SideName(Turns.SideIdx)), 2.5f);
+		return;
+	}
+	// (online, taking turns: someone else's turn - their shot comes from their computer)
+	if (!Online.MayHit())
+	{
+		HudView.Toast(FString::Printf(TEXT("It's %s's turn"), *Online.UpName()), 2.f);
 		return;
 	}
 	// A swing while the last ball is still moving: finish that one at once, then play this one
@@ -314,6 +315,7 @@ void AOTGRound::FinishShot()
 	if (bRange || RangeMode.Game) return RangeMode.RangeShotDone();   // (a game on a course's par 3 too)
 	// (online: this computer's shot - where it finished, to the others; another's - their word on it)
 	const bool bRemote = Online.bRemoteShot;
+	if (bRemote) Online.SettleHoled();
 	FinishShotHere();
 	if (bRemote) Online.ApplyRest();
 	else Online.SendRest();
@@ -451,13 +453,19 @@ void AOTGRound::OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOp
 void AOTGRound::ShowPenaltyChoice(const FString& Title)
 {
 	TArray<SOTGHud::FChoice> C;
+	Penalty.Title = Title;
+	// (online, the other team's ball to choose: only that they are)
+	if (Penalty.bTeam && !Online.IsLocalSide(Turns.SideIdx))
+	{
+		if (Hud) Hud->ShowChoice(FString::Printf(TEXT("%s is choosing its ball"), *Online.SideName(Turns.SideIdx)), TEXT("Play goes on once they've picked one"), C);
+		return;
+	}
 	for (int32 i = 0; i < Penalty.Options.Num(); i++)
 	{
 		TWeakObjectPtr<AOTGRound> Self(this);
 		C.Add({ Penalty.Options[i].Label, [Self, i]() { if (Self.IsValid()) Self->PickPenalty(i); }, i == Penalty.Picked });
 	}
-	Penalty.Title = Title;
-	if (Hud) Hud->ShowChoice(Title, TEXT("Pick one to play on (Enter: the lit one)"), C);
+	if (Hud) Hud->ShowChoice(Title, Penalty.bTeam && Online.bOn ? TEXT("Anyone on the team can pick (Enter: the lit one)") : TEXT("Pick one to play on (Enter: the lit one)"), C);
 }
 
 // The player's pick: the ball there and the strokes so, then on to the next shot
@@ -466,9 +474,8 @@ void AOTGRound::PickPenalty(int32 I)
 	if (!Penalty.bOn || !Penalty.Options.IsValidIndex(I) || Phase != EPhase::Resting) return;
 	if (Penalty.bTeam)
 	{
-		Penalty = FPenaltyChoice();
-		if (Hud) Hud->HideChoice();
-		if (!Turns.TakeTeamShot(I)) NextShot();
+		if (!Online.bOn) Turns.TeamPicks(I);
+		else if (Online.IsLocalSide(Turns.SideIdx)) Online.PickTeamShot(I);
 		return;
 	}
 	const FPenaltyOption& O = Penalty.Options[I];
@@ -624,7 +631,8 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 	FString Small = FString::Printf(TEXT("Hole %d: %d (%s)%s"), H.Number, Total, *ToPar, Note.IsEmpty() ? TEXT("") : *(TEXT("  ·  ") + Note));
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d: %s%d (%s)"), H.Number, *Who, Total, *ToPar);
 	AimMesh->SetVisibility(false);
-	if (Online.IsLocalSide(Turns.SideIdx)) Online.SendHoled(Total, bPickedUp, bFinishingHole ? Note : FString());
+	// (a scramble: every game holes the team out itself, but for one finished from the menu here)
+	if (Online.bTeams ? bFinishingHole : Online.IsLocalSide(Turns.SideIdx)) Online.SendHoled(Total, bPickedUp, bFinishingHole, Note);
 	// (everyone at once online: done here, the others perhaps still playing)
 	if (Online.bTogether && !Online.AllDone())
 	{

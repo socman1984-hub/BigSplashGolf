@@ -358,7 +358,7 @@ TSharedRef<SWidget> AOTGRound::PauseHome()
 		Art.Layout(*Data),PauseAction(this,[](AOTGRound& R){ R.SetMenuDialog(EMenuDialog::Change); })),Phase != EPhase::Done && !Voting && LastHole-FirstHole > 1);
 	if (CanScore)
 	{
-		const bool Mine = !Online.bOn || Online.bTogether || Online.IsLocalSide(Turns.SideIdx);
+		const bool Mine = Online.MayHit();
 		const bool CanFinish = Phase == EPhase::Ready && Mine && !Replay.bOn && !Turns.Game->Sides[Turns.SideIdx].bHoled;
 		Card(Art.Tile(TEXT("FlagTriangleRight"),TEXT("Finish hole"),CanFinish ? TEXT("Review your score first") : !Mine ? TEXT("Only on your turn") : TEXT("Unavailable for this shot"),
 			Art.Get(TEXT("Round/round-cup.png")),PauseAction(this,[](AOTGRound& R){ R.SetMenuDialog(EMenuDialog::Finish); })),CanFinish);
@@ -430,9 +430,10 @@ TSharedRef<SWidget> AOTGRound::PauseConfirmation()
 	{
 		int32 Remaining = 0;
 		const int32 Total = FinishScore(&Remaining);
+		const bool TeamIn = Turns.Game->Sides[Turns.SideIdx].InFor > 0;   // (a scramble's, the rest still putting)
 		const FString For = Turns.Game->Single() || Online.bTogether ? FString() : TEXT(" for ") + Turns.Game->SideLabel(Turns.SideIdx);
 		Title(FString::Printf(TEXT("Finish hole %d%s?"),Hole().Number,*For),
-			Total >= MaxStrokes() ? TEXT("The final score is capped at this hole's maximum.") : TEXT("Finishing now adds the estimated strokes left and one penalty stroke."));
+			TeamIn ? TEXT("Your team is already in. The putts still to come don't change the score.") : Total >= MaxStrokes() ? TEXT("The final score is capped at this hole's maximum.") : TEXT("Finishing now adds the estimated strokes left and one penalty stroke."));
 		auto ScoreRow = [&](const FString& Label, int32 Value, bool Final = false) {
 			Content->AddSlot().AutoHeight()[PauseLine()];
 			Content->AddSlot().AutoHeight().Padding(2,13)
@@ -440,9 +441,12 @@ TSharedRef<SWidget> AOTGRound::PauseConfirmation()
 				+ SHorizontalBox::Slot().FillWidth(1)[Text(Label,16,Final ? Lime : Ink)]
 				+ SHorizontalBox::Slot().AutoWidth()[Text(FString::FromInt(Value),17,Final ? Lime : Ink,"Bold")]];
 		};
-		ScoreRow(TEXT("Strokes taken"),Strokes);
-		ScoreRow(TEXT("Estimated strokes remaining"),Remaining);
-		ScoreRow(TEXT("Penalty stroke"),1);
+		if (!TeamIn)
+		{
+			ScoreRow(TEXT("Strokes taken"),Strokes);
+			ScoreRow(TEXT("Estimated strokes remaining"),Remaining);
+			ScoreRow(TEXT("Penalty stroke"),1);
+		}
 		ScoreRow(TEXT("Score to record"),Total,true);
 		Add(Action(TEXT("Finish hole"),PauseAction(this,[](AOTGRound& R){ R.FinishHole(); },true),true));
 	}
