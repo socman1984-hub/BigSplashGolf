@@ -185,6 +185,22 @@ footer { padding-block: 52px }
 .which { width: 100%; border-collapse: collapse }
 .which th, .which td { padding: 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top }
 .which th { color: var(--ink) }
+.legal main > section:not(.banner) { padding-block: clamp(48px, 5vw, 80px) }
+.legal h2 { font-size: clamp(32px, 3vw, 48px); margin-bottom: 24px }
+.legal main h3 { margin: 40px 0 12px }
+.legal main :is(p, ul):not(.kicker, .lead) { max-width: 72ch; margin-bottom: 14px }
+.legal main ul { padding-left: 22px }
+.legal main li { margin-bottom: 8px }
+.legal .tablewrap { margin-block: 24px }
+@media (max-width: 700px) {
+  .legal thead { position: absolute; clip-path: inset(50%) }
+  .legal :is(tr, td) { display: block }
+  .legal tr { border-bottom: 1px solid var(--line); padding-block: 14px }
+  .legal .which td { border: 0; padding: 3px 0 }
+  .legal td:first-child { font-weight: 650 }
+  .legal td:nth-child(2) { color: var(--link) }
+}
+.legal .updated { color: var(--muted); margin-top: 28px }
 .gallery-section { padding-block: 50px }
 .gallery-section:last-child { padding-bottom: var(--space) }
 .gallery, .plugins { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 36px 2.5vw; margin-top: 32px }
