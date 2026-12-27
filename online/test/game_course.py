@@ -66,7 +66,7 @@ def main():
         t=play('J','j2',['14:'+B+'courses','15:quit']); st=says(t); now=there(code)
         check('J: its change is sent; K\'s is offered; one deleted here stays online',now[key('J',c)]['files']['grass.json'].get('testmark')==1 and st.get(key('J',nst))=='newer' and st.get(k_cas)==st.get(k_mia)=='nothere' and k_cas in now and k_mia in now,st)
         give('J',mia); d=load(src('J',mia,mia+'.course.json')); d['Designer']='From the map again'; dump(src('J',mia,mia+'.course.json'),d)
-        t=play('J','j3',['8:'+B+'deletecourse '+k_cas,'20:'+B+'courses','21:quit']); st=says(t); now=there(code)
+        t=play('J','j3',['25:'+B+'deletecourse '+k_cas,'38:'+B+'courses','39:quit']); st=says(t); now=there(code)
         check('J: one made again doesn\'t go over the one online; one deleted online is gone',st.get(k_mia)=='differs' and now[k_mia]['course'].get('Designer')!='From the map again' and k_cas not in now and k_cas not in st,st)
         t=play('K','k4',['14:'+B+'courses','15:'+M+'Page backup','17:OTG.Shot newer','18:'+B+'download','24:quit'],shots=True); st=says(t)
         check('K: J\'s change is offered, not put in place',st.get(key('K',c))=='newer' and k_cas not in st and 'testmark' not in (load(gam('K',c,'grass.json')) if os.path.exists(gam('K',c,'grass.json')) else {}),st)
@@ -74,8 +74,8 @@ def main():
         check('K: downloaded, they are shared course files',len(files)==len(now) and all(load(f)['format']=='OpenTeeGolf course' for f in files),(dl,len(files)))
         if dl and 'Online backup ' in dl[0]: shutil.rmtree(dl[0].strip())
         server(False)
-        n,found=kept(['From the map again','Changed on K','testmark','PlayerJ',code]); names=kept(['Majestic Springs Golf Club'])[1]
-        check('the database: a course\'s name, and nothing else of it',not found and len(names)==1,(n,found,names))
+        n,found=kept(['From the map again','Changed on K','testmark','PlayerJ',code]); names=kept([on[k]['name'] for k in on]+list(on)+[c for c in kept_])[1]
+        check('the database: no course\'s name, folder or number on the map',not found and not names,(n,found,names))
         server(True)
     finally: server(False)
     print('FAILED: '+', '.join(bad) if bad else 'ALL PASSED')

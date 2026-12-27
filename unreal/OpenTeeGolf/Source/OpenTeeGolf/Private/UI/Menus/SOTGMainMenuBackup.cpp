@@ -166,7 +166,7 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 		FSetCard C;
 		C.Wide(Para(TEXT("What's saved online: your players' names, handicaps and clubs, every round with its shots, finished or not, your range games, and the courses you've built, with your changes to them. That includes the names of the people you play with."), 14));
 		C.Wide(Para(TEXT("What stays on this PC: your settings, courses made from an old photo, and the photos and heights of the others, which each PC downloads again. An unfinished round can only be resumed on the PC you started it on."), 14));
-		C.Wide(Para(TEXT("Players' names, shots, range games and what you've changed on a course are encrypted on this PC, and only your sync code opens them. The people who run Big Splash Golf can't read those. They can see which courses you've built, each round's course, date, tees, scores and handicaps, and which clubs are in a bag, without players' names, and may use that to see how the game is used overall. You can download or delete all of it at any time."), 14));
+		C.Wide(Para(TEXT("Players' and courses' names, shots, range games and your changes to courses are encrypted on this PC, and only your sync code opens them. The people who run Big Splash Golf can't read those. They can see how many courses you've built, each round's date, tees, scores and handicaps, with a number in place of its course, and which clubs are in a bag, without players' names, and may use that to see how the game is used overall. You can download or delete all of it at any time."), 14));
 		C.Wide(Buttons({ Do(bBusy ? TEXT("Setting it up...") : TEXT("Start backing up"), [this](UOTGOnlineBackup& X) { bBackupCodeShown = true; X.Create(); }, true) }));
 		Cards.Add(C.Make(TEXT("Back up this PC")));
 		FSetCard J;

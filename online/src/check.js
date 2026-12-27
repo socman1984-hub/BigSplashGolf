@@ -3,6 +3,8 @@
 import { readToken } from './code.js';
 
 export const KINDS = ['player', 'bag', 'round', 'game', 'course'];
+// (the game sends nothing to a server that keeps things another way than it knows)
+export const FORMAT = 2;
 export const LIMITS = {
   body: 1_500_000,          // bytes in one request
   item: 500_000,            // bytes in one item (a round of one player is about 10,000)
@@ -55,6 +57,16 @@ function locked(kind, data) {
   return data;
 }
 
+// A course is never named here, not even by its number on the map: a round's key is its time and a scrambled
+// number, a course's just that. One that still says more is refused
+const SCRAMBLED = '[0-9a-f]{32}';
+const KEYS = { round: new RegExp(`^\\d{8}-\\d{6}-${SCRAMBLED}$`), course: new RegExp(`^${SCRAMBLED}$`) };
+function keyOf(kind, v) {
+  const key = text(v, 'key', 200, 1);
+  if (KEYS[kind] && !KEYS[kind].test(key)) throw bad("key isn't right");
+  return key;
+}
+
 // What a new account, or an account's new code, opens with
 export function readOpening(body) {
   const token = isObject(body) && readToken(body.token);
@@ -69,8 +81,7 @@ function results(v) {
   if (!isObject(v)) throw bad('a round needs its result');
   if (!Array.isArray(v.players) || !v.players.length || v.players.length > LIMITS.players) throw bad("result.players isn't right");
   const round = {
-    course: text(v.course, 'result.course', 200, 1),
-    course_name: text(v.courseName, 'result.courseName', 200),
+    course: keyOf('course', v.course),   // (scrambled the same way for everyone who plays it)
     started: whole(v.started, 'result.started', 0, MAX_TIME),
     format: text(v.format, 'result.format', 40, 1),
     finished: flag(v.finished, 'result.finished'),
@@ -92,7 +103,7 @@ function results(v) {
   });
 }
 
-// A push's body -> its items, checked: { kind, key, changed, deleted, data (bytes or null), name (a course's), results }.
+// A push's body -> its items, checked: { kind, key, changed, deleted, data (bytes or null), results }.
 // now: a PC whose clock is ahead can't date a change in the future, and so win over every later one
 export function readPush(body, now) {
   if (!isObject(body) || !Array.isArray(body.items) || !body.items.length) throw bad('items is missing');
@@ -100,7 +111,7 @@ export function readPush(body, now) {
   const seen = new Set();
   return body.items.map(it => {
     if (!isObject(it) || !KINDS.includes(it.kind)) throw bad("kind isn't right");
-    const key = text(it.key, 'key', 200, 1);
+    const key = keyOf(it.kind, it.key);
     const id = `${it.kind}/${key}`;
     if (seen.has(id)) throw bad('the same item twice');
     seen.add(id);
@@ -109,7 +120,6 @@ export function readPush(body, now) {
       kind: it.kind, key, deleted,
       changed: Math.min(whole(it.changed, 'changed', 0, MAX_TIME), now),
       data: deleted ? null : locked(it.kind, bytes(it.data)),
-      name: it.kind === 'course' && !deleted ? text(it.name, 'name', 200, 1) : null,
       results: it.kind === 'round' && !deleted ? results(it.result) : [],
     };
   });

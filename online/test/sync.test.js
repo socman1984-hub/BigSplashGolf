@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { start, player, round, b64, lock, unlock } from './helper.js';
+import { start, player, round, roundKey, scrambled, b64, lock, unlock } from './helper.js';
 import { LIMITS } from '../src/check.js';
 
 let s;
@@ -17,7 +17,7 @@ test('what one PC saves, another gets back byte for byte', async () => {
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual([r.body.from, r.body.rev, r.body.items.map(i => i.saved)], [0, 2, [true, true]]);
   const { body } = await s.changes(code);
-  assert.deepEqual(body.items.map(i => [i.kind, i.key, i.rev]), [['player', 'sam', 1], ['round', key, 2]]);
+  assert.deepEqual(body.items.map(i => [i.kind, i.key, i.rev]), [['player', 'sam', 1], ['round', roundKey(key), 2]]);
   assert.ok(unlock(body.items[1].data).equals(bytes));
   assert.deepEqual([body.next, body.more], [2, false]);
   assert.equal((await s.changes(code, 2)).body.items.length, 0);
@@ -43,7 +43,7 @@ test('sending the same again is not a change', async () => {
 test('a deleted round reaches the other PC, and its old copy there can\'t bring it back', async () => {
   const { code } = await s.join();
   const { body: { rev } } = await s.push(code, round('r', 'round', 1000));
-  await s.push(code, { kind: 'round', key: 'r', changed: 2000, deleted: true });
+  await s.push(code, { kind: 'round', key: roundKey('r'), changed: 2000, deleted: true });
   const got = (await s.changes(code, rev)).body.items;
   assert.deepEqual([got.length, got[0].deleted, 'data' in got[0]], [1, true, false]);
   assert.equal((await s.push(code, round('r', 'round', 1000))).body.items[0].saved, false);
@@ -63,12 +63,12 @@ test('round results follow their round: saved, corrected, left alone, deleted', 
   const rows = async () => (await s.db.prepare('SELECT * FROM round_results WHERE account = ? ORDER BY seat').bind(account).all()).results;
   await s.push(code, player('x', 'x'), round('r', 'one', 1000, 80));
   const [r] = await rows();
-  assert.deepEqual([r.player, r.course, r.strokes, r.par, r.handicap, r.auto_putt, r.gimmes, r.finished], ['sam-id', 'majestic', 80, 72, 8.5, 1, 0, 1]);
+  assert.deepEqual([r.player, r.course, r.strokes, r.par, r.handicap, r.auto_putt, r.gimmes, r.finished], ['sam-id', scrambled('majestic'), 80, 72, 8.5, 1, 0, 1]);
   await s.push(code, round('r', 'two', 3000, 75));
   assert.deepEqual((await rows()).map(x => x.strokes), [75, 90]);
   await s.push(code, round('r', 'late', 2000, 60));
   assert.deepEqual((await rows()).map(x => x.strokes), [75, 90]);
-  await s.push(code, { kind: 'round', key: 'r', changed: 4000, deleted: true });
+  await s.push(code, { kind: 'round', key: roundKey('r'), changed: 4000, deleted: true });
   assert.equal((await rows()).length, 0);
 });
 
@@ -84,7 +84,7 @@ test('a long history comes in pages: nothing missed, nothing twice', async () =>
     seen.push(...body.items.map(i => i.key));
     since = body.next; more = body.more; pages++;
   }
-  assert.deepEqual(seen, Array.from({ length: total }, (_, i) => `r${i}`));
+  assert.deepEqual(seen, Array.from({ length: total }, (_, i) => roundKey(`r${i}`)));
   assert.ok(pages > 1);
 });
 
@@ -109,7 +109,7 @@ test('bad pushes are refused whole', async () => {
   const ok = player('ok', 'ok');
   const noResult = { ...round('r', 'x') }; delete noResult.result;
   const wrong = [
-    [], [{ ...ok, kind: 'course' }], [{ ...ok, key: '' }], [{ ...ok, key: 'a\nb' }], [{ ...ok, changed: '5' }], [{ ...ok, changed: -1 }],
+    [], [{ ...ok, kind: 'club' }], [{ ...ok, key: '' }], [{ ...ok, key: 'a\nb' }], [{ ...ok, changed: '5' }], [{ ...ok, changed: -1 }],
     [{ ...ok, data: '***' }], [{ ...ok, data: undefined }], [ok, ok], [noResult], [null],
     [{ ...round('r', 'x'), result: { ...round('r', 'x').result, players: [{ id: 'a' }] } }],
     Array.from({ length: 11 }, (_, i) => player(`${i}`, 'x')),

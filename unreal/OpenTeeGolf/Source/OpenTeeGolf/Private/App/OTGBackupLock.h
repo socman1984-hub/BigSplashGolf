@@ -8,7 +8,9 @@
 //    (KeyOf), as the account's "box", for the player's other PCs. A new code locks the same key again, so
 //    nothing need be sent anew.
 //
-// AES-256-GCM: a thing changed on the way, or put in another's place (Id: "round/<file>"), doesn't open.
+// AES-256-GCM: a thing changed on the way, or put in another's place (Id: its kind and key), doesn't open.
+//
+// Nor is a course named to the server, in words or by its number on the map: a key that would say is scrambled.
 
 #pragma once
 
@@ -26,4 +28,11 @@ namespace otg::backuplock
 	TArray<uint8> Lock(const TArray<uint8>& Key, const FString& Id, const TArray<uint8>& Open);
 	// (false: not locked with this key, or not this thing)
 	bool Unlock(const TArray<uint8>& Key, const FString& Id, const TArray<uint8>& Locked, TArray<uint8>& Open);
+
+	// 32 hex digits standing for a thing's name: the same on all the player's PCs, and nobody without the
+	// account's key can tell what it stands for, or try names against it
+	FString Scramble(const TArray<uint8>& Key, const FString& Id);
+	// The same for everyone, so the rounds on one course can be told to be on one course (leaderboards later).
+	// It doesn't say which; someone who has a course's number on the map could work out this one, and compare
+	FString CourseNumber(const FString& Map);
 }

@@ -1,6 +1,6 @@
 # Two copies of the game (their own Saved_Sync* folders, deleted and made again) against the backup server on
 # this PC: python online/test/game_sync.py. Needs npm install in online/, and the editor build of the game.
-import base64, glob, tempfile, json, os, re, subprocess, sys, time, shutil, urllib.request, hashlib, datetime
+import base64, glob, tempfile, json, os, re, subprocess, sys, time, shutil, urllib.request, hashlib, datetime, zlib
 R=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); G=R+r'\unreal\OpenTeeGolf'
 ED=r'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 PORT=os.environ.get('BACKUP_TEST_PORT','8791')   # (another for each, to run these tests at the same time)
@@ -46,6 +46,13 @@ def online(code):
         if not r['more']: break
     ids=[k for k,v in out.items() if v['kind']!='bag' and 'data' in v]
     for k,d in zip(ids,locks(*[{'do':'unlock','key':key,'id':k,'data':out[k]['data']} for k in ids])): out[k]['data']=d
+    # (a round's name is inside it, a course's place on the map too: they go by those here)
+    for k in ids:
+        v=out[k]; b=base64.b64decode(v['data'])
+        if v['kind']=='round': n=int.from_bytes(b[:2],'little'); v['key']=b[2:2+n].decode(); v['data']=base64.b64encode(b[2+n:]).decode()
+        elif v['kind']=='course': g=json.loads(zlib.decompress(b[4:]))['course']['GolfSimBuilder']; v['key']=f"{g['osmType']}/{g['osmId']}"
+        else: continue
+        out[v['kind']+'/'+v['key']]=out.pop(k)
     return out
 # Every byte the server on this PC keeps, for words that shouldn't be in it: which of them are
 def kept(words):

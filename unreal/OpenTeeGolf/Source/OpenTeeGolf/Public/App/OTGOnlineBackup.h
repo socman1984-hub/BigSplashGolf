@@ -14,8 +14,10 @@
 // looked at last, away from the game thread, once the rest is sent.
 //
 // Players, rounds, range games and courses are locked with the sync code before they're sent
-// (OTGBackupLock.h): the server can't read a player's name in them, and never sees the code. Bags, which name
-// nobody, each round's result (course, scores, no names) and a course's name go as they are.
+// (OTGBackupLock.h): the server can't read a player's or a course's name in them, and never sees the code.
+// Bags, which name nobody, and each round's result (scores, and numbers for its players and course) go as they
+// are. Here a round goes by its file's name and a course by its place on the map; the server has a scrambled
+// key for each (WireKey), and the name is inside what's locked.
 //
 // Never while a round is being played, or its players being edited: once the menu's back, or it's over.
 //
@@ -118,6 +120,13 @@ private:
 	struct FThere { FString Kind, Key; int64 Changed = 0; bool bDeleted = false; TArray<uint8> Bytes; };
 
 	static FString IdOf(const FString& Kind, const FString& Key) { return Kind + TEXT("/") + Key; }
+	// (as the server has it: a round's or course's key says which course, so it's scrambled)
+	FString WireKey(const FString& Kind, const FString& Key) const;
+	FString WireId(const FString& Id) const;
+	// What came, opened: its own key and bytes in place of the server's. False: not to be read, or not known here
+	bool Open(FThere& T, const FString& Data, const TMap<FString, FHere>& Here) const;
+	FString CourseNumber(const FString& CourseId);
+	TMap<FString, FString> CourseNumbers;   // (by its folder here)
 	bool Ready() const;
 	bool Held() const;
 	bool Tick(float);
