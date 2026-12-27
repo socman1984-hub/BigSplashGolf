@@ -58,13 +58,13 @@ export function placeBushes(trees, heightAt, allowed, amount = 1, place = { bush
 // The leaves on each card: small twigs from a tree's leaf picture (four to a picture), scattered every
 // way in a rough round patch, some in shade - so no two cards line up, and none shows its corners
 export function bushLeaves(tex, seed) {
-  const S = 512, c = document.createElement('canvas'), ctx = c.getContext('2d'), img = tex.image, half = img.width / 2;
+  const S = 1024, c = document.createElement('canvas'), ctx = c.getContext('2d'), img = tex.image, half = img.width / 2;
   c.width = c.height = S;
-  for (let i = 0; i < 72; i++) {
-    const h = (k) => hash(seed + i, k, 5.9), a = h(1) * 6.283, d = Math.sqrt(h(2)) * S * 0.41, w = S * (0.12 + 0.08 * h(3));
+  for (let i = 0; i < 130; i++) {
+    const h = (k) => hash(seed + i, k, 5.9), a = h(1) * 6.283, d = Math.sqrt(h(2)) * S * 0.41, w = S * (0.075 + 0.05 * h(3));
     ctx.setTransform(1, 0, 0, 1, S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d);
     ctx.rotate(a + Math.PI / 2 + (h(4) - 0.5) * 2.4);
-    ctx.filter = `brightness(${(0.55 + 0.75 * (i / 72) * (0.6 + 0.4 * h(5))).toFixed(2)})`;
+    ctx.filter = `brightness(${(0.4 + 0.75 * (i / 130) + 0.5 * h(5) ** 2).toFixed(2)})`;
     ctx.drawImage(img, h(6) < 0.5 ? 0 : half, h(7) < 0.5 ? 0 : half, half, half, -w / 2, -w / 2, w, w);
   }
   const t = new THREE.CanvasTexture(c);
