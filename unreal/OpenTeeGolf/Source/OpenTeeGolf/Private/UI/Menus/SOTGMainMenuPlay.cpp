@@ -3,6 +3,7 @@
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "Round/OTGRoundKeep.h"
+#include "Round/OTGRound.h"
 #include "App/OTGNetSubsystem.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
@@ -375,7 +376,6 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	TArray<FString> Tees, Pins;
 	int32 Par = 0;
 	double LengthM = 0;
-	bool bFullLength = true;
 	if (Course)
 	{
 		for (const TCHAR* T : TeeOrder) for (const FOTGHole& H : Course->Holes) if (H.Tees.Contains(T)) { Tees.AddUnique(T); break; }
@@ -384,19 +384,29 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		for (const FOTGHole& H : Course->Holes) for (const auto& P : H.Pins) Pins.AddUnique(P.Key);
 		if (!Tees.Contains(Setup.Tee) && Tees.Num()) Setup.Tee = Tees.Contains(TEXT("White")) ? TEXT("White") : Tees[0];
 		if (!Pins.Contains(Setup.Pin) && Pins.Num()) Setup.Pin = Pins.Contains(TEXT("Saturday")) ? TEXT("Saturday") : Pins[0];
-		// (par, and the length from the tees picked: tee, the aim points, the pin; course metres)
-		for (const FOTGHole& H : Course->Holes)
-		{
-			Par += H.Par;
-			const FVector* T = H.Tees.Find(Setup.Tee);
-			if (!T) { bFullLength = false; continue; }
-			FVector2D At(T->X, T->Z);
-			auto Walk = [&](const FVector& P) { LengthM += FVector2D::Distance(At, FVector2D(P.X, P.Z)); At = FVector2D(P.X, P.Z); };
-			for (const FVector& A : H.Aims) Walk(A);
-			const FVector* Pin = H.Pins.Find(Setup.Pin);
-			Walk(Pin ? *Pin : H.GreenCenter);
-		}
-		if (Tees.Num()) RoundRows->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Option(TEXT("Tees"), Chips(Tees, [this]() { return Setup.Tee; }, [this](const FString& V) { Setup.Tee = V; }, nullptr, true))];
+		for (const FOTGHole& H : Course->Holes) Par += H.Par;
+		// (the course's length from a set of tees: tee, the aim points, the pin; course metres. On a hole
+		// without that tee, from the one the round plays there instead; 0: a hole has no tees at all)
+		auto LengthFrom = [this, Course](const FString& Tee) {
+			double M = 0;
+			for (const FOTGHole& H : Course->Holes)
+			{
+				const FVector* T = AOTGRound::TeeSpot(H, Tee);
+				if (!T) return 0.0;
+				FVector2D At(T->X, T->Z);
+				auto Walk = [&](const FVector& P) { M += FVector2D::Distance(At, FVector2D(P.X, P.Z)); At = FVector2D(P.X, P.Z); };
+				for (const FVector& A : H.Aims) Walk(A);
+				const FVector* Pin = H.Pins.Find(Setup.Pin);
+				Walk(Pin ? *Pin : H.GreenCenter);
+			}
+			return M;
+		};
+		LengthM = LengthFrom(Setup.Tee);
+		TMap<FString, FString> TeeLabels;
+		for (const FString& T : Tees)
+			if (const double M = LengthFrom(T); M > 0)
+				TeeLabels.Add(T, FString::Printf(TEXT("%s  \u00B7  %s %s"), *T, *FText::AsNumber(FMath::RoundToInt32(otg::units::DistanceValue(M))).ToString(), *FString(otg::units::DistanceWord()).ToLower()));
+		if (Tees.Num()) RoundRows->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Option(TEXT("Tees"), Chips(Tees, [this]() { return Setup.Tee; }, [this](const FString& V) { Setup.Tee = V; }, [TeeLabels](const FString& T) { const FString* L = TeeLabels.Find(T); return L ? *L : T; }, true))];
 		if (Pins.Num()) RoundRows->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Option(TEXT("Pins"), Chips(Pins, [this]() { return Setup.Pin; }, [this](const FString& V) { Setup.Pin = V; }))];
 		const int32 N = Course->Holes.Num();
 		Setup.StartHole = FMath::Clamp(Setup.StartHole, 1, FMath::Max(1, N));
@@ -573,7 +583,6 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		}
 	}
 
-	if (bModern && !bFullLength) LengthM = 0;
 	if (bModern && Info && PlayView != EPlayView::Setup)
 		return ModernPlay(*Info, Course, Par, LengthM, Browser, SNullWidget::NullWidget);
 	OptionsScroll = SNew(SScrollBox);

@@ -783,9 +783,8 @@ otg::V3 AOTGRound::Pin() const
 	return OnGround(Q.X, Q.Z);
 }
 
-otg::V3 AOTGRound::TeeOf(const FOTGHole& H, const FString& TeeWanted) const
+const FVector* AOTGRound::TeeSpot(const FOTGHole& H, const FString& TeeName_)
 {
-	const FString TeeName_ = TeeWanted.IsEmpty() ? TeeName : TeeWanted;
 	const FVector* T = H.Tees.Find(TeeName_);
 	if (!T)
 	{
@@ -797,6 +796,13 @@ otg::V3 AOTGRound::TeeOf(const FOTGHole& H, const FString& TeeWanted) const
 				if (!T && J >= 0 && J < UE_ARRAY_COUNT(TeeTypes)) T = H.Tees.Find(TeeTypes[J]);
 	}
 	if (!T && H.Tees.Num()) T = &H.Tees.CreateConstIterator()->Value;
+	return T;
+}
+
+otg::V3 AOTGRound::TeeOf(const FOTGHole& H, const FString& TeeWanted) const
+{
+	const FString TeeName_ = TeeWanted.IsEmpty() ? TeeName : TeeWanted;
+	const FVector* T = TeeSpot(H, TeeName_);
 	const FVector Q = T ? *T : H.GreenCenter;
 	return DryTee(H, TeeName_, OnGround(Q.X, Q.Z));
 }

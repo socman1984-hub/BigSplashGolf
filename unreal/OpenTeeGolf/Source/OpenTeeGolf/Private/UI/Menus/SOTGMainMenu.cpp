@@ -7,6 +7,11 @@
 #include "Round/OTGShotRecord.h"
 #include "Round/OTGRoundKeep.h"
 #include "TimerManager.h"
+#include "Containers/Ticker.h"
+#include "Input/HittestGrid.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/DrawElements.h"
+#include "Widgets/SWindow.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -411,6 +416,32 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (Step % 2 == 0) Views[I]();
 			else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s_%d"), bAll ? TEXT("menu") : TEXT("settings"), I));
 			return EActiveTimerReturnType::Continue;
+		}));
+	}
+	// (testing, -flashtest: the round's setup rebuilt as a dropdown's choice does, photographed before, in the
+	// first frame after and once settled - Saved/Screenshots/flash_0, _1, _2 - then the game closed; all three
+	// should be the same. With -nosettle, as it was before Settle. From the core ticker, between two frames, as a click is)
+	if (FParse::Param(FCommandLine::Get(), TEXT("flashtest")))
+	{
+		PlayView = EPlayView::Setup;
+		Page = EPage::Play;
+		TWeakPtr<SOTGMainMenu> Me = SharedThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Me, Start = FPlatformTime::Seconds(), Step = 0](float) mutable {
+			const TSharedPtr<SOTGMainMenu> M = Me.Pin();
+			if (!M || !GEngine) return false;
+			const double T = FPlatformTime::Seconds() - Start;
+			if (Step == 0 && T > 12) { GEngine->Exec(nullptr, TEXT("OTG.Shot flash_0")); Step = 1; }
+			else if (Step == 1 && T > 14)
+			{
+				const double T0 = FPlatformTime::Seconds();
+				M->Rebuild();
+				UE_LOG(LogTemp, Display, TEXT("flashtest: rebuilt in %.1f ms"), (FPlatformTime::Seconds() - T0) * 1000);
+				GEngine->Exec(nullptr, TEXT("OTG.Shot flash_1"));
+				Step = 2;
+			}
+			else if (Step == 2 && T > 16) { GEngine->Exec(nullptr, TEXT("OTG.Shot flash_2")); Step = 3; }
+			else if (Step == 3 && T > 18) { GEngine->Exec(nullptr, TEXT("quit")); return false; }
+			return true;
 		}));
 	}
 	// (testing, -gimmetest: numbers typed into the Play page's gimme circle, what each came to logged, the
@@ -1303,6 +1334,35 @@ void SOTGMainMenu::Rebuild()
 		Body->SetContent(Studio.ToSharedRef());
 	}
 	else Body->SetContent(SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SOTGLaunchMonitorPanel).Wide(true)]);
+	Settle();
+}
+
+// New scale boxes and wrapped text only know their size once they've been painted, so a page just rebuilt
+// showed one frame at the wrong sizes: the whole screen flashed at every choice made. It's painted a few
+// times here first, into a list that is never drawn.
+void SOTGMainMenu::Settle()
+{
+	static bool bBusy = false;
+	// (the builder, the editor and the studio are kept between rebuilds, so they have their sizes)
+	if (bBusy || Page == EPage::Build || Page == EPage::Edit || Page == EPage::Studio) return;
+	if (FParse::Param(FCommandLine::Get(), TEXT("nosettle"))) return;   // (testing: as it was, to compare)
+	const FGeometry G = GetPaintSpaceGeometry();
+	if (G.GetLocalSize().X < 1 || G.GetLocalSize().Y < 1) return;       // (not shown yet)
+	FSlateApplication& App = FSlateApplication::Get();
+	const TSharedPtr<SWindow> Window = App.FindWidgetWindow(AsShared());
+	if (!Window) return;
+	TGuardValue<bool> Guard(bBusy, true);
+	const FSlateRect Area = G.GetLayoutBoundingRect();
+	// (what's inside the menu, not the menu itself: its own timers may be what called this)
+	const TSharedRef<SWidget> Inside = ChildSlot.GetWidget();
+	for (int32 Pass = 0; Pass < 3; ++Pass)
+	{
+		Inside->SlatePrepass(G.Scale);
+		FHittestGrid Grid;
+		Grid.SetHittestArea(Area.GetTopLeft(), Area.GetSize());
+		FSlateWindowElementList Unseen(Window);
+		Inside->Paint(FPaintArgs(this, Grid, FVector2f::ZeroVector, App.GetCurrentTime(), 0.f), G, Area, Unseen, 0, FWidgetStyle(), true);
+	}
 }
 
 // The picked course's way into the editor: there when the helper has what it was built from

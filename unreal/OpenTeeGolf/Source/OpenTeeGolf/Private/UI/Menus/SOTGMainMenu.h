@@ -115,6 +115,7 @@ private:
 	TSharedPtr<class SScrollBox> CommentaryScroll; // (the same)
 	TSharedPtr<class SScrollBox> PracticeScroll;   // (a dropdown's choice rebuilds the page: it stays where it was scrolled to)
 	void Rebuild();
+	void Settle();      // (the new page laid out in full before it's first drawn: Rebuild)
 	enum class EPlayView : uint8 { Home, Library, Setup };
 	EPlayView PlayView = EPlayView::Home;
 	bool bModern = true, bCourseMap = false, bFavoritesOnly = false;

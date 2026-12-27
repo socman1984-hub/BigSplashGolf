@@ -350,6 +350,14 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 		AOTGMiniGolf::Layout = AOTGMiniGolf::LayoutOf(Id);
 		return MiniGolf;
 	}
+	// (the one read last, its files unchanged: at once, without looking through every course's folder - the
+	// menu asks at each choice made, which stood still for 0.4 s with a lot of courses)
+	if (LastExport && LastExport->CourseId == Id && !LastExport->ExportDir.IsEmpty() && LastExportFiles == ExportFiles(LastExport->ExportDir))
+	{
+		LastExport->RevertUnsavedGround();
+		LastExport->RevertUnsavedRough();
+		return LastExport;
+	}
 	// an exported course: its play data read from the folder, built in the template level
 	for (const FOTGCourseInfo& C : ListCourses())
 	{

@@ -89,6 +89,8 @@ public:
 	double BoostFactor() const;        // (Settings > Club boost on this shot's ball speed: 1 when off, putting, or in the putt-putt)
 	void DropUnplayable();             // (an unplayable lie: +1 stroke, a drop within two club lengths - OTGRoundInput.cpp)
 	void DropNearPin(double Yards);    // (testing)
+	// (where the map has that tee, or the closest one in the standard order on a hole without it; null: no tees)
+	static const FVector* TeeSpot(const struct FOTGHole& H, const FString& Tee);
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
 	void CastTest(const TArray<double>& Line = {});   // (testing)
 	void SurfaceTest();                // (testing) carry and roll by landing surface, logged
