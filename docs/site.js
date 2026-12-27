@@ -41,7 +41,7 @@ for (const section of document.querySelectorAll('[data-scenes]')) {
       location.querySelector('small').textContent = button.dataset.place;
     } else {
       photo.src = 'img/ue-' + button.dataset.src + '.jpg';
-      photo.alt = 'The second tee at Muirfield Village — ' + button.textContent;
+      photo.alt = 'A mountain course tee — ' + button.textContent;
     }
   });
 }

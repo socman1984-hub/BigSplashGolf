@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0d291f">
   <meta property="og:title" content="Big Splash Golf · Free golf simulator for Windows">
   <meta property="og:description" content="Play real courses at home with Big Splash Golf, a free, open-source golf simulator in Alpha. Use your launch monitor or the swing meter and build courses from OpenStreetMap.">
-  <meta property="og:image" content="https://bigsplashgolf.com/img/ue-alpine.jpg">
+  <meta property="og:image" content="https://bigsplashgolf.com/img/ue-riverside.jpg">
   <link rel="icon" type="image/svg+xml" href="img/logo.svg">
   <link rel="stylesheet" href="site.css">
   <script defer src="site.js"></script>
@@ -30,7 +30,7 @@
   </header>
   <main id="main">
     <section class="hero scenic" aria-label="Big Splash Golf" data-scenes>
-      <img class="backdrop" src="img/ue-alpine.jpg" fetchpriority="high" width="1600" height="900" alt="The green at Banff Springs, with a pond, pine trees and mountains behind it">
+      <img class="backdrop" src="img/ue-riverside.jpg" fetchpriority="high" width="1600" height="900" alt="A green beside a river among pine trees, with misty hills behind it">
       <div class="wrap hero-inner">
         <div class="pitch">
           <p class="kicker">Free &amp; open source</p>
@@ -45,11 +45,11 @@
         <div class="scene-foot">
           <div class="location">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg>
-            <div aria-live="polite"><strong>Banff Springs</strong><small>Alberta, Canada</small></div>
+            <div aria-live="polite"><strong>Riverside green</strong><small>Mountain scenery</small></div>
           </div>
           <div class="thumbs" role="group" aria-label="Preview a course">
-            <button aria-pressed="true" data-title="Banff Springs" data-place="Alberta, Canada" aria-label="Banff Springs"><img src="img/ue-alpine.jpg" alt="The green at Banff Springs, with a pond, pine trees and mountains behind it"></button>
-            <button aria-pressed="false" data-title="Muirfield Village" data-place="Ohio, USA" aria-label="Muirfield Village"><img src="img/ue-sunset.jpg" alt="Golden evening light across the second tee at Muirfield Village"></button>
+            <button aria-pressed="true" data-title="Riverside green" data-place="Mountain scenery" aria-label="Riverside green"><img src="img/ue-riverside.jpg" alt="A green beside a river among pine trees, with misty hills behind it"></button>
+            <button aria-pressed="false" data-title="Sunset tee time" data-place="Golden evening light" aria-label="Sunset tee time"><img src="img/ue-tee-sunset.jpg" alt="Golden evening light across a tee, with pines and mountains beyond"></button>
             <button aria-pressed="false" data-title="Majestic Springs" data-place="Ohio, USA" aria-label="Majestic Springs"><img src="img/ue-morning.jpg" alt="Morning mist over the pond and bunkers at Majestic Springs"></button>
           </div>
         </div>
@@ -101,7 +101,7 @@
               <p>Pick from nearly 40,000 courses mapped in OpenStreetMap. The game builds the terrain, fairways and greens on your PC. Refine the layout in the editor, or press R during a round to change trees, turf and buildings.</p>
               <a href="course-guide.html">Read the course guide →</a>
             </div>
-            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-new-course.jpg" alt="The Course builder with Pebble Beach selected on the map">
+            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-new-course.jpg?v=0.46.0" alt="The Course builder with a riverside course selected on the map">
           </article>
           <article id="stats">
             <div>
@@ -116,15 +116,15 @@
     </section>
 
     <section class="weather scenic" data-scenes>
-      <img class="backdrop" src="img/ue-sunset.jpg" alt="The second tee at Muirfield Village at sunset" loading="lazy">
+      <img class="backdrop" src="img/ue-tee-sunset.jpg" alt="A mountain course tee at sunset" loading="lazy">
       <div class="wrap">
-        <p class="kicker">Muirfield Village · Hole 2</p>
+        <p class="kicker">Weather</p>
         <h2>Same tee. <em>Different skies.</em></h2>
         <p>Play with live weather at the course or pick your own conditions. Try the same shot with a breeze or in a storm.</p>
         <div class="choices" role="group" aria-label="Preview the weather">
-          <button aria-pressed="true" data-src="sunset">Sunset</button>
-          <button aria-pressed="false" data-src="sky">Breezy</button>
-          <button aria-pressed="false" data-src="storm">Storm</button>
+          <button aria-pressed="true" data-src="tee-sunset">Sunset</button>
+          <button aria-pressed="false" data-src="tee-sky">Breezy</button>
+          <button aria-pressed="false" data-src="tee-storm">Storm</button>
         </div>
       </div>
     </section>
@@ -216,7 +216,7 @@
         </nav>
       </div>
       <div class="credits">
-      <p>Big Splash Golf is free software: the game is under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/unreal/LICENSING.md">Mozilla Public License 2.0</a>, the course helper under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. It is not affiliated with FlightScope, Garmin, Square Golf or Rapsodo. Built with Unreal Engine 5.</p>
+      <p>Big Splash Golf is free software: the game is under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/unreal/LICENSING.md">Mozilla Public License 2.0</a>, the course helper under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. It is not affiliated with FlightScope, Garmin, Square Golf or Rapsodo. Course names belong to their owners and are used only to identify real places; Big Splash Golf is not affiliated with or endorsed by any golf course. Built with Unreal Engine 5.</p>
       <p>Course data © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP, national lidar (AHN, Environment Agency, Scottish Government, IGN, Digitaal Vlaanderen, Geobasis NRW, Kartverket, SDFI, NRCan, GSI, Geoscience Australia) and Terrarium tiles. Tree heights: Meta &amp; WRI (CC BY 4.0). Buildings: Overture Maps Foundation (ODbL). <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/NOTICE.md">Full credits</a>.</p>
     </div>
     </div>
