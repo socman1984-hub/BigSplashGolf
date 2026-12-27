@@ -4,8 +4,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
 
-export async function start() {
-  const server = createTestHarness({ root: fileURLToPath(new URL('..', import.meta.url)), workers: [{ configPath: './wrangler.jsonc' }] });
+export async function start(configPath = './wrangler.jsonc') {
+  const server = createTestHarness({ root: fileURLToPath(new URL('..', import.meta.url)), workers: [{ configPath }] });
   await server.listen();
   const worker = server.getWorker();
   await worker.applyD1Migrations('DB');

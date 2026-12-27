@@ -10,8 +10,12 @@ export const LIMITS = {
   item: 500_000,            // bytes in one item (a round of one player is about 10,000)
   push: 10,                 // items in one push (D1's free plan allows 50 queries a request)
   items: 10_000,            // an account's items...
-  bytes: 50_000_000,        // ... and all their bytes
+  bytes: 20_000_000,        // ... and all their bytes (thousands of rounds, or 200 courses)
   players: 16,              // in a round
+  // The whole database's bytes, of the 500 MB D1's free plan allows: past the first there are no new accounts,
+  // so those already here carry on; past the second nothing's added, and deleting still works
+  newRoom: 400_000_000,
+  room: 470_000_000,
 };
 
 // Something wrong with the request: said to the game as { error, message }

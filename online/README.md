@@ -81,7 +81,7 @@ shapes, trees and settings, not its heights or photos), zipped: 4 bytes of its f
 6. A course from another PC is never put in place, or over the one here, by itself: building it is a big
    download, so the player presses Build. Changed on two PCs, or never the same to begin with, the player
    says which one to keep. Deleting a course from a PC leaves the online one.
-7. Full or too big (413), too fast (429), or no connection: keep the change and try again later.
+7. Full or too big (413), too fast (429), out of room (503), or no connection: keep the change and try again later.
 
 "Download my data" needs no call of its own: `changes?since=0` is all of it, and the game unlocks it.
 
@@ -114,6 +114,10 @@ stays the same when its code changes, so a public name or a sign-in can be tied 
 - `node test/live.js` tries it with two made-up accounts and deletes them. `node test/live.js limits` checks
   that asking too often is refused. Cloudflare counts roughly: a quick burst gets some way past the numbers in
   `wrangler.jsonc` before it's stopped.
+- The database is on the free plan: 500 MB. `LIMITS` in `src/check.js` lets an account keep 20 MB, stops new
+  accounts when the database passes 400 MB and anything new at 470 MB (`no-room`, which the game explains), so
+  one that fills up never stops anyone reading or deleting. The paid plan's databases are 10 GB: raise them then.
+  How big it is: `npx wrangler d1 info DB`.
 - A deleted account can still be in Cloudflare's own database history (Time Travel) for 7 days on the free
   plan, 30 on the paid one. The privacy page says so.
 

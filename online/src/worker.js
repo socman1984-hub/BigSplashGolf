@@ -93,9 +93,15 @@ function withAccount(handler) {
 async function createAccount(request, env) {
   await limit(env.NEW_LIMIT, request);
   const { token, box } = readOpening(await readBody(request));
+  roomFor((await env.DB.prepare('SELECT 1').run()).meta, LIMITS.newRoom, env);
   const id = crypto.randomUUID();
   await env.DB.prepare('INSERT INTO accounts (id, token_hash, box, created) VALUES (?, ?, ?, ?)').bind(id, await hashToken(token), box, Date.now()).run();
   return answer(201, { account: id });
+}
+
+// (every answer from the database says how big it is. env.ROOM: a test's own, for both)
+function roomFor(meta, most, env) {
+  if (meta.size_after > (env.ROOM ?? most)) throw new Refused(503, 'no-room', 'The online backup is out of room for now');
 }
 
 const usage = (env, id) => env.DB.prepare('SELECT COUNT(*) AS items, COALESCE(SUM(size), 0) AS bytes FROM items WHERE account = ?').bind(id);
@@ -139,11 +145,12 @@ const RESULT_COLUMNS = ['seat', 'player', 'course', 'started', 'tee', 'format', 
 // (the database failing) none of it
 async function push(request, env, url, account) {
   const items = readPush(await readBody(request), Date.now());
-  const kept = await usage(env, account.id).first();
+  const { results: [kept], meta } = await usage(env, account.id).run();
   // (deleting is always allowed)
   const adding = items.filter(it => !it.deleted);
   if (adding.length && (kept.items + adding.length > LIMITS.items || kept.bytes + adding.reduce((n, it) => n + it.data.length, 0) > LIMITS.bytes))
     throw new Refused(413, 'full', 'The online backup is full');
+  if (adding.length) roomFor(meta, LIMITS.room, env);
 
   const db = env.DB, n = items.length;
   // (the i-th item's number: the account's count has just gone up by n)
