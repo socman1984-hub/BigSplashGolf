@@ -87,8 +87,9 @@ Pick yours in the game's **Launch monitor** panel.
   connector in its muni mode (port 921).
 * **Uneekor (experimental, not yet tried with a real one):** through the community Uneekor Connector,
   sending to this PC, port 921.
-* **VTrack (experimental, not yet tried with a real one):** through its own VTrack ToolKit, if it can
-  send shots to this PC, port 921 (OpenConnect); we haven't confirmed that it can.
+* **VTrack (experimental, one player has it working):** through [rēlā](https://docs.rela.golf). Set its
+  device setting to Socket Relay, turn off the simulator's Auto Launch, send to this PC, port 921, and
+  search for the VTrack (rēlā opens VTrack ToolKit by itself). Then start the game.
 * **Other launch monitors:** any that [rēlā](https://docs.rela.golf) supports (SkyTrak,
   GC2, Nova and more: in rēlā send to this PC, port 921), and any device or bridge that speaks the
   open [Flight Relay Protocol](https://github.com/flightrelay/spec).

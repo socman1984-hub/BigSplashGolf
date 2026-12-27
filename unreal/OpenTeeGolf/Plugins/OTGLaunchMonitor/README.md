@@ -15,7 +15,7 @@ do, its settings and its connection. The subsystem and the game's settings page 
 | `ProTeeVX.cpp` | ProTee VX (experimental, not yet tried with a real one), through the community VX Connector | OpenConnect |
 | `GarminR50.cpp` | Garmin R50 (experimental, not yet tried with a real one), through the community KG2L Universal R50 Connector | OpenConnect |
 | `Uneekor.cpp` | Uneekor (experimental, not yet tried with a real one), through the community Uneekor Connector | OpenConnect |
-| `VTrack.cpp` | VTrack (experimental, not yet tried with a real one), through its own VTrack ToolKit; whether ToolKit sends OpenConnect isn't confirmed | OpenConnect |
+| `VTrack.cpp` | VTrack (experimental, one player has it working), through rēlā set to Socket Relay, which opens VTrack ToolKit | OpenConnect |
 | `FlightRelay.cpp` | Any other Flight Relay Protocol device | FRP, at an address the player types |
 
 The ways in:

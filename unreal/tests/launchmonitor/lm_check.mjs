@@ -259,10 +259,10 @@ async function uneekorRun() {
   check(/"Code":200/.test(replies.join('')), 'shot answered');
 }
 
-// ---------------------------------------------------------------- VTrack (VTrack ToolKit)
-// As Uneekor. What a real ToolKit sends isn't known: this checks the choice, not the device.
+// ---------------------------------------------------------------- VTrack (through rela)
+// As Uneekor, and that no other program can take the port.
 async function vtrackRun() {
-  console.log('VTrack through VTrack ToolKit (OpenConnect)');
+  console.log('VTrack through rela (OpenConnect)');
   const ocPort = await freePort();
   const replies = [];
   let sent = false, taken = null;
@@ -287,7 +287,7 @@ async function vtrackRun() {
     seconds: 13,
     onLine: (l) => { if (/OpenConnect listener on port/.test(l)) setTimeout(send, 4000); },
   });
-  check(lines.some((l) => /Waiting for VTrack ToolKit on port/.test(l)), 'waits for VTrack ToolKit (its own name)');
+  check(lines.some((l) => /Waiting for VTrack on port/.test(l)), 'waits for VTrack (its own name)');
   check(/^E(ADDRINUSE|ACCES)$/.test(taken), `another program can't take the port on 127.0.0.1 (${taken})`);
   const oc = shots.filter((s) => s.source === 'launch-monitor');
   check(oc.length === 1, `one VTrack shot (got ${oc.length})`);
