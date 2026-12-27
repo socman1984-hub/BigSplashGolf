@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.bigsplashgolf.com; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="backup" content="https://api.bigsplashgolf.com">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My golf · Big Splash Golf</title>
+  <meta name="description" content="See your own rounds, scores, clubs and shots from Big Splash Golf’s online backup, on your phone, tablet or computer.">
+  <meta name="theme-color" content="#0d291f">
+  <meta property="og:title" content="My golf · Big Splash Golf">
+  <meta property="og:description" content="See your own rounds, scores, clubs and shots from Big Splash Golf’s online backup, on your phone, tablet or computer.">
+  <meta property="og:image" content="https://bigsplashgolf.com/img/ue-bunker.jpg">
+  <link rel="icon" type="image/svg+xml" href="img/logo.svg">
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="my-golf/my-golf.css">
+  <script defer src="site.js"></script>
+  <script type="module" src="my-golf/page.js"></script>
+</head>
+<body id="top" class="my-golf">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="img/logo.svg" width="40" height="40" alt="">Big Splash Golf<span class="alpha">Alpha</span></a>
+      <button id="menu" aria-expanded="false" aria-controls="nav" hidden>Menu</button>
+      <nav id="nav" aria-label="Main">
+        <a href="index.html#features">The game</a>
+        <a href="index.html#monitors">Launch monitors</a>
+        <a href="course-guide.html">Course guide</a>
+        <a href="index.html#faq">FAQ</a>
+        <a class="outline" href="index.html#community">Community <span aria-hidden="true">↘</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="wrap front" id="front">
+      <div>
+        <p class="kicker">Online backup</p>
+        <h1>My golf</h1>
+        <p class="intro">See your rounds, scores, clubs and shots here, on any phone, tablet or computer. You need the game’s online backup turned on.</p>
+      </div>
+      <form id="sign-in" class="panel" autocomplete="off">
+        <fieldset id="fields" disabled>
+          <label for="code">Your sync code</label>
+          <input id="code" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="60" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" aria-describedby="where said">
+          <p id="where" class="small">In the game, open <b>Players</b>, then <b>Online backup</b>.</p>
+          <label class="tick"><input id="stay" type="checkbox"> <span>Keep me signed in on this device<small>Only on a device that’s yours. Anyone who uses this browser could see your golf. Otherwise you’re signed out when you close the tab.</small></span></label>
+          <p id="said" class="said-error" role="alert" hidden></p>
+          <button id="enter" class="go" type="submit">Show my golf</button>
+          <button id="again" class="go plain" type="button" hidden>Try again</button>
+          <p id="working" class="small" role="status"></p>
+        </fieldset>
+        <noscript><p class="said-error">This page needs JavaScript to open your backup.</p></noscript>
+      </form>
+      <div class="promise">
+        <h2>Your code stays with you</h2>
+        <p>Your backup is unlocked in this browser. The code is never sent to us. This page only looks: it can’t change or delete anything. <a href="privacy.html#backup">How the backup works</a></p>
+      </div>
+    </section>
+    <div class="wrap golf" id="golf" hidden></div>
+  </main>
+  <footer>
+    <div class="wrap">
+      <div class="footlinks">
+        <a class="brand" href="index.html"><img src="img/logo.svg" width="40" height="40" alt="">Big Splash Golf<span class="alpha">Alpha</span></a>
+        <nav aria-label="Resources">
+          <a href="index.html#start">Get started</a>
+          <a href="gallery.html">Screenshots</a>
+          <a href="updates.html">What’s new</a>
+          <a href="developers.html">Developers</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="https://github.com/socman1984-hub/BigSplashGolf">GitHub ↗</a>
+          <a href="https://discord.gg/YNsyWkCayd">Discord ↗</a>
+        </nav>
+      </div>
+      <div class="credits">
+      <p>Big Splash Golf is free software: the game is under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/unreal/LICENSING.md">Mozilla Public License 2.0</a>, the course helper under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. It is not affiliated with FlightScope, Garmin, Square Golf or Rapsodo. Course names belong to their owners and are used only to identify real places; Big Splash Golf is not affiliated with or endorsed by any golf course. Built with Unreal Engine 5.</p>
+      <p>Course data © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP, national lidar (AHN, Environment Agency, Scottish Government, IGN, Digitaal Vlaanderen, Geobasis NRW, Kartverket, SDFI, NRCan, GSI, Geoscience Australia) and Terrarium tiles. Tree heights: Meta &amp; WRI (CC BY 4.0). Buildings: Overture Maps Foundation (ODbL). <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/NOTICE.md">Full credits</a>.</p>
+    </div>
+    </div>
+  </footer>
+</body>
+</html>
