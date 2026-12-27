@@ -2543,7 +2543,7 @@ export class CourseScene {
     if (F && L?.tex.image?.width && course.autoTrees !== false) {
       list.push(...farWoods({
         photo: { image: L.tex.image, cx: F.cx, cz: F.cz, half: L.half }, bounds: course.bounds, groundAt: this.landDrawn(), open, kinds: trees.map((t) => t.kind),
-        broad: (k) => !isConifer(k), mountain: this.treeRegion === 'mountain', most: most - list.length,
+        broad: (k) => !isConifer(k), mountain: this.treeRegion === 'mountain', most: most - list.length, full: most,
       }));
     }
     this.forest.buildFar(list, hazed, (m) => this.applyEnvIntensity(m));
