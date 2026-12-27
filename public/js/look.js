@@ -26,7 +26,10 @@ export const turf = {
   // much of the colour goes: the sky overhead is far bluer than what water shows of it)
   pond: rgb(0.02, 0.042, 0.08), mirror: rgb(0.27, 0.34, 0.37), wobble: uniform(new THREE.Vector2(0.16, 1)), grey: uniform(0.5),
   // (a river: 8 m and more from its middle to its bank)
-  river: rgb(0.026, 0.09, 0.105), riverMirror: rgb(0.5, 0.65, 0.67), riverWobble: uniform(new THREE.Vector2(0.08, 0.45)), chop: uniform(0.28),
+  river: rgb(0.026, 0.09, 0.105), riverMirror: rgb(0.5, 0.65, 0.67), riverWobble: uniform(new THREE.Vector2(0.08, 0.45)),
+  // (a small creek: its murky water, the sky in it, its banks in it, how steep its ripples are, and how far one
+  // has to tip away from you to show the bank)
+  creek: rgb(0.13, 0.19, 0.036), creekSky: rgb(0.9, 1.25, 1.48), creekHigh: rgb(0.24, 0.46, 0.64), creekBank: rgb(0.1, 0.18, 0.03), creekChop: uniform(0.32), creekTip: uniform(0.075), chop: uniform(0.28),
   mow: uniform(0.09), vary: uniform(1),
   // (the land beyond the course, drawn from photos: how much of their colour is kept, and a tint)
   landColour: uniform(1), land: rgb(1, 1, 1),

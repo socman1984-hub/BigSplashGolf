@@ -1871,7 +1871,8 @@ export class CourseScene {
   }
 
   makeStreamMaterial() {
-    return streamMaterial(this.scene.environment, this.rockFlow, look.on && !this.quality?.toon && this.wideRiver ? this.reflection : null);
+    const fresh = look.on && !this.quality?.toon;
+    return streamMaterial(this.scene.environment, this.rockFlow, fresh && this.wideRiver ? this.reflection : null, fresh);
   }
 
   addWater(course) {
@@ -4781,10 +4782,12 @@ const caustic = (q, t) => {
 // it has a river's water - a chop carried along by the current, the banks and sky mirrored in it, and
 // too deep to see its bed but at the edges)
 const RIVER_HW = 8; // (m from the middle to the bank)
-function streamMaterial(env, rocks = null, reflection = null) {
+// (fresh: the new look, where a small creek's ripples each show the sky or, tipped away from you, the bank)
+function streamMaterial(env, rocks = null, reflection = null, fresh = false) {
   const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.07, metalness: 0, ior: 1.33, transparent: true });
   // (the sky's reflection, weaker than open sky: a stream lies between banks and trees)
-  if (env) { m.envMap = env; m.envMapIntensity = 0.28; }
+  // (new look: worked out below, so not twice)
+  if (env) { m.envMap = env; m.envMapIntensity = fresh ? 0.03 : 0.28; }
   const ripples = loadTexture('water_normal.jpg', false);
   const st = attribute('stream', 'vec3'), P = uv();
   const across = abs(st.y), fast = smoothstep(0.55, 1.9, st.x); // (white water from riffle speed up)
@@ -4821,17 +4824,23 @@ function streamMaterial(env, rocks = null, reflection = null) {
   m.normalNode = normalMap(n.mul(0.5).add(0.5), vec2(float(0.18).add(fast.mul(0.28))));
   const ring = look.on ? waveSlope(positionWorld.xz).add(rainSlope(positionWorld.xz)) : null;
   const wide = reflection ? smoothstep(RIVER_HW * 0.6, RIVER_HW * 1.4, st.z) : null;
-  let slope = null;
+  let slope = null, broad = null;
   if (look.on) {
     // (the little ripples as they were, as a slope of the world's, with the rings of splashes and rain)
     const own = n.xy.div(n.z.max(0.2)).mul(float(0.18).add(fast.mul(0.28)));
     const along = attribute('dir', 'vec4').xy, aside2 = vec2(along.y.negate(), along.x);
     let s = own;
+    const wave = (size, run, cross, shift) => texture(ripples, P.sub(vec2(time.mul(run), time.mul(cross))).div(size).add(shift)).xy.mul(2).sub(1);
+    if (fresh) {
+      // (a creek's ripples: longer across the current than along it, quicker where it runs quicker)
+      const big = wave(9, 0.55, 0.12, 0.13).add(wave(4.7, 0.8, -0.2, 0.57).mul(0.8)).mul(turf.creekChop).mul(fast.mul(0.5).add(1));
+      broad = along.mul(big.x).add(aside2.mul(big.y));
+      s = own.mul(0.5).add(big).add(wave(1.9, 0.6, 0.1, 0.83).mul(turf.creekChop).mul(0.4));
+    }
     if (reflection) {
-      const wave = (size, run, cross, shift) => texture(ripples, P.sub(vec2(time.mul(run), time.mul(cross))).div(size).add(shift)).xy.mul(2).sub(1);
       const gust = smoothstep(-0.5, 0.6, texture(ripples, P.div(90).sub(vec2(time.mul(0.01), 0))).x.mul(2).sub(1)).mul(0.7).add(0.4);
       const chop = wave(17, 0.9, 0.25, 0).add(wave(11, 0.6, -0.5, 0.37)).add(wave(4.3, 0.75, 0.2, 0.71).mul(0.55));
-      s = own.mul(wide.mul(0.5).oneMinus()).add(chop.mul(gust).mul(turf.chop).mul(wide));
+      s = mix(s, own.mul(0.5).add(chop.mul(gust).mul(turf.chop)), wide);
     }
     slope = along.mul(s.x).add(aside2.mul(s.y)).add(ring);
     m.normalNode = normalize(transformNormalToView(normalize(vec3(slope.x.negate(), 1, slope.y.negate()))));
@@ -4870,6 +4879,12 @@ function streamMaterial(env, rocks = null, reflection = null) {
     .mul(smoothstep(0.02, 0.2, path)).mul(smoothstep(60, 15, distance(cameraPosition, positionWorld)))
     .mul(creek.murk.oneMinus()).mul(creek.sun).mul(0.35);
   let water = bed.mul(through).mul(dancing.add(1)).add(glow.mul(through.oneMinus()));
+  const small = fresh ? (wide ? wide.oneMinus() : float(1)) : null, day = creek.sun.mul(0.7).add(0.3);
+  if (fresh) {
+    // (murky: the bed shows at the edges only)
+    const clear = exp(vec3(3.2, 2.6, 4.2).mul(path).negate());
+    water = mix(water, bed.mul(clear).mul(dancing.mul(0.5).add(1)).add(turf.creek.mul(day).mul(clear.oneMinus())), small);
+  }
   if (reflection) {
     const clear = exp(vec3(2.6, 1.7, 1.5).mul(path).negate());
     water = mix(water, bed.mul(clear).add(turf.river.mul(creek.sun.mul(0.7).add(0.3)).mul(clear.oneMinus())), wide);
@@ -4880,6 +4895,20 @@ function streamMaterial(env, rocks = null, reflection = null) {
   m.colorNode = vec3(0.34, 0.39, 0.33).mul(foam);
   m.opacityNode = attribute('dir', 'vec4').z;
   m.emissiveNode = water.mul(fresnel.oneMinus()).mul(foam.oneMinus());
+  if (fresh) {
+    // Each ripple a little mirror: the sky, or the bank where it tips away from the eye - and far more of
+    // either than of the water as it's looked along
+    const flat = normalize(toEye.xz.add(1e-5)), down = toEye.y.clamp(0, 1);
+    const away = dot(broad.add(slope.sub(broad).mul(0.25)), flat).negate();
+    // (looked down on, more of them show the bank)
+    const tip = turf.creekTip.sub(down.sub(0.25).max(0).mul(0.3));
+    const sky = smoothstep(tip.add(0.022), tip.sub(0.022), away);
+    // (the sky is pale low down and bluer high up, where a ripple tipped to you looks)
+    const high = smoothstep(-0.05, 0.9, down.sub(dot(slope, flat).negate().mul(2.2)));
+    const shine = pow(down.oneMinus(), 2.8).mul(0.95).add(0.04);
+    const seen = mix(turf.creekBank, mix(turf.creekSky, turf.creekHigh, high), sky).mul(day);
+    m.emissiveNode = m.emissiveNode.mul(small.mul(shine).oneMinus()).add(seen.mul(shine).mul(small).mul(foam.oneMinus()));
+  }
   if (reflection) {
     const mirror = reflection.sample(reflection.uvNode.add(vec2(slope.x.sub(ring.x), ring.y.sub(slope.y)).mul(turf.riverWobble)).add(vec2(ring.x, ring.y.negate()).mul(0.09).clamp(-0.12, 0.12)));
     const sky = vec3(0.42, 0.52, 0.62).mul(creek.sun.mul(0.7).add(0.3));
