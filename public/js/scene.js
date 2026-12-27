@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, texture, uv, vec2, vec3, float, mix, clamp, smoothstep, dot, distance, normalize, sin, cos, abs, atan,
-  positionWorld, cameraPosition, instancedBufferAttribute, PI, normalMap, time, reflector, normalView, positionViewDirection, pow,
+  positionWorld, cameraPosition, instancedBufferAttribute, PI, normalMap, time, reflector, normalView, cameraViewMatrix, positionViewDirection, pow,
   uniform, select, fwidth, normalWorld, attribute, fract, floor, step, max, length, positionLocal, transformNormalToView,
   output, exp, vec4, fog, positionView, pass, mrt, screenUV, positionGeometry, log2,
   viewportSharedTexture, If, sqrt, min,
@@ -20,6 +20,8 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { noise, pointInPoly } from './course.js';
 import { ToonForest } from './toontrees.js';
 import { Forest, treesFromCanopy, assignSpecies, addMappedTrees, addTreeAreas, fade, impostorLight } from './trees.js';
+import { isConifer } from './trees.js';
+import { farWoods } from './farwoods.js';
 import { treesFromPhoto, removeTrees, treeRegion, holeDistance, nearHoles, replaceOffSpecies } from './treeplace.js';
 import { tuftGeometry, reedGeometry, rushGeometry, grassMaterial, grassMesh, grassWind, addBend, NATIVE_KINDS, nativeClumpGeometry, SHARED_INSTANCES } from './grass.js';
 import { MOW_WIDTH, mowIndex } from './mowing.js';
@@ -75,6 +77,9 @@ const hazeColour = () => {
 };
 // (the haze nearer by, over the course's own few hundred metres: the newer look, see look.js)
 const nearHaze = (d) => air.amount.mul(float(1).sub(exp(d.div(air.reach).negate())));
+// (the far land's photos have their own shade in them: lit again by the slope alone, a hillside facing
+// away from the sun came out nearly black)
+const landNormal = () => normalize(mix(normalView, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz, turf.landFlat));
 function hazed(material) {
   material.fog = false;
   material.outputNode = Fn(() => {
@@ -359,6 +364,7 @@ export class CourseScene {
     this.farField = farland ? farHeights(course, farland) : null;
     if (!farland) haze.half.value = 1e6; // (no distant land, so no far edge to fade out)
     this.farLayers = null;
+    this.surroundMesh = null;
     this.farData = farland;
     this.s2Gain = null;
 
@@ -464,7 +470,10 @@ export class CourseScene {
     this.photoRaster = null;
     this.pendingTrees = removeTrees(this.pendingTrees, course.removedTrees);
     // (not kilometres of forest up the mountains: only out to a couple of hundred metres from the holes)
+    const found = this.pendingTrees;
     this.pendingTrees = nearHoles(this.pendingTrees, holeDistance(course.holes.map((hh) => hh.path)));
+    const kept = new Set(this.pendingTrees);
+    this.farTrees = look.on ? found.filter((t) => !kept.has(t)) : []; // (drawn as far woods: plantFarWoods)
     // No trunks on roads or cart paths (mapped, or seen in the photo) or standing in a pond or
     // stream: crowns found from above often hang over one. Such a tree moves to the nearest clear
     // spot within 3 m, or goes. (The trees the player placed one by one stay where they were put,
@@ -1531,12 +1540,13 @@ export class CourseScene {
     }
     g.computeVertexNormals();
     const mat = new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 1, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.3 });
-    if (look.on) mat.colorNode = landTone(texture(tex).rgb);
+    if (look.on) { mat.colorNode = landTone(texture(tex).rgb); mat.normalNode = landNormal(); }
     if (this.quality?.toon) { mat.map = null; mat.colorNode = toonLand(); }
     const mesh = new THREE.Mesh(g, this.farField || look.on ? hazed(mat) : mat); // (the newer look's haze would end at the course's edge)
     mesh.receiveShadow = true;
     this.courseGroup.add(mesh);
     this.surroundRect = [x0, z0, x1, z1];
+    this.surroundMesh = mesh;
     this.surroundCanvas = canvas; // (kept for exporting: export-unreal.js)
   }
 
@@ -1778,6 +1788,7 @@ export class CourseScene {
         }
         return look.on ? landTone(col) : col;
       })();
+      if (look.on) mat.normalNode = landNormal();
     } else mat.color.set(0x66704f);
     if (this.quality?.toon) mat.colorNode = toonLand();
     const mesh = new THREE.Mesh(g, hazed(mat));
@@ -2489,6 +2500,7 @@ export class CourseScene {
         t.d = d;
       }
       trees.sort((a, b) => a.d - b.d);
+      if (look.on && this.farTrees) this.farTrees.push(...trees.slice(max));
       trees.length = max;
     }
     // (the cartoon style's round toy trees, or the real ones)
@@ -2501,6 +2513,7 @@ export class CourseScene {
     const osm = extra.length ? ` (${extra.join(', ')})` : '';
     await progress('trees-place', 'Planting trees', 0, 0, `${trees.length.toLocaleString()} trees${osm}`);
     this.forest.build(trees, (x, z) => course.heightAt(x, z), (m) => this.applyEnvIntensity(m));
+    if (look.on && !this.quality?.toon) this.plantFarWoods(course, trees, clear);
     this.paintCanopy(trees, course);
     // (undergrowth along the edges of dense woods: in the rough, clear of paths and mown grass)
     this.forest.buildShrubs((x, z) => course.heightAt(x, z), (x, z) => ROUGH.has(this.fastSurface(x, z)) && !this.nearPath(x, z, 1.5) && !this.nearMown(x, z, 2) && !this.nearSand(x, z, 1.5) && (!look.on || clear(x, z)), (m) => this.applyEnvIntensity(m));
@@ -2512,6 +2525,48 @@ export class CourseScene {
     for (const t of trees) index.add(t);
     this.treeCount = trees.length;
     this.trees = index;
+  }
+
+  // The woods beyond the holes: the trees found on the course but too far from its holes to be played
+  // round, and those the far land's photo shows (farwoods.js)
+  plantFarWoods(course, trees, clear) {
+    const most = { high: 70000, balanced: 45000, performance: 15000 }[this.quality?.tier] ?? 45000, own = this.farTrees || [];
+    this.farTrees = null;
+    replaceOffSpecies(own, course.treesOff, this.treeRegion);
+    const every = Math.max(1, own.length / (most * 0.5)), list = [];
+    for (let k = 0; k < own.length; k += every) { const t = own[Math.floor(k)], y = course.heightAt(t.x, t.z); if (y !== null) list.push({ x: t.x, z: t.z, y, h: t.h, kind: t.kind }); }
+    // (inside the course's square, only where no tree stands within 6 m, clear of paths and well away from the holes)
+    const near = new Set(), key = (x, z) => Math.floor(x / 6) * 100003 + Math.floor(z / 6), away = holeDistance(course.holes.map((h) => h.path));
+    for (const t of [...trees, ...list]) near.add(key(t.x, t.z));
+    const open = (x, z) => (!away || away(x, z) > 190) && !near.has(key(x, z)) && course.heightAt(x, z) !== null && [null, 'rough', 'deeprough', 'oob'].includes(course.surfaceAt(x, z) || null) && clear(x, z);
+    const F = this.farField, L = this.farLayers?.[0];
+    if (F && L?.tex.image?.width && course.autoTrees !== false) {
+      list.push(...farWoods({
+        photo: { image: L.tex.image, cx: F.cx, cz: F.cz, half: L.half }, bounds: course.bounds, groundAt: this.landDrawn(), open, kinds: trees.map((t) => t.kind),
+        broad: (k) => !isConifer(k), mountain: this.treeRegion === 'mountain', most: most - list.length,
+      }));
+    }
+    this.forest.buildFar(list, hazed, (m) => this.applyEnvIntensity(m));
+  }
+
+  // The height of the land beyond the course as its meshes have it (coarser than groundBeyond, so a
+  // tree put at the true height would float over a dip or sink in a bank)
+  landDrawn() {
+    const F = this.farField, grids = [];
+    if (this.surroundMesh && this.surroundRect) { const [x0, z0, x1, z1] = this.surroundRect; grids.push([this.surroundMesh, (x) => (x - x0) / (x1 - x0), (z) => (z - z0) / (z1 - z0)]); }
+    const un = (c) => (x) => { const u = (x - c) / F.half; return (Math.sign(u) * Math.sqrt(Math.abs(u)) + 1) / 2; };
+    grids.push([this.farLand, un(F.cx), un(F.cz)]);
+    return (x, z) => {
+      const own = this.course.heightAt(x, z);
+      if (own !== null) return own;
+      for (const [mesh, U, V] of grids) {
+        const p = mesh.geometry.attributes.position, N = Math.round(Math.sqrt(p.count)) - 1, u = U(x) * N, v = (1 - V(z)) * N;
+        if (!(u >= 0 && v >= 0 && u < N && v < N)) continue;
+        const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, at = (di, dj) => p.getY((j + dj) * (N + 1) + i + di);
+        return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b;
+      }
+      return this.groundBeyond(x, z);
+    };
   }
 
   // Shrubs, flower beds and ornamental grasses (plants.js): along woods edges and under the trees,
@@ -2824,7 +2879,7 @@ export class CourseScene {
       this.hemi.color.lerp(c.setRGB(...light.cloudy), grey);
       turf.sunny.value = 0.6 * (1 - grey); turf.cloudy.value = grey;
       this.renderer.toneMappingExposure *= 1 - (1 - light.exposure) * S(elev, 25, 62);
-      fc.lerp(c.set(light.fog).multiplyScalar(0.55 + 0.45 * dim), (1 - low * 0.6) * (1 - cloud * 0.5));
+      fc.lerp(c.set(place.fog).multiplyScalar(0.55 + 0.45 * dim), (1 - low * 0.6) * (1 - cloud * 0.5));
       fc.lerp(c.set(0xb9bdb8).multiplyScalar(0.55 + 0.45 * dim), grey * 0.8);
     }
     haze.sunDir.value.copy(SUN_DIR);

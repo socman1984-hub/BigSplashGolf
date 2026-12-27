@@ -262,7 +262,11 @@ const REDRAWN = {
   pine: ['ponderosa', 'ponderosa'], loblolly: ['loblolly', 'ponderosa'], ponderosa: ['ponderosa', 'ponderosa'], douglasfir: ['loblolly', 'ponderosa'], spruce: ['douglasfir', 'spruce'], hemlock: ['douglasfir', 'spruce'],
 };
 const TALL = new Set(['pine', 'loblolly', 'ponderosa', 'douglasfir']), NARROW = new Set(['spruce', 'hemlock']);
+// (which of the species the Unreal game has as conifers)
+export const isConifer = (k) => TALL.has(k) || NARROW.has(k) || ['redcedar', 'juniper', 'holly', 'cypress', 'baldcypress'].includes(k);
 const DOMES = [['dome', 11], ['low', 12], ['airy', 13], ['dome', 14], ['airy', 15], ['low', 16], ['dome', 17]];
+// (a young broadleaf tree is slender: the Unreal game's small ones are saplings, not little domes)
+const slim = (md, h) => (md.drawn && !md.drawn.cone && !TALL.has(md.v.kind) ? Math.min(1, 0.6 + 0.4 * Math.max(0, (h - 8) / 7)) : 1);
 const drawnShapes = new Map();
 function drawnModel(v, n) {
   const [leaf, bark] = REDRAWN[v.kind];
@@ -454,7 +458,7 @@ const farSpots = (p, dist) => {
   return { spot: mix(at(k), at(k.add(1)), smoothstep(0.25, 0.75, l.sub(k))), far: smoothstep(60, 170, dist), lift: smoothstep(150, 600, dist).mul(0.42).add(0.58) };
 };
 // (lighter the further off, as the sunlit leaves count for more)
-const farLight = ({ spot, far, lift }, gain) => mix(vec3(1), gain.mul(lift).mul(mix(float(1), spot.mul(spot).mul(2.3).add(0.23), turf.spark)), far);
+const farLight = ({ spot, far, lift }, gain, spark = 1) => mix(vec3(1), gain.mul(lift).mul(mix(float(1), spot.mul(spot).mul(2.3).add(0.23), turf.spark.mul(spark))), far);
 // A leaf's colour: its picture (summer green for aspens), a richer green (not for raw pictures,
 // drawn in their true colours: moss, flowers and fruit must stay grey, white and red), shaded
 // inside the crown
@@ -642,7 +646,9 @@ class LitSpriteMaterial extends THREE.MeshPhysicalNodeMaterial {
   setupPositionView(builder) { return THREE.SpriteNodeMaterial.prototype.setupPositionView.call(this, builder); }
 }
 
-function impostorMaterial(atlas, attrs) {
+// (hazed: for the woods beyond the course, which are far off for good - one picture each instead of four
+// blended, and the far land's own haze)
+function impostorMaterial(atlas, attrs, hazed = null) {
   // (alpha to coverage: the edges of the pictures are smoothed by the multisampling instead of
   // cut hard, so they don't sparkle as you move)
   const m = new LitSpriteMaterial({ transparent: false, alphaTest: 0.5, alphaToCoverage: true, roughness: 0.82, metalness: 0, specularIntensity: 0.12 });
@@ -669,7 +675,8 @@ function impostorMaterial(atlas, attrs) {
   // trees vanished - and came back when you moved close enough for the 3D tree
   const row = floor(data.x.add(0.5).div(COLS)), col = floor(data.x.sub(row.mul(COLS)).add(0.5));
   const frameUv = (a, e) => vec2(col.mul(FRAMES).add(e.mul(AZ)).add(a).add(uv().x).div(FRAMES * COLS), row.add(uv().y.oneMinus()).div(attrs.rows));
-  const pick = (tex) => mix(
+  const a = az.add(0.5).floor(), near1 = frameUv(a.greaterThan(AZ - 0.5).select(float(0), a), floor(fe.add(0.5)));
+  const pick = (tex) => hazed ? texture(tex, near1) : mix(
     mix(texture(tex, frameUv(a0, e0)), texture(tex, frameUv(a1, e0)), w),
     mix(texture(tex, frameUv(a0, e1)), texture(tex, frameUv(a1, e1)), w), we);
   // The pictures sit on transparent black, so smaller (mipmapped) versions are darkened at the
@@ -683,7 +690,7 @@ function impostorMaterial(atlas, attrs) {
   const spots = look.on ? farSpots(vec3(uv().mul(size), data.y.mul(9)), length(cameraPosition.sub(center))) : null;
   // (the spots also break up the crown's outline)
   const cover = c.a.mul(1.6).mul(lod.mul(0.45).add(1));
-  const albedo = vec4(look.on ? c.rgb.div(max(c.a, 0.02)).min(1) : c.rgb.div(max(c.a, 0.02)), clamp(spots ? cover.sub(spots.spot.oneMinus().mul(0.6).mul(spots.far)) : cover, 0, 1));
+  const albedo = vec4(look.on ? c.rgb.div(max(c.a, 0.02)).min(1) : c.rgb.div(max(c.a, 0.02)), clamp(spots ? cover.sub(spots.spot.oneMinus().mul(hazed ? 0.25 : 0.6).mul(spots.far)) : cover, 0, 1));
   const nv = n.rgb.div(max(n.a, 0.02)).mul(2).sub(1);
   // Baked normals are in the picture's camera frame; turn them into the world, then the view
   const f = local, r = normalize(cross(vec3(0, 1, 0), f).add(vec3(1e-4, 0, 0))), u = cross(f, r);
@@ -691,9 +698,10 @@ function impostorMaterial(atlas, attrs) {
   const cy = cos(yaw), sy = sin(yaw);
   const nw = vec3(nl.x.mul(cy).add(nl.z.mul(sy)), nl.y, nl.z.mul(cy).sub(nl.x.mul(sy)));
   m.normalNode = normalize(cameraViewMatrix.mul(vec4(nw, 0)).xyz);
-  const tint = vec3(data.z, data.w, data.z.add(data.w).mul(0.45)), leaf = spots ? fresh(albedo.rgb).mul(tint).mul(farLight(spots, turf.farLeaf)) : fresh(albedo.rgb).mul(tint);
+  const tint = vec3(data.z, data.w, data.z.add(data.w).mul(0.45)), leaf = spots ? fresh(albedo.rgb).mul(tint).mul(farLight(spots, turf.farLeaf, hazed ? 0.4 : 1)) : fresh(albedo.rgb).mul(tint);
   m.colorNode = vec4(leaf, albedo.a);
   m.emissiveNode = leafGlow(leaf, toCam.negate());
+  if (hazed) return hazed(m);
   m.maskNode = seeThroughMask(positionWorld);
   m.fog = true;
   return m;
@@ -737,6 +745,37 @@ export class Forest {
     this.models = models;
   }
 
+  // Which variant a tree is drawn as: of its own species, or of the one the Unreal game draws it as
+  shownAs(t) {
+    const as = t.kind === 'juniper' && t.h > 5 ? 'spruce' : t.kind === 'redcedar' && t.h > 5 ? 'pine' : null;
+    if (!look.on || !as) return t.variant;
+    const pool = this.models.map((md, i) => i).filter((i) => this.models[i].v.kind === as);
+    return pool.length ? pool[Math.floor(hash(t.x, t.z, 3.1) * pool.length)] : t.variant;
+  }
+
+  // The woods beyond the course (farwoods.js), all of them pictures: [{ x, z, y, h, kind }]. They never
+  // change, so they're handed over once and drawn in one go. hazed: the far land's haze (scene.js)
+  buildFar(list, hazed, envApply = () => {}) {
+    if (this.far) { this.group.remove(this.far); this.far.material.dispose(); this.far = null; }
+    if (!list.length) return;
+    const n = list.length, center = new Float32Array(n * 3), size = new Float32Array(n * 2), data = new Float32Array(n * 4), byKind = new Map();
+    this.models.forEach((md, i) => { if (!byKind.has(md.v.kind)) byKind.set(md.v.kind, []); byKind.get(md.v.kind).push(i); });
+    list.forEach((t, i) => {
+      const pool = byKind.get(t.kind) || [0];
+      t.variant = pool[Math.floor(hash(t.x, t.z, 3.1) * pool.length)];
+      const vi = this.shownAs(t), md = this.models[vi], { v, near } = md.drawn || md, s = t.h / near.height, wide = s * slim(md, t.h) * (0.85 + 0.3 * hash(t.x, t.z, 5.3)), vt = v.tint || [1, 1, 1];
+      center.set([-t.x, t.y - 0.4 + t.h / 2, t.z], i * 3);
+      size.set([near.size * wide, near.size * s], i * 2);
+      data.set([vi, hash(t.x, t.z, 2.9) * Math.PI * 2, (0.82 + 0.3 * hash(t.x, t.z, 6.1)) * vt[0], (0.9 + 0.18 * hash(t.x, t.z, 8.3)) * vt[1]], i * 4);
+    });
+    const of = (a, k) => new THREE.InstancedBufferAttribute(a, k);
+    this.far = new THREE.Sprite(impostorMaterial(this.atlas, { center: of(center, 3), size: of(size, 2), data: of(data, 4), V: this.atlas.V, rows: this.atlas.rows }, hazed));
+    envApply(this.far.material);
+    this.far.count = n;
+    this.far.frustumCulled = false;
+    this.group.add(this.far);
+  }
+
   // trees: [{ x, z, h, r, kind, edge? }]; heightAt(x, z) for the ground
   build(trees, heightAt, envApply = () => {}) {
     this.group.clear();
@@ -750,11 +789,7 @@ export class Forest {
       const pool = fit.length ? fit : options.length ? options : [0];
       t.variant = pool[Math.floor(hash(t.x, t.z, 3.1) * pool.length)];
       // (show: the one it's drawn as - a juniper as tall as a tree as a spruce, like the Unreal game's)
-      t.show = t.variant;
-      if (look.on && t.kind === 'juniper' && t.h > 7) {
-        const firs = this.models.map((md, i) => i).filter((i) => this.models[i].v.kind === 'spruce');
-        t.show = firs[Math.floor(hash(t.x, t.z, 3.1) * firs.length)];
-      }
+      t.show = this.shownAs(t);
       byVariant[t.show].push(t);
     }
     this.trees = trees;
@@ -771,7 +806,7 @@ export class Forest {
         // Each tree its own height, spread, lean and turn
         const sy = t.h / near.height;
         const spread = 0.92 + 0.16 * hash(t.x, t.z, 5.3), wide = (m, s, lo, hi) => Math.min(s * hi, Math.max(s * lo, t.r / Math.max(0.1, m.crown))) * spread;
-        const sxz = md.drawn ? wide(near, sy, 0.85, 1.12) : wide(near, sy, 0.7, 1.5);
+        const sxz = md.drawn ? wide(near, sy, 0.85, 1.12) * slim(md, t.h) : wide(near, sy, 0.7, 1.5);
         const sx = sxz * (0.9 + 0.2 * hash(t.x, t.z, 7.7)), sz = sxz * (0.9 + 0.2 * hash(t.x, t.z, 9.1));
         const rot = hash(t.x, t.z, 2.9) * Math.PI * 2;
         const lean = (hash(t.x, t.z, 4.4) - 0.5) * 0.06;
