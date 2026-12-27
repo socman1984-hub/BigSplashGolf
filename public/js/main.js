@@ -8,6 +8,7 @@ import { exportForUnreal } from './export-unreal.js';
 import { CourseScene } from './scene.js';
 import { simulateShot, LIE_EFFECT, puttSpeed, SURFACE_NAMES } from './physics.js';
 import { loadJolt, CollisionWorld } from './collision.js';
+import { look } from './look.js';
 import { PRESETS as WEATHER, fetchLiveWeather, wetness, gustFor, TIMES, timeHour, sunAt, daylight, dayOfYear, clockText } from './weather.js';
 import { PRACTICE_AREAS, makePractice } from './practice.js';
 import { BLAST_LEVELS } from './blast.js';
@@ -1214,7 +1215,9 @@ async function setupWeather() {
 // chosen time (solar time; the game keeps to daylight)
 function setupSun() {
   const loc = courseLocation();
-  const lat = loc.lat ?? 40, day = dayOfYear();
+  // (the newer look: midsummer's day whatever the date, as the Unreal game: green trees in a December
+  // sun, 15 degrees up at noon in Banff, looked dull and dark; not Cartoon, whose colours are its own)
+  const lat = loc.lat ?? 40, day = !look.on || scene.quality?.toon ? dayOfYear() : lat < 0 ? 355 : 172;
   S.sun = { lat, lon: loc.lon, northDeg: loc.northDeg, day, day0: daylight(lat, day) };
   S.sun.hour = timeHour(S.settings.time || 'midday', lat, loc.lon, day);
   applySun();

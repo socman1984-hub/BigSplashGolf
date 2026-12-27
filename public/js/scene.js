@@ -37,7 +37,7 @@ import { CreekSound } from './creek-sound.js';
 import { pondDepthMap, depthUv, ripples, rippleSlope, addRipple, PondLife, Splashes, pondAbsorb, pondGlow } from './pond.js';
 import { OceanWaves } from './ocean.js';
 import { steadyShadows } from './lean.js';
-import { look, turf, light, air, place, setPlace, loadTurf, sunBehind, underCloud, underCloudMown, turfDetail, turfNormal, roughPatches, mownPatches } from './look.js';
+import { look, turf, light, air, place, setPlace, loadTurf, sunBehind, underCloud, underCloudMown, turfDetail, turfNormal, roughPatches, mownPatches, landTone } from './look.js';
 
 // The course's mowing patterns (pattern numbers from mowing.js), read by the terrain shader
 const mowPattern = { fairway: uniform(1), green: uniform(3) };
@@ -103,6 +103,7 @@ const SURFACE_RGB = {
   native: [132, 124, 72],
 };
 // Surfaces that grow rough grass (tufts, the patch around a ball at rest)
+const TALL = new Set(['rough', 'deeprough', 'native']);
 const ROUGH = new Set(['rough', 'deeprough', 'native', 'oob']);
 // A steady 0..1 value for a spot on the course
 const hash01 = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
@@ -294,7 +295,8 @@ export class CourseScene {
     // over the spot you're looking at, see frame)
     const shade = cloudAlphaNode(this.sky, shadowDir(where.xyz, haze.sunDir, clouds.origin), time);
     let out = color.rgb.mul(float(1).add(clouds.veil.sub(shade).mul(0.6).mul(ground)));
-    out = out.add(bloom(color.rgb.mul(ground), 0.35, 0.25, 4).rgb);
+    // (no single pixel may count for more than 40: one runaway one would light up the woods round it)
+    out = out.add(bloom(color.rgb.min(40).mul(ground), 0.35, 0.25, 4).rgb);
     // Sun rays: the bright sky round the sun streaked out from it, so trees and cloud edges
     // in front of it cast shafts of light (only the sky near the sun takes part)
     const nearSun = smoothstep(0.3, 0.0, distance(screenUV, clouds.sunUv)).mul(ground.oneMinus());
@@ -1528,6 +1530,7 @@ export class CourseScene {
     }
     g.computeVertexNormals();
     const mat = new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 1, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.3 });
+    if (look.on) mat.colorNode = landTone(texture(tex).rgb);
     if (this.quality?.toon) { mat.map = null; mat.colorNode = toonLand(); }
     const mesh = new THREE.Mesh(g, this.farField || look.on ? hazed(mat) : mat); // (the newer look's haze would end at the course's edge)
     mesh.receiveShadow = true;
@@ -1772,7 +1775,7 @@ export class CourseScene {
           const edge = max(abs(u.x.sub(0.5)), abs(u.y.sub(0.5)));
           col = mix(col, texture(t.tex, u).rgb, float(1).sub(smoothstep(0.45, 0.5, edge)));
         }
-        return col;
+        return look.on ? landTone(col) : col;
       })();
     } else mat.color.set(0x66704f);
     if (this.quality?.toon) mat.colorNode = toonLand();
@@ -2786,7 +2789,7 @@ export class CourseScene {
       const grey = THREE.MathUtils.smoothstep(cloud, 0.35, 1);
       this.hemi.color.lerp(c.setRGB(...light.cloudy), grey);
       turf.sunny.value = 0.6 * (1 - grey); turf.cloudy.value = grey;
-      this.renderer.toneMappingExposure *= light.exposure;
+      this.renderer.toneMappingExposure *= 1 - (1 - light.exposure) * S(elev, 25, 62);
       fc.lerp(c.set(light.fog).multiplyScalar(0.55 + 0.45 * dim), (1 - low * 0.6) * (1 - cloud * 0.5));
       fc.lerp(c.set(0xb9bdb8).multiplyScalar(0.55 + 0.45 * dim), grey * 0.8);
     }
@@ -3023,12 +3026,12 @@ export class CourseScene {
       const gold = place.straw + (1 - place.straw) * THREE.MathUtils.smoothstep(straw, 0.44, 0.8), mix2 = (a, b) => (a + (b - a) * gold) * v;
       c.setRGB(mix2(0.21, place.gold[0]), mix2(0.33, place.gold[1]), mix2(0.045, place.gold[2]));
       // (wildflowers, white and lavender, in patches in the greener parts)
-      if (place.flowers && noise(x * 0.09 + 21, z * 0.09 + 13) > 0.02 && Math.random() < 0.45 * (1 - gold * 0.8)) {
-        const lilac = Math.random() < 0.4;
-        c.setRGB(lilac ? 0.66 : 1, lilac ? 0.48 : 1, lilac ? 1 : 0.92);
-        return { kind: 4, h: 0.45 + Math.random() * 0.25 };
+      const bed = noise(x * 0.09 + 21, z * 0.09 + 13);
+      if (place.flowers && bed > 0.02 && Math.random() < (bed > 0.12 && place.beds || 0.45 * place.flowers * (1 - gold * 0.8))) {
+        c.setRGB(...(Math.random() < 0.4 ? place.bloom : [1, 1, 0.92]));
+        return { kind: 4, h: (0.45 + Math.random() * 0.25) * Math.sqrt(place.tall) };
       }
-      return { kind: kind === 1 && Math.random() > gold ? 2 : kind, h: h * (0.55 + 0.35 * gold) };
+      return { kind: kind === 1 && Math.random() > gold ? 2 : kind, h: h * (0.55 + 0.35 * gold) * place.tall };
     }
     c.setRGB(col[0] * tint[0] * v, col[1] * tint[1] * v, col[2] * tint[2] * v * 0.92, THREE.SRGBColorSpace);
     return { kind, h };
@@ -3046,37 +3049,71 @@ export class CourseScene {
   // (cells: only ones the course itself counts as native - checked once per cell, as that check
   // is slow - and then the quick per-metre look-up for paths, water and mapped features)
   nativeSpot(x, z) {
+    // (the newer look: deep rough and under the trees too, see tallGrass)
+    const G = this.tall;
+    if (G) {
+      const i = Math.floor((x - G.o.minX) / G.o.res), j = Math.floor((G.o.maxZ - z) / G.o.res);
+      const thick = i >= 0 && j >= 0 && i < G.o.w && j < G.o.h ? G.thick[j * G.o.w + i] : 0;
+      if (thick < 1) return Math.random() < thick && TALL.has(this.fastSurface(x, z)) && !this.nearPath(x, z, 1.5) && !this.nearSand(x, z, 1.5) && !this.nearMown(x, z, 1.5);
+    }
     return this.fastSurface(x, z) === 'native' && !this.nearPath(x, z, 1.5) && !this.nearSand(x, z, 1.5);
   }
 
+  // Where tall grass grows in the newer look, as in the Unreal game (derive-layers.js layer_native):
+  // the native areas, the deep rough, and under the trees' crowns (near the holes: not up a whole
+  // mountainside), thinner in those two. How thick per cell of the photo's overlay, 0..1
+  tallGrass(course, o) {
+    const thick = new Float32Array(o.codes.length), away = holeDistance(course.holes.map((hh) => hh.path));
+    for (let k = 0; k < thick.length; k++) {
+      if (o.codes[k] !== 2 && o.codes[k] !== 3) continue;
+      const s = course.surfaceAt(o.minX + ((k % o.w) + 0.5) * o.res, o.maxZ - (Math.floor(k / o.w) + 0.5) * o.res);
+      if (s === 'native') thick[k] = 1; else if (s === 'deeprough') thick[k] = 0.9;
+    }
+    for (const t of this.trees?.all || []) {
+      const r = ((t.coneR ?? t.rh ?? 0) * 0.85) / o.res;
+      if (!(r > 0) || away(t.x, t.z) > 80) continue;
+      const ci = (t.x - o.minX) / o.res, cj = (o.maxZ - t.z) / o.res;
+      for (let j = Math.max(0, Math.floor(cj - r)); j <= Math.min(o.h - 1, cj + r); j++) for (let i = Math.max(0, Math.floor(ci - r)); i <= Math.min(o.w - 1, ci + r); i++) {
+        if ((i + 0.5 - ci) ** 2 + (j + 0.5 - cj) ** 2 <= r * r) thick[j * o.w + i] = Math.max(thick[j * o.w + i], 0.45);
+      }
+    }
+    return { o, thick };
+  }
+
   addNativeGrass(course, sat) {
+    this.tall = null;
     this.nativeTiles = null; this.nativeNear = null; this.nativeLite = null; // (their meshes go with the rest of the course)
     const o = sat?.overlay;
     if (!o || this.quality?.toon) return;
     const cells = [];
-    for (let k = 0; k < o.codes.length; k += 1) {
+    let area = 0; // (m², thinner places counting less)
+    if (look.on) {
+      this.tall = this.tallGrass(course, o);
+      this.tall.thick.forEach((v, k) => { if (v) { cells.push(k); area += v * o.res * o.res; } });
+    } else for (let k = 0; k < o.codes.length; k += 1) {
       if (o.codes[k] !== 3) continue;
       const x = o.minX + ((k % o.w) + 0.5) * o.res, z = o.maxZ - (Math.floor(k / o.w) + 0.5) * o.res;
       if (course.surfaceAt(x, z) === 'native') cells.push(k);
     }
     if (!cells.length) return;
+    if (!look.on) area = cells.length * o.res * o.res;
     this.nativeSample = sat.sample;
     // About one clump per 1.1 m², capped so huge native areas stay fast
-    const want = Math.min(150000, Math.round((cells.length * o.res * o.res) / 1.1)) * (this.quality?.native ?? 1) | 0;
+    const want = Math.min(look.on ? 220000 : 150000, Math.round(area / 1.1)) * (this.quality?.native ?? 1) | 0;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
     const up = new THREE.Vector3(0, 1, 0);
     // (in 160 m tiles, so the parts behind and beside the camera are skipped: big enough that a
     // course full of tall grass is a few dozen draws, not hundreds, which cost far more than the
     // clumps themselves)
     const FAR = NATIVE_FAR_TILE, farTiles = new Map();
-    for (let tries = 0, n = 0; tries < want * 3 && n < want; tries++) {
+    for (let tries = 0, n = 0; tries < want * (look.on ? 4 : 3) && n < want; tries++) {
       const k = cells[Math.floor(Math.random() * cells.length)];
       const x = o.minX + ((k % o.w) + Math.random()) * o.res, z = o.maxZ - (Math.floor(k / o.w) + Math.random()) * o.res;
       if (!this.nativeSpot(x, z) || Math.random() < this.bareAt(x, z) * 0.8) continue;
       const y = course.heightAt(x, z);
       if (y === null) continue;
       const { kind, h: h0 } = this.nativeClump(x, z, this.nativeColour(x, z), c), h = h0 * (this.grassScale?.native ?? 1);
-      const wide = 1.1 + Math.random() * 0.7;
+      const wide = (1.1 + Math.random() * 0.7) * (look.on ? Math.sqrt(place.tall) : 1);
       q.setFromAxisAngle(up, Math.random() * 6.28);
       m.compose(p.copy(T(x, y - 0.03, z)), q, sc.set(wide, h, wide * (0.85 + Math.random() * 0.3)));
       const fk = `${Math.floor(x / FAR)},${Math.floor(z / FAR)}`;
@@ -3107,10 +3144,9 @@ export class CourseScene {
     // the camera every frame (nativeNearMaterial): every clump out to 22 m, then fewer and fewer,
     // each growing up out of the ground as it comes in, none past 44 m. So the dense patch moves
     // smoothly with you, wherever you go. Only the tiles in reach are drawn (updateNativeTiles).
-    const area = cells.length * o.res * o.res;
-    const N = Math.min(700000, Math.round(area * 5 * (this.quality?.native ?? 1)));
+    const N = Math.min(look.on ? 1000000 : 700000, Math.round(area * (look.on ? 5 / place.tall : 5) * (this.quality?.native ?? 1)));
     const TILE = 24, tiles = new Map();
-    for (let tries = 0, n = 0; tries < N * 2 && n < N; tries++) {
+    for (let tries = 0, n = 0; tries < N * (look.on ? 4 : 2) && n < N; tries++) {
       const k = cells[Math.floor(Math.random() * cells.length)];
       const x = o.minX + ((k % o.w) + Math.random()) * o.res, z = o.maxZ - (Math.floor(k / o.w) + Math.random()) * o.res;
       if (!this.nativeSpot(x, z) || Math.random() < this.bareAt(x, z) * 0.8) continue;
@@ -3133,7 +3169,7 @@ export class CourseScene {
         const n = list.length / 7;
         const mats = new Float32Array(n * 16), cols = new Float32Array(n * 3), orig = new Float32Array(n * 4);
         for (let j = 0; j < n; j++) {
-          const [x, y, z, h, r, gg, b] = list.slice(j * 7, j * 7 + 7), wide = 0.9 + Math.random() * 0.6;
+          const [x, y, z, h, r, gg, b] = list.slice(j * 7, j * 7 + 7), wide = (0.9 + Math.random() * 0.6) * (look.on ? Math.sqrt(place.tall) : 1);
           q.setFromAxisAngle(up, Math.random() * 6.28);
           m.compose(p.copy(T(x, y - 0.03, z)), q, sc.set(wide, h, wide * (0.85 + Math.random() * 0.3)));
           m.toArray(mats, j * 16);
