@@ -85,6 +85,22 @@ shapes, trees and settings, not its heights or photos), zipped: 4 bytes of its f
 
 "Download my data" needs no call of its own: `changes?since=0` is all of it, and the game unlocks it.
 
+## The website's My golf page
+
+`docs/my-golf.html` shows a player their own backup in a browser: scores and trends, rounds with scorecards,
+clubs, range games, and each hole's shots on a map. It asks for `/v1/changes` as the game does and unlocks it
+there, so only the token is sent. It can't save, change or delete: the server lets the site read those two
+calls (`siteReading` in `src/worker.js`) and refuses browsers anything else. The page's Content-Security-Policy
+lets it reach nothing but this server.
+
+- `docs/my-golf/round.js` reads a round's file, so a new version in `OTGHistory.cpp` needs it changed too.
+  `numbers.js` works things out as the game's history pages do.
+- `node --test test/page.test.js` reads rounds the game made (`test/rounds`) and compares every shot with the
+  game's own export.
+- With the server running on this PC, `node test/page_browser.js http://127.0.0.1:8787 pictures` tries the
+  page in Edge or Chrome at phone, tablet and desktop sizes, and `node test/page_site.js http://127.0.0.1:8787`
+  makes a made-up account and serves the page to look at.
+
 ## For later
 
 `round_results` has each round's scores in columns, for leaderboards and stats. Nothing reads it, and

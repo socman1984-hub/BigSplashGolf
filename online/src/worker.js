@@ -18,15 +18,34 @@ const PAGE_ITEMS = 50, PAGE_BYTES = 500_000;   // (the most in one answer to /ch
 
 export default {
   async fetch(request, env) {
+    const site = siteReading(request);
+    if (site && request.method === 'OPTIONS') return new Response(null, { status: 204, headers: site });
+    let r;
     try {
-      return await route(request, env);
+      r = await route(request, env);
     } catch (e) {
-      if (e instanceof Refused) return answer(e.status, { error: e.error, message: e.message });
-      console.error(e);
-      return answer(500, { error: 'server', message: 'Something went wrong on the server' });
+      if (e instanceof Refused) r = answer(e.status, { error: e.error, message: e.message });
+      else {
+        console.error(e);
+        r = answer(500, { error: 'server', message: 'Something went wrong on the server' });
+      }
     }
+    for (const [k, v] of Object.entries(site ?? {})) r.headers.set(k, v);
+    return r;
   },
 };
+
+// The website's My golf page (docs/my-golf.html) may read a backup from a browser: these two calls, from the
+// site and nowhere else (or, when this server runs on a PC for a test, from that PC). Nothing a browser sends
+// from any page can save, change or delete. null: not that
+const SITE = 'https://bigsplashgolf.com', READS = ['/v1/account', '/v1/changes'];
+function siteReading(request) {
+  const url = new URL(request.url), from = request.headers.get('origin') ?? '';
+  const testing = ['localhost', '127.0.0.1'].includes(url.hostname) && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(from);
+  const reads = request.method === 'GET' || (request.method === 'OPTIONS' && request.headers.get('access-control-request-method') === 'GET');
+  if (!reads || !READS.includes(url.pathname) || !(from === SITE || testing)) return null;
+  return { 'access-control-allow-origin': from, 'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'GET', 'access-control-max-age': '86400', vary: 'Origin' };
+}
 
 const ROUTES = {
   '/v1/account': { POST: createAccount, GET: withAccount(showAccount), DELETE: withAccount(deleteAccount) },

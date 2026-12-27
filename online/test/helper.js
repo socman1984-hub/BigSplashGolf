@@ -29,7 +29,7 @@ export async function start() {
   };
   const push = (code, ...items) => call('POST', '/v1/push', { code, body: { items } });
   const changes = (code, since = 0) => call('GET', `/v1/changes?since=${since}`, { code });
-  return { db, call, join, push, changes, stop: () => server.close() };
+  return { db, fetch: (url, o) => worker.fetch(url, o), call, join, push, changes, stop: () => server.close() };
 }
 
 // (a new code's token and the account's locked key, as the game makes them)

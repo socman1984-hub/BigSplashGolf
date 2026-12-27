@@ -1,0 +1,188 @@
+/* My golf: the sign-in and a player's own numbers. Phone first. */
+.my-golf .top { position: relative; background: #0d291f }
+.my-golf main { min-height: 70vh; padding-block: 32px 64px }
+.my-golf h1 { font-size: clamp(40px, 6vw, 64px) }
+.my-golf h2 { font-size: clamp(22px, 2.2vw, 28px); letter-spacing: -.04em; line-height: 1.15 }
+.my-golf h3 { font-size: 16px; letter-spacing: 0; display: flex; justify-content: space-between; gap: 12px }
+.my-golf main { --blue: #2f6db5; --orange: #c2631a; --field: #2f7a4d; font-size: 16px }
+
+/* signing in */
+.front { display: grid; gap: 28px }
+.intro { margin-top: 16px; max-width: 34em; color: var(--muted); font-size: 1.1em }
+.front fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 14px; justify-items: start }
+.front label[for=code] { font-weight: 700; font-size: 18px }
+.front input[type=text] { width: 100%; font: 600 clamp(15px, 4.4vw, 20px) Consolas, "SF Mono", monospace; letter-spacing: .03em; padding: 14px; border: 1px solid #8fa394; border-radius: 10px; color: var(--ink); background: white; text-transform: uppercase }
+.front input::placeholder { color: #93a398; opacity: 1 }
+.tick { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; padding-block: 4px }
+.tick input { width: 24px; height: 24px; margin: 1px 0 0; flex: none; accent-color: var(--link) }
+.tick small { display: block; color: var(--muted); font-size: 14px; line-height: 1.45 }
+.said-error { background: #fbe9dc; border-left: 3px solid var(--orange); padding: 12px 16px; width: 100% }
+.small { color: var(--muted); font-size: 14px }
+.small:empty { display: none }
+.promise p { margin-top: 10px; color: var(--muted); max-width: 40em }
+
+/* buttons and dropdowns: big enough for a thumb */
+.go { background: var(--ink); color: white; border-radius: 99px; min-height: 48px; padding: 0 20px; font-weight: 650 }
+.go:hover { background: #245b41 }
+.go.plain { background: white; color: var(--ink); border: 1px solid #a7b7a8 }
+.go.plain:hover { background: var(--alt) }
+.go:disabled { opacity: .45; cursor: default }
+.plain-link { color: var(--link); font-weight: 650; min-height: 44px; text-decoration: underline; text-underline-offset: .22em; text-decoration-thickness: 1px }
+.golf { display: grid; gap: 20px }
+.golf > *, .golf .pair > *, .hole-grid > *, .front > * { min-width: 0 }
+.golf-head { display: flex; justify-content: space-between; align-items: center; gap: 20px }
+.picks { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end }
+.pick { display: grid; gap: 4px; flex: 1 1 140px; max-width: 300px; min-width: 0; font-size: 14px; color: var(--muted) }
+.pick select { width: 100%; min-height: 46px; font: 600 16px "Segoe UI", system-ui, sans-serif; color: var(--ink); background: white; border: 1px solid #a7b7a8; border-radius: 10px; padding: 0 10px; text-overflow: ellipsis }
+
+/* panels, tiles */
+.panel { background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 20px }
+.panel > * + *, .round-title + .about { margin-top: 10px }
+.about { color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 60em }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px }
+.tile { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; line-height: 1.35; min-width: 0 }
+.tile span, .tile small { color: var(--muted); font-size: 14px }
+.tile b { font-size: 26px; letter-spacing: -.03em; line-height: 1.25 }
+.tile small { font-size: 13px; overflow-wrap: anywhere }
+.pair { display: grid; gap: 20px }
+.panel > .said { margin-bottom: 0; padding-left: 20px }
+.said li + li { margin-top: 8px }
+
+/* charts */
+.chart { position: relative; min-height: 60px }
+.chart svg, .side svg, .map svg { display: block; fill: none; stroke: none; width: auto; height: auto; touch-action: pan-y }
+.golf svg text { fill: var(--muted); font-size: 12px; stroke: none }
+.grid { stroke: #e3e9df; stroke-width: 1 }
+.cross { stroke: #8fa394; stroke-width: 1 }
+.line { stroke-width: 2.5; stroke: var(--field) }
+.line.s2 { stroke: var(--orange); stroke-dasharray: 7 4 }
+.dot { fill: var(--field); stroke: white; stroke-width: 1.5; opacity: .6 }
+.tip { position: absolute; top: 0; background: var(--ink); color: white; border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.4; pointer-events: none; white-space: nowrap }
+.tip span, .tip b { display: block }
+.none { color: var(--muted); padding-block: 20px }
+.legend { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--muted) }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -1px }
+.legend .dot-key { border-radius: 50%; background: var(--field); opacity: .6 }
+.legend .line-key { height: 0; width: 20px; border-radius: 0; border-top: 3px solid var(--field); vertical-align: 4px }
+.legend .line-key.s2 { border-top: 3px dashed var(--orange) }
+.bars { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px }
+.bars li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 15px }
+.bar-name { font-weight: 650 }
+.bar-words { color: var(--muted) }
+.track { flex: 0 0 100%; height: 14px; position: relative; background: #eef2ea; border-radius: 4px }
+.track i { position: absolute; display: block }
+.fill { top: 0; bottom: 0; background: var(--field); border-radius: 3px }
+.fill.up { background: var(--blue) }
+.fill.down { background: var(--orange) }
+.zero { top: -3px; bottom: -3px; width: 1px; background: #74857a }
+.range { top: 6px; height: 2px; background: var(--ink) }
+.range::before, .range::after { content: ""; position: absolute; top: -3px; height: 8px; width: 2px; background: var(--ink) }
+.range::after { right: 0 }
+.parts { display: flex; gap: 2px; height: 26px; margin-top: 14px }
+.parts i { flex: 0 1 0; min-width: 3px; border-radius: 3px }
+.m0 { background: #d9a21b } .m1 { background: #c8443a } .m2 { background: #c3cdc2 } .m3 { background: #7fa6d6 } .m4 { background: #2c4f91 }
+
+/* tables */
+.scroll { overflow-x: auto; overscroll-behavior-x: contain }
+.golf table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums }
+.golf th, .golf td { padding: 9px 8px; border-bottom: 1px solid #e3e9df; text-align: right; white-space: nowrap }
+.golf thead th { color: var(--muted); font-size: 13px; font-weight: 600 }
+.golf tr > :first-child { text-align: left; position: sticky; left: 0; background: white; padding-left: 0 }
+.golf tbody th { font-weight: 650 }
+.golf .narrow { max-width: 420px }
+.card th, .card td { text-align: center; padding: 7px 1px }
+.card tr > :first-child { max-width: 50px; overflow: hidden; text-overflow: ellipsis }
+.scroll + .scroll { margin-top: 18px }
+.mark { display: inline-grid; place-items: center; width: 23px; height: 23px; font-weight: 650 }
+.birdie, .eagle { border: 1.5px solid #c8443a; border-radius: 50% }
+.bogey, .double { border: 1.5px solid #4c78b8 }
+.eagle, .double { outline: 1.5px solid; outline-offset: 1.5px; transform: scale(.85) }
+.eagle { outline-color: #c8443a } .double { outline-color: #4c78b8 }
+
+/* rounds */
+.rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px }
+.rounds a { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; color: var(--ink); text-decoration: none; font-weight: 400 }
+.rounds a:hover { border-color: #6b9040; background: #fcfdf8 }
+.when, .more { color: var(--muted); font-size: 14px }
+.rounds b { font-size: 17px; line-height: 1.3; grid-column: 1; overflow-wrap: anywhere }
+.score { grid-area: 1 / 2 / 3 / 3; text-align: right; line-height: 1.1; display: grid; align-content: center; color: var(--muted) }
+.score strong { font-size: 26px; color: var(--ink) }
+.more { grid-column: 1 / -1 }
+.back { text-decoration: none }
+.round-title { font-size: clamp(28px, 4vw, 40px) !important }
+.round-title ~ div { margin-top: 18px }
+.round-title ~ div > * + * { margin-top: 20px }
+
+/* a hole and its shots */
+.hole-grid { display: grid; gap: 20px; margin-top: 14px }
+.hole > .about { margin-top: 12px }
+.hole > .picks .pick { flex-basis: 110px }
+.map { border-radius: 12px; overflow: hidden; background: #3c6b47 }
+.ground { fill: #3c6b47 }
+.on-rough { fill: #467850 } .on-native { fill: #7c7f4a } .on-woods { fill: #2c5237 } .on-fairway { fill: #5f9a61 } .on-tee { fill: #6da76d } .on-green { fill: #93c888 }
+.on-bunker { fill: #e8dbb2 } .on-water { fill: #3f7ca8 }
+.trees { stroke: #264a31; stroke-linecap: round; opacity: .75 }
+.yards { stroke: #ffffff2e; stroke-width: 1 }
+.golf svg .yards-text { fill: #ffffffb8 }
+.cup { fill: #16281d }
+.pole { stroke: white; stroke-width: 2 }
+.flag { fill: #e2483d }
+.under { stroke: #0b1f15a6; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round }
+.air, .roll { stroke: white; stroke-width: 2.25; stroke-linejoin: round }
+.roll { stroke-dasharray: 3 4 }
+.air.picked, .roll.picked { stroke: var(--lime); stroke-width: 3 }
+.end, .ball { fill: white; stroke: #0b1f15; stroke-width: 1.5 }
+.end.picked { fill: var(--lime) }
+.lost { stroke: #ff8f7d; stroke-width: 3 }
+.shadow { fill: #00000080 }
+.golf svg .num { fill: white; font-weight: 700; paint-order: stroke; stroke: #0b1f15; stroke-width: 3 }
+.golf svg .num.picked { fill: var(--lime) }
+.side { margin-top: 8px }
+.floor { stroke: #a7b7a8 }
+.arc { stroke: var(--field); stroke-width: 2.5 }
+.arc.faint { opacity: .35 }
+.play { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-top: 12px }
+.play .pick { max-width: 180px }
+.hole-map .small { margin-top: 10px }
+.shots { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line) }
+.shots button { width: 100%; display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; text-align: left; align-items: center; padding: 9px 8px; border-bottom: 1px solid var(--line); line-height: 1.35 }
+.shots button:hover { background: #f3f6ee }
+.shots [aria-pressed=true] { background: #eef6cf; box-shadow: inset 3px 0 #6b9040 }
+.shots small { display: block; color: var(--muted); font-size: 14px }
+.to { text-align: right }
+.facts h4 { margin: 18px 0 8px; font-size: 16px }
+.facts dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px }
+.facts dt { color: var(--muted); font-size: 13px }
+.facts dd { margin: 0; font-weight: 650 }
+
+@media (min-width: 640px) {
+  .pick { flex: 0 1 170px }
+  .card th, .card td { padding: 9px 8px }
+  .card tr > :first-child { max-width: 160px }
+  .mark { width: 27px; height: 27px }
+}
+@media (min-width: 760px) {
+  .pair, .games { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
+  .hole-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: start }
+  .bars li { display: grid; grid-template-columns: 9em 1fr 11em; align-items: center }
+  .track { order: 1 } .bar-words { order: 2 }
+  .pair .bars li { grid-template-columns: 8em 1fr 8em }
+  .panel { padding: 26px }
+}
+@media (min-width: 1000px) {
+  .front { grid-template-columns: 1fr 1fr; gap: 28px 6%; padding-block: 40px; align-items: start }
+  .front form { grid-area: 1 / 2 / 3 / 3 }
+}
+@media (max-width: 759px) { .games { display: grid; gap: 14px } }
+@media (max-width: 639px) {
+  /* nine holes and two totals across a phone, without scrolling */
+  .scroll:has(.card) { margin-inline: -10px }
+  .golf .card { table-layout: fixed; font-size: 13px }
+  .golf .card thead th { font-size: 11px }
+  .golf .card tr > :first-child { width: 42px; font-size: 12px }
+  .golf .card tbody tr:nth-child(2) td { font-size: 10px; letter-spacing: -.3px }
+  .mark { width: 21px; height: 21px }
+  .hole > .picks { gap: 8px }
+  .hole > .picks .go { padding-inline: 14px }
+  .hole > .picks .pick { flex-basis: 90px }
+}
