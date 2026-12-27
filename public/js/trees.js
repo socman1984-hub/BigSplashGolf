@@ -204,7 +204,8 @@ async function loadOwnTextures() {
 }
 
 // The newer look's leaf pictures (look.js) for the broadleaf trees, whose cards each carry one big twig:
-// the same twig many times over, small and every way up, so a crown is leaves rather than patches.
+// the same twig several times over, small, every way up and set apart, some dark and some in the sun,
+// so a crown is separate leaves with gaps between them rather than patches.
 // Only for drawing: the model keeps its own picture, which is what the Unreal game is given.
 // (cells: pictures side by side in the file each way; each stays in its own)
 const FINE = { oak: 1, ash: 1, aspen: 1, poplar: 1, maple: 1, birch: 1, beech: 2, elm: 2, redmaple: 2, tuliptree: 2, sycamore: 2, dogwood: 2, holly: 2 };
@@ -220,11 +221,21 @@ async function fineLeaves(kind, map) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     ctx.save();
     ctx.beginPath(); ctx.rect(i * C, j * C, C, C); ctx.clip();
-    for (let k = 0; k < 24; k++) {
-      const h = (q) => hash(k + i * 31 + j * 57, q, 4.7), a = h(1) * 6.283, d = h(2) ** 0.65 * C * 0.38, w = C * (0.24 + 0.12 * h(3));
-      ctx.setTransform(1, 0, 0, 1, (i + 0.5) * C + Math.cos(a) * d, (j + 0.5) * C + Math.sin(a) * d);
-      ctx.rotate(a + Math.PI / 2 + (h(4) - 0.5) * 2);
-      ctx.filter = `brightness(${(0.5 + 0.7 * (k / 24) + 0.15 * h(5)).toFixed(2)})`; // (the ones on top the lightest)
+    const at = [];
+    for (let k = 0; k < 19; k++) {
+      // (of a dozen places tried, the one furthest from the twigs already there)
+      const h = (q) => hash(k + i * 31 + j * 57, q, 4.7);
+      let best = null, most = -1;
+      for (let q = 0; q < 12; q++) {
+        const a = h(q + 10) * 6.283, d = Math.sqrt(h(q + 30)) * 0.4, px = Math.cos(a) * d, py = Math.sin(a) * d;
+        const room = Math.min(9, ...at.map((o) => Math.hypot(o[0] - px, o[1] - py)));
+        if (room > most) { most = room; best = [px, py, a]; }
+      }
+      at.push(best);
+      const w = C * (0.19 + 0.07 * h(3));
+      ctx.setTransform(1, 0, 0, 1, (i + 0.5 + best[0]) * C, (j + 0.5 + best[1]) * C);
+      ctx.rotate(best[2] + Math.PI / 2 + (h(4) - 0.5) * 2);
+      ctx.filter = `brightness(${(0.35 + 1.75 * h(5)).toFixed(2)})`;
       ctx.drawImage(img, i * sw, j * sh, sw, sh, -w / 2, -w / 2, w, w);
     }
     ctx.restore();
@@ -258,7 +269,7 @@ function drawnModel(v, n) {
   })));
   const plain = (t) => { if (!t) return null; const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(1, 1); c.needsUpdate = true; return c; };
   const from = own.bark[bark];
-  const mats = { barkMat: { map: plain(from.map), normalMap: plain(from.normal), color: cone || tall ? new THREE.Color(0.32, 0.3, 0.28) : new THREE.Color(0.55, 0.52, 0.48) }, leafMat: { map: own.leaves[leaf], alphaTest: 0.5, color: new THREE.Color(1, 1, 1) } };
+  const mats = { barkMat: { map: plain(from.map), normalMap: plain(from.normal), color: cone || tall ? new THREE.Color(0.32, 0.3, 0.28) : new THREE.Color(0.85, 0.68, 0.48) }, leafMat: { map: own.leaves[leaf], alphaTest: 0.5, color: new THREE.Color(1, 1, 1) } };
   const s = drawnShapes.get(key);
   return { v: { ...v, kind: v.kind === 'birch' ? 'elm' : v.kind, raw: true, green: false, tint: cone ? [2, 1.75, 1.5] : tall ? [1.15, 1.08, 1] : (v.tint || [1, 1, 1]).map((c, k) => c * [0.84, 0.8, 0.72][k]) }, leaf, cone, near: { ...s.near, ...mats }, mid: { ...s.mid, ...mats } };
 }
@@ -468,7 +479,9 @@ const treeSway = () => {
 // (the newer look's trunks: darker and browner, but a birch's stays white)
 const barkTone = (c, v) => (look.on && v?.kind && v.kind !== 'birch' ? c.multiply(new THREE.Color(0.55, 0.48, 0.38)) : c);
 function barkMaterial(src, v) {
-  const m = new THREE.MeshStandardNodeMaterial({ map: src.map || null, normalMap: src.normalMap || null, roughness: 0.95, metalness: 0 });
+  const how = { map: src.map || null, normalMap: src.normalMap || null, roughness: 0.95, metalness: 0 };
+  // (the newer look's: hardly any shine, which turned limbs in the shade as blue as the sky)
+  const m = look.on && v?.kind ? new THREE.MeshPhysicalNodeMaterial({ ...how, specularIntensity: 0.1 }) : new THREE.MeshStandardNodeMaterial(how);
   if (src.color) m.color.copy(src.color);
   barkTone(m.color, v);
   m.envMapIntensity = 0.5;

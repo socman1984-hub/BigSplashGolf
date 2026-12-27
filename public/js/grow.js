@@ -238,7 +238,7 @@ const dome = (b) => ({
   central: { h: [19, 23], r: 0.4, flare: 0.45, from: 0.16, every: 0.34, p: 0.95, len: [2.6, 7.4], tilt: [0.7, 1.15], rad: [0.17, 0.05], ...b.central },
   crown: { prof: 'dome', R: 0.33, rag: 0.4, ...b.crown },
   branch: sp({ step: 0.75, up: [0, 0, 0.05, 0.03, 0.015, 0.01, 0], jit: [0, 0.07, 0.11, 0.13, 0.13, 0.13, 0.13], lat: [0, 0, 0.42, 0.26, 0.1, 0, 0], out: 0.03, droopFrom: 9, twigFrom: 4, cover: 0.6, budget: 3600 }),
-  leaves: { mode: 'twig', size: 0.8, cards: 4600, ...b.leaves },
+  leaves: { mode: 'twig', size: 0.8, cards: 4000, gaps: 0.5, ...b.leaves },
   bark: { u: 1.1, v: 2.1 },
 });
 export const DRAWN = {
@@ -534,6 +534,16 @@ function card(b, p, up, side, s, quarter, cross = Math.PI / 2) {
   }
 }
 
+// Soft random patches, 0..1, about size across
+function patch(p, size, seed) {
+  const at = [p.x / size, p.y / size, p.z / size], c = at.map(Math.floor), u = at.map((a, k) => smooth(0, 1, a - c[k]));
+  let v = 0;
+  for (let k = 0; k < 8; k++) {
+    const o = [k & 1, (k >> 1) & 1, k >> 2], h = Math.sin((c[0] + o[0]) * 127.1 + (c[1] + o[1]) * 311.7 + (c[2] + o[2]) * 74.7 + seed * 19.3) * 43758.5453;
+    v += (h - Math.floor(h)) * o.reduce((w, on, j) => w * (on ? u[j] : 1 - u[j]), 1);
+  }
+  return v;
+}
 function leafGeometry(S, sk, seed, lod, scale) {
   const mid = lod === 'mid', b = new Builder(false);
   const rng = rng32(seed * 7919 + (mid ? 2 : 1));
@@ -548,7 +558,13 @@ function leafGeometry(S, sk, seed, lod, scale) {
   }
   const Lf = S.leaves, twigs = sk.twigs;
   const upper = Lf.upperBoost || 0;
-  const weights = upper ? twigs.map((t) => 1 + upper * smooth(0.4, 0.95, t.pos.y / Math.max(1, sk.top))) : null;
+  const weights = upper || Lf.gaps ? twigs.map((t) => 1 + upper * smooth(0.4, 0.95, t.pos.y / Math.max(1, sk.top))) : null;
+  // (gaps: bare patches a couple of metres across, their leaves gone to the twigs round them)
+  // (not at the outside, where bare twigs would stick out against the sky)
+  if (Lf.gaps) {
+    const reach = (t) => Math.hypot(t.pos.x, t.pos.z), edge = Math.max(...twigs.map(reach)) * 0.78, high = sk.top * 0.88;
+    twigs.forEach((t, i) => { if (reach(t) < edge && t.pos.y < high && patch(t.pos, 2.1, seed) < Lf.gaps) weights[i] = 0; });
+  }
   const weightTotal = weights ? weights.reduce((a, b) => a + b, 0) : Math.max(1, twigs.length);
   const per = Lf.cards * (mid ? 0.32 : 1), size = Lf.size * (mid ? 1.7 : 1);
   let ctr = new V3();
