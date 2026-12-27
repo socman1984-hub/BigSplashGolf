@@ -72,38 +72,65 @@ FString FOTGOpenConnectServer::PlayerJson(bool bOgs)
 		*Escape(Handed), *Escape(Club), Distance);
 }
 
-bool FOTGOpenConnectServer::Listen()
+// One listening socket, on every address or on 127.0.0.1 only; null (and the reason reported) if it can't
+FSocket* FOTGOpenConnectServer::Open(bool bLoopback)
 {
 	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	TSharedRef<FInternetAddr> Addr = SS->CreateInternetAddr();
-	Addr->SetAnyAddress();
+	if (bLoopback) Addr->SetLoopbackAddress();
+	else Addr->SetAnyAddress();
 	Addr->SetPort(Port);
 	FSocket* S = SS->CreateSocket(NAME_Stream, TEXT("OTG OpenConnect"), Addr->GetProtocolType());
-	if (!S) return false;
+	if (!S) return nullptr;
 	// (no address reuse: a second program on the port must fail here, not share it)
 	if (!S->Bind(*Addr) || !S->Listen(8))
 	{
 		const ESocketErrors E = SS->GetLastErrorCode();
 		S->Close();
 		SS->DestroySocket(S);
-		const FString Why = E == SE_EADDRINUSE ? FString::Printf(TEXT("Port %d is in use by another program"), Port)
+		const bool bTaken = E == SE_EADDRINUSE || E == SE_EACCES;   // (EACCES: the other program holds it for itself alone)
+		const FString Why = bTaken ? FString::Printf(TEXT("Port %d is in use by another program"), Port)
 			: FString::Printf(TEXT("Can't listen on port %d: %s"), Port, SS->GetSocketError(E));
 		bool bNew = false;
 		Out->Update([&](FOTGLMDeviceState& D) { bNew = D.PortError != Why; D.PortError = Why; });
 		if (bNew)
 		{
 			Log(Why);
-			if (E == SE_EADDRINUSE) { UE_LOG(LogOTGLM, Warning, TEXT("Port %d is already in use. Close any other simulator or connector using it so Big Splash Golf can receive shots through OpenConnect."), Port); }
+			if (bTaken) { UE_LOG(LogOTGLM, Warning, TEXT("Port %d is already in use. Close any other simulator or connector using it so Big Splash Golf can receive shots through OpenConnect."), Port); }
 			else { UE_LOG(LogOTGLM, Warning, TEXT("%s"), *Why); }
 		}
-		return false;
+		return nullptr;
 	}
 	S->SetNonBlocking(true);
-	Listener = S;
+	return S;
+}
+
+bool FOTGOpenConnectServer::Listen()
+{
+	// Windows lets another program listen on 127.0.0.1 at a port held here on every address, and sends it
+	// everything from this PC: a simulator's connector took VTrack's shots that way, with no error on
+	// either side. So hold 127.0.0.1 too. (Elsewhere every address already covers it, and a second would fail.)
+#if PLATFORM_WINDOWS
+	const bool Kinds[] = { true, false };
+#else
+	const bool Kinds[] = { false };
+#endif
+	for (const bool bLoopback : Kinds)
+	{
+		FSocket* S = Open(bLoopback);
+		if (!S) { CloseListeners(); return false; }
+		Listeners.Add(S);
+	}
 	Out->Update([](FOTGLMDeviceState& D) { D.PortError.Reset(); });
 	UE_LOG(LogOTGLM, Display, TEXT("OpenConnect listener on port %d (point FS Golf here)"), Port);
 	Log(FString::Printf(TEXT("listening on port %d"), Port));
 	return true;
+}
+
+void FOTGOpenConnectServer::CloseListeners()
+{
+	for (FSocket* S : Listeners) { S->Close(); ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(S); }
+	Listeners.Reset();
 }
 
 void FOTGOpenConnectServer::Publish()
@@ -127,8 +154,8 @@ uint32 FOTGOpenConnectServer::Run()
 	while (bRunning)
 	{
 		// (keeps trying, so closing the other program is enough)
-		if (!Listener && FPlatformTime::Seconds() >= NextTry && !Listen()) NextTry = FPlatformTime::Seconds() + 5;
-		if (Listener)
+		if (!Listeners.Num() && FPlatformTime::Seconds() >= NextTry && !Listen()) NextTry = FPlatformTime::Seconds() + 5;
+		for (FSocket* Listener : Listeners)
 		{
 			bool bPending = false;
 			while (Listener->HasPendingConnection(bPending) && bPending)
@@ -170,7 +197,7 @@ uint32 FOTGOpenConnectServer::Run()
 	}
 	for (FClient& C : Clients) if (C.Sock) { C.Sock->Close(); SS->DestroySocket(C.Sock); }
 	Clients.Reset();
-	if (Listener) { Listener->Close(); SS->DestroySocket(Listener); Listener = nullptr; }
+	CloseListeners();
 	return 0;
 }
 

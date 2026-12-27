@@ -84,6 +84,12 @@ Garmin R50             Experimental, not yet tried with a real R50. Through the 
                        or on the R50's Wi-Fi hotspot. Run the connector on this PC, choose its muni
                        mode (port 921), point it at the program its instructions name and press
                        Start connector.
+VTrack                 Experimental, not yet tried with a real VTrack, and not confirmed that its
+                       program can send shots here. Close any other simulator software. In VTrack
+                       ToolKit on this PC, open Options > Play and choose a simulator that takes
+                       shots through OpenConnect (port 921). Set Game Path to this game's program
+                       if ToolKit lets you, and click Launch. If no shots come, send us
+                       port921-log.txt (see rela above).
 Other (FRP)            Any launch monitor that speaks the Flight Relay Protocol: enter its address.
 
 The status turns green when the launch monitor is ready. No launch monitor? Press T on the course

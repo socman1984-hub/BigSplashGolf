@@ -5,7 +5,7 @@
 // (test/fake-bridge.js) - and compares every shot the game reports with what lib/mevo.js,
 // lib/frp.js and server.js's toShot make of the same messages.
 //
-//   node unreal/tests/launchmonitor/lm_check.mjs [mevo|rapsodo|uneekor|protee|r50|rela|drop|frp|bridge|learn ...]
+//   node unreal/tests/launchmonitor/lm_check.mjs [mevo|rapsodo|uneekor|vtrack|protee|r50|rela|drop|frp|bridge|learn ...]
 //   (the editor target built; no editor open; no names: all of them)
 
 import { spawn } from 'node:child_process';
@@ -259,6 +259,44 @@ async function uneekorRun() {
   check(/"Code":200/.test(replies.join('')), 'shot answered');
 }
 
+// ---------------------------------------------------------------- VTrack (VTrack ToolKit)
+// As Uneekor. What a real ToolKit sends isn't known: this checks the choice, not the device.
+async function vtrackRun() {
+  console.log('VTrack through VTrack ToolKit (OpenConnect)');
+  const ocPort = await freePort();
+  const replies = [];
+  let sent = false, taken = null;
+  const ball = { Speed: 118.6, SpinAxis: -2.5, TotalSpin: 6100, HLA: -1.2, VLA: 17.8 };
+  const send = () => {
+    if (sent) return;
+    sent = true;
+    // (a simulator's connector, listening on 127.0.0.1 only: Windows used to let it take the port from the game)
+    const other = net.createServer();
+    other.on('error', (e) => { taken = e.code; });
+    other.listen(ocPort, '127.0.0.1', () => { taken = 'allowed'; other.close(); });
+    const sock = net.connect(ocPort, '127.0.0.1', () => {
+      const base = { DeviceID: 'VTrack', Units: 'Yards', ShotNumber: 3, APIversion: '1' };
+      setTimeout(() => sock.write(JSON.stringify({ ...base, BallData: ball, ClubData: { Speed: 86.5, Path: 1.5, FaceToTarget: -0.5 }, ShotDataOptions: { ContainsBallData: true, ContainsClubData: true, IsHeartBeat: false } })), 300);
+      setTimeout(() => sock.end(), 1500);
+    });
+    sock.setEncoding('utf8');
+    sock.on('data', (d) => replies.push(d));
+    sock.on('error', () => {});
+  };
+  const { shots, lines } = await runGame(['-lm=vtrack', `-ocport=${ocPort}`, '-execat="2:OTG.LM.Status|10:OTG.LM.Status"'], {
+    seconds: 13,
+    onLine: (l) => { if (/OpenConnect listener on port/.test(l)) setTimeout(send, 4000); },
+  });
+  check(lines.some((l) => /Waiting for VTrack ToolKit on port/.test(l)), 'waits for VTrack ToolKit (its own name)');
+  check(/^E(ADDRINUSE|ACCES)$/.test(taken), `another program can't take the port on 127.0.0.1 (${taken})`);
+  const oc = shots.filter((s) => s.source === 'launch-monitor');
+  check(oc.length === 1, `one VTrack shot (got ${oc.length})`);
+  if (oc[0]) sameShot(oc[0], toShot(ball), 'VTrack shot');
+  check(Math.abs((oc[0]?.clubSpeedMph ?? NaN) - 86.5) < 1e-3, `club speed ${oc[0]?.clubSpeedMph?.toFixed(2)} mph`);
+  check(/"Code":201/.test(replies.join('')), 'told the club and distance as it connects');
+  check(/"Code":200/.test(replies.join('')), 'shot answered');
+}
+
 // ---------------------------------------------------------------- ProTee VX (VX Connector)
 // VX Connector relays ProTee Labs' own messages to the OpenConnect listener, each ending in a
 // newline, with no heartbeats; it needs the player's information (201) to tell ProTee Labs the
@@ -400,7 +438,7 @@ async function learnRun() {
 }
 
 // (all of them, or only the ones named: node lm_check.mjs mevo frp)
-const RUNS = { mevo: mevoRun, rapsodo: rapsodoRun, uneekor: uneekorRun, protee: proteeRun, r50: r50Run, rela: relaRun, drop: mevoDropRun, frp: frpRun, bridge: bridgeRun, learn: learnRun };
+const RUNS = { mevo: mevoRun, rapsodo: rapsodoRun, uneekor: uneekorRun, vtrack: vtrackRun, protee: proteeRun, r50: r50Run, rela: relaRun, drop: mevoDropRun, frp: frpRun, bridge: bridgeRun, learn: learnRun };
 const named = process.argv.slice(2);
 const unknown = named.filter((n) => !RUNS[n]);
 if (unknown.length) { console.log(`No such run: ${unknown.join(', ')} (${Object.keys(RUNS).join(', ')})`); process.exit(2); }

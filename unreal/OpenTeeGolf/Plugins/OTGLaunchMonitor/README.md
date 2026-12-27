@@ -15,6 +15,7 @@ do, its settings and its connection. The subsystem and the game's settings page 
 | `ProTeeVX.cpp` | ProTee VX (experimental, not yet tried with a real one), through the community VX Connector | OpenConnect |
 | `GarminR50.cpp` | Garmin R50 (experimental, not yet tried with a real one), through the community KG2L Universal R50 Connector | OpenConnect |
 | `Uneekor.cpp` | Uneekor (experimental, not yet tried with a real one), through the community Uneekor Connector | OpenConnect |
+| `VTrack.cpp` | VTrack (experimental, not yet tried with a real one), through its own VTrack ToolKit; whether ToolKit sends OpenConnect isn't confirmed | OpenConnect |
 | `FlightRelay.cpp` | Any other Flight Relay Protocol device | FRP, at an address the player types |
 
 The ways in:
@@ -81,7 +82,7 @@ line and the `OTG.LM.*` console commands are listed at the top of `OTGLaunchMoni
 
 `node unreal/tests/launchmonitor/lm_check.mjs` runs the game against stand-ins
 for the devices and checks what it logs (name runs to do only those: `mevo`, `rapsodo`, `protee`, `r50`,
-`rela`, `drop`, `frp`, `bridge`, `learn`). `OTG.LM.List` prints the launch monitors, what each can do, and what the chosen one is known to measure;
+`uneekor`, `vtrack`, `rela`, `drop`, `frp`, `bridge`, `learn`). `OTG.LM.List` prints the launch monitors, what each can do, and what the chosen one is known to measure;
 `OTG.LM.Set` changes the chosen one's settings.
 
 ## Taking it into another project

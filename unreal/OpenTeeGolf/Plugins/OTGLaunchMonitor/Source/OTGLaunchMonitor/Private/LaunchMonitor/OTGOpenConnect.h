@@ -3,6 +3,7 @@
 // connecting (and when the player changes) the connector is told the player's club and handedness.
 // Connectors in OpenGolfSim's dialect (help.opengolfsim.com/desktop/apis/shot-data) are told it as
 // {"type":"player","data":{"club":{"id":"7I",...}}} with OpenGolfSim's club ids (3W, 4H, 7I).
+// On Windows it holds the port on 127.0.0.1 as well as on every address, so no other program can take it there.
 // It keeps trying the port while another program has it.
 // Saved/Logs/port921-log.txt (started afresh each run): the port, every connector that connects or
 // leaves, every message both ways (identical heartbeats counted, not repeated) - release builds keep
@@ -41,6 +42,8 @@ private:
 		bool bOgs = false;
 	};
 	bool Listen();
+	FSocket* Open(bool bLoopback);
+	void CloseListeners();
 	void Read(FClient& C);
 	void Handle(FClient& C, const FString& Json);
 	void Play(FClient& C, const struct FOTGBallData& D, int32 ShotNo, bool bAnswer);
@@ -61,7 +64,7 @@ private:
 	double Distance = 0;
 	FThreadSafeBool bPlayerChanged = false;
 
-	FSocket* Listener = nullptr;
+	TArray<FSocket*> Listeners;   // (every address; on Windows, 127.0.0.1 too: see Listen)
 	TArray<FClient> Clients;
 	bool bReady = false, bBallDetected = false;
 	FString Device;

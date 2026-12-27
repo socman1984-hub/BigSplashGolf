@@ -10,7 +10,7 @@
 // stays disarmed after each shot until the next turn).
 //
 // The choice of connection and the Mevo+ setup are saved in GameUserSettings.ini
-// [OpenTeeGolf.LaunchMonitor]. Command line (not saved): -lm=fsgolf|direct|r10|square|frp|rela|rapsodo|protee|r50 (OTG.LM.List),
+// [OpenTeeGolf.LaunchMonitor]. Command line (not saved): -lm=fsgolf|direct|r10|square|frp|rela|rapsodo|protee|r50|uneekor|vtrack (OTG.LM.List),
 // -mevo=host[:port], -frp=ws://..., -ocport=<n>, -bridgecmd="<program> <args>", -lmturn (start on
 // the player's turn), -quitafter=<s>, -execat="<s>:<console command>|<s>:<command>...".
 // Console: OTG.LM.Status, OTG.LM.List, OTG.LM.Connect <launch monitor> [address], OTG.LM.Set <setting> <number>, OTG.LM.Turn 0|1, OTG.LM.Player <club>
