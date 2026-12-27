@@ -20,20 +20,21 @@ Node 22 or newer. In this folder:
 Nothing here goes online. The local database is in `.wrangler/`.
 
 The game's own tests need the editor build and start this server themselves: `test/game_sync.py` (two
-copies syncing, and no names in the database), `test/game_page.py` (the page) and `test/game_round.py`
-(real rounds). Set `BACKUP_TEST_PORT` to run them at the same time.
+copies syncing, and no names in the database), `test/game_page.py` (the page), `test/game_round.py`
+(real rounds) and `test/game_course.py` (courses). Set `BACKUP_TEST_PORT` to run them at the same time.
 
 ## What can be read here, and what can't
 
-The game locks players, rounds and range games before sending them (AES-256-GCM, `OTGBackupLock.cpp`), and
+The game locks players, rounds, range games and courses before sending them (AES-256-GCM, `OTGBackupLock.cpp`), and
 a push of one that isn't locked is refused. The sync code never comes here:
 
 - The game makes the code (100 random bits), and from it a **token**, to know the account by, and a
   **key**. Neither gives away the other, or the code. Only the token is sent, and only its hash kept.
 - What locks the data is the account's own random key. It's kept here as the account's **box**: locked with
   the code's key, for the player's other PCs. A new code makes a new token and box, and the data stays as it is.
-- Readable: each thing's `kind`, `key` and time (a round's file name has its date and course), bags, and
-  `round_results`. None has a name in it; players go by a random id.
+- Readable: each thing's `kind`, `key` and time (a round's file name has its date and course), bags, a
+  course's name and its number on the map, and `round_results`. None has a player's name in it; players go
+  by a random id.
 
 So a lost code can't be got round, by anyone. `test/lock.js` is the same lock written apart from the game's.
 
@@ -49,13 +50,16 @@ JSON both ways. All but the first want `Authorization: Bearer <token>`; an error
 | `DELETE /v1/account` | Everything of theirs, gone |
 | `POST /v1/account/code` | A new code's `{ token, box }`; the old one stops working |
 | `POST /v1/push` | Save or delete up to 10 items: `{ from, rev, items: [{ kind, key, saved }] }` |
-| `GET /v1/changes?since=N` | What changed after N, oldest first: `{ items, next, more }` |
+| `GET /v1/changes?since=N` | What changed after N, oldest first: `{ items, next, more, kinds }` (`kinds`: what this server takes) |
 
 An item: `{ kind, key, changed, data }`, or `{ kind, key, changed, deleted: true }`. `kind` is `player`,
-`bag`, `round` or `game`; `key` the profile's id or the round's file name; `changed` ms since 1970
+`bag`, `round`, `game` or `course`; `key` the profile's id, the round's file name or the course's place on
+the map (`way/326388023`); `changed` ms since 1970
 (UTC); `data` the game's own bytes in base64, locked
 but for a bag. A round also has a `result` (see `src/check.js`): the
 course, tees, format, scores, and whether it had gimmes, auto-putt or club boost.
+A course also has its `name`. Its data is what it's made of, as in a shared `.otgcourse` file (its design,
+shapes, trees and settings, not its heights or photos), zipped: 4 bytes of its full length, then zlib.
 
 ## How the game should sync
 
@@ -68,7 +72,10 @@ course, tees, format, scores, and whether it had gimmes, auto-putt or club boost
    own changes came between.
 5. Wrong code (401): stop and say so. **Never delete anything on the PC because of it.** The account
    may have been deleted from another PC.
-6. Full or too big (413), too fast (429), or no connection: keep the change and try again later.
+6. A course from another PC is never put in place, or over the one here, by itself: building it is a big
+   download, so the player presses Build. Changed on two PCs, or never the same to begin with, the player
+   says which one to keep. Deleting a course from a PC leaves the online one.
+7. Full or too big (413), too fast (429), or no connection: keep the change and try again later.
 
 "Download my data" needs no call of its own: `changes?since=0` is all of it, and the game unlocks it.
 

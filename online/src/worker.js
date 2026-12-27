@@ -1,5 +1,5 @@
-// Big Splash Golf's online backup: a player who turns it on has their players, bags, rounds and range
-// games kept here, and on every PC they enter their sync code on. How the game should use it: README.md.
+// Big Splash Golf's online backup: a player who turns it on has their players, bags, rounds, range
+// games and courses kept here, and on every PC they enter their sync code on. How the game should use it: README.md.
 //
 //   POST   /v1/account         a new account { token, box }       -> { account }
 //   GET    /v1/account         is this the right token, its box, and how much is kept
@@ -8,11 +8,11 @@
 //   POST   /v1/push            save or delete up to 10 items
 //   GET    /v1/changes?since=N what changed after N, oldest first
 //
-// All but the first want the token: "Authorization: Bearer <token>". Players, rounds and range games come
-// locked, and can't be read here: code.js, README.md.
+// All but the first want the token: "Authorization: Bearer <token>". Players, rounds, range games and
+// courses come locked, and can't be read here: code.js, README.md.
 
 import { readToken, hashToken } from './code.js';
-import { LIMITS, Refused, readPush, readOpening } from './check.js';
+import { KINDS, LIMITS, Refused, readPush, readOpening } from './check.js';
 
 const PAGE_ITEMS = 50, PAGE_BYTES = 500_000;   // (the most in one answer to /changes)
 
@@ -133,11 +133,11 @@ async function push(request, env, url, account) {
   const saves = [];
   items.forEach((it, i) => {
     saves.push(todo.length);
-    todo.push(db.prepare(`INSERT INTO items (account, kind, key, rev, changed, deleted, size, data)
-      SELECT ?1, ?3, ?4, rev - ${n} + ?2, ?5, ?6, ?7, ?8 FROM accounts WHERE id = ?1
-      ON CONFLICT (account, kind, key) DO UPDATE SET rev = excluded.rev, changed = excluded.changed, deleted = excluded.deleted, size = excluded.size, data = excluded.data
+    todo.push(db.prepare(`INSERT INTO items (account, kind, key, rev, changed, deleted, size, data, name)
+      SELECT ?1, ?3, ?4, rev - ${n} + ?2, ?5, ?6, ?7, ?8, ?9 FROM accounts WHERE id = ?1
+      ON CONFLICT (account, kind, key) DO UPDATE SET rev = excluded.rev, changed = excluded.changed, deleted = excluded.deleted, size = excluded.size, data = excluded.data, name = excluded.name
       WHERE excluded.changed >= items.changed AND (excluded.deleted <> items.deleted OR excluded.data IS NOT items.data)
-      RETURNING rev`).bind(account.id, i + 1, it.kind, it.key, it.changed, it.deleted ? 1 : 0, it.data?.length ?? 0, it.data));
+      RETURNING rev`).bind(account.id, i + 1, it.kind, it.key, it.changed, it.deleted ? 1 : 0, it.data?.length ?? 0, it.data, it.name));
     if (it.kind !== 'round') return;
     // (its results follow it, only if it was saved just now: it then has this push's number)
     const saved = `EXISTS (SELECT 1 FROM items WHERE account = ?1 AND kind = 'round' AND key = ?3 AND rev = ${REV})`;
@@ -172,12 +172,13 @@ async function changes(request, env, url, account) {
   const { results: next } = await env.DB.prepare('SELECT rev, size FROM items WHERE account = ? AND rev > ? ORDER BY rev LIMIT ?').bind(account.id, since, PAGE_ITEMS + 1).all();
   let take = 0, size = 0;
   while (take < Math.min(next.length, PAGE_ITEMS) && (take === 0 || size + next[take].size <= PAGE_BYTES)) size += next[take++].size;
-  if (!take) return answer(200, { items: [], next: account.rev, more: false });
+  if (!take) return answer(200, { items: [], next: account.rev, more: false, kinds: KINDS });
   const last = next[take - 1].rev;
   const { results: rows } = await env.DB.prepare('SELECT kind, key, rev, changed, deleted, data FROM items WHERE account = ? AND rev > ? AND rev <= ? ORDER BY rev').bind(account.id, since, last).all();
   return answer(200, {
     items: rows.map(r => ({ kind: r.kind, key: r.key, rev: r.rev, changed: r.changed, ...(r.deleted ? { deleted: true } : { data: base64(r.data) }) })),
     next: last,
     more: take < next.length,
+    kinds: KINDS,   // (what can be sent here: a game newer than the server keeps the rest to itself)
   });
 }

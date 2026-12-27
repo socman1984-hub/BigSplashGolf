@@ -66,9 +66,12 @@ private:
 	void BackupTick();
 	class UOTGOnlineBackup* Backup() const;
 	int32 SeenBackup = 0, SeenBackupData = 0;
-	int32 BackupConfirm = 0;      // (asking: 1 a new code, 2 stop on this PC, 3 delete what's online)
+	int32 BackupConfirm = 0;      // (asking: 1 a new code, 2 stop on this PC, 3 delete what's online; 4 to 6, BackupCourse)
 	bool bBackupCodeShown = false;
 	FString BackupCode;           // (as typed)
+	void BackupCourses(TArray<TSharedRef<SWidget>>& Cards, UOTGOnlineBackup& B);
+	FString BackupCourse;         // (asking, 4 replace the one here, 5 the one online, 6 delete it online: which course)
+	FString BackupCourseNote;     // (what Build did)
 	TSharedPtr<class SScrollBox> BackupScroll;
 	// The add-ons' walkthrough (SOTGMainMenuAddOnTour.cpp): a window over the menu, one add-on at a time -
 	// all of them for a new player, the ones added since for anyone else, all again from the Add-ons page

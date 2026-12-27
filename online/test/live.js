@@ -49,6 +49,10 @@ try {
   assert.equal((await call('GET', '/v1/changes?since=0')).status, 401);
   assert.equal((await call('GET', '/v1/changes?since=0', { token: tokenOf(code()) })).status, 401); ok('no token or a wrong one: refused');
   assert.equal((await call('POST', '/v1/push', { token: a.token, body: { items: [{ ...items[0], data: Buffer.from('{"name":"Madeupname","more":"enough of it"}').toString('base64') }] } })).status, 400); ok('a name not encrypted: refused');
+  const design = randomBytes(150_000), course = { kind: 'course', key: 'way/1', name: 'Made up', changed: at, data: lock(a.key, 'course/way/1', design).toString('base64') };
+  assert.equal((await call('POST', '/v1/push', { token: a.token, body: { items: [course] } })).body.items?.[0].saved, true);
+  const since = (await call('GET', `/v1/changes?since=${pushed.body.rev}`, { token: a.token })).body;
+  assert.ok(since.kinds.includes('course') && unlock(key, 'course/way/1', Buffer.from(since.items[0].data, 'base64')).equals(design)); ok('a course: the same');
   const plain = await call('GET', '/v1/account', { token: a.token, origin: LIVE.replace('https:', 'http:') });
   assert.ok(plain.status !== 200, String(plain.status)); ok(`without https: refused (${plain.status})`);
 } finally {

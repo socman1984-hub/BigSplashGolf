@@ -2,6 +2,8 @@
 // another PC, how it's going, and what's online downloaded or deleted. The backup itself: OTGOnlineBackup.h.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGHelperSubsystem.h"
+#include "App/OTGNetSubsystem.h"
 #include "App/OTGOnlineBackup.h"
 #include "HAL/PlatformApplicationMisc.h"
 
@@ -38,10 +40,101 @@ void SOTGMainMenu::BackupTick()
 	}
 }
 
+// The courses: how many are backed up, and each one there's something to do about
+void SOTGMainMenu::BackupCourses(TArray<TSharedRef<SWidget>>& Cards, UOTGOnlineBackup& B)
+{
+	using ECourse = UOTGOnlineBackup::ECourse;
+	if (!B.LooksAfterCourses()) return;
+	const bool bBusy = B.IsBusy();
+	const bool bNet = Net() && Net()->InSession();   // (no building in an online game)
+	UOTGHelperSubsystem* H = Helper();
+	const TArray<UOTGOnlineBackup::FCourse> All = B.Courses();
+	int32 Kept = 0, Waiting = 0;
+	for (const UOTGOnlineBackup::FCourse& C : All) { Kept += C.State != ECourse::Waiting && C.State != ECourse::Deleted && C.State != ECourse::TooBig; Waiting += C.State == ECourse::Waiting; }
+
+	auto Row = [](const TArray<TSharedRef<SWidget>>& L) {
+		TSharedRef<SHorizontalBox> X = SNew(SHorizontalBox);
+		for (const TSharedRef<SWidget>& W : L) X->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[W];
+		return X;
+	};
+	auto Ask = [this, bBusy](const TCHAR* Label, int32 Which, const FString& Key) {
+		return SNew(SBox).IsEnabled(!bBusy)[Button(Label, [this, Which, Key]() { BackupConfirm = Which; BackupCourse = Key; BackupCourseNote.Empty(); Rebuild(); }, 14)];
+	};
+	auto Do = [this, bBusy](const TCHAR* Label, TFunction<void(UOTGOnlineBackup&)> What) {
+		return SNew(SBox).IsEnabled(!bBusy)[Button(Label, [this, What]() { BackupConfirm = 0; BackupCourseNote.Empty(); if (UOTGOnlineBackup* X = Backup()) What(*X); Rebuild(); }, 14)];
+	};
+	auto Build = [&](const TCHAR* Label, const FString& Key) {
+		return SNew(SBox).IsEnabled(!bBusy && !bNet)[Button(Label, [this, Key]() {
+			BackupConfirm = 0;
+			UOTGOnlineBackup* X = Backup();
+			FString File;
+			if (!X || !X->CourseFile(Key, File)) BackupCourseNote = TEXT("Couldn't read that course. Press Back up now and try again.");
+			else
+			{
+				if (LoadShared(File, BackupCourseNote)) { BackupCourseNote = TEXT("Building it now. It shows in your courses when it's ready."); X->CourseBuilding(Key); }
+				IFileManager::Get().Delete(*File, false, true, true);
+			}
+			Rebuild();
+		}, 14)];
+	};
+
+	FSetCard C;
+	C.Wide(Para(!All.Num() ? FString(TEXT("No courses yet. The ones you build are backed up by themselves."))
+		: FString::Printf(TEXT("%d backed up%s."), Kept, Waiting ? *FString::Printf(TEXT(", %d waiting to be sent"), Waiting) : TEXT("")), 14));
+	if (!BackupCourseNote.IsEmpty()) C.Wide(Para(BackupCourseNote, 13, Gold));
+	for (const UOTGOnlineBackup::FCourse& X : All)
+	{
+		const FString& Name = X.Name;
+		// (where it is, before what there is to say: a long name and place together would be cut off)
+		auto Say = [&X](const TCHAR* What) { return X.Where.IsEmpty() ? FString(What) : X.Where + TEXT("\n") + What; };
+		const bool bAsked = BackupCourse == X.Key;
+		if (bAsked && BackupConfirm == 4)
+		{
+			C.Add(Name, Say(TEXT("Replace the one on this PC? Your changes to it here are lost, and it's downloaded and built again.")), Row({ Build(TEXT("Yes, replace it"), X.Key), Ask(TEXT("Cancel"), 0, X.Key) }));
+			continue;
+		}
+		if (bAsked && BackupConfirm == 5)
+		{
+			C.Add(Name, Say(TEXT("Replace the one online with this PC's? The online one's changes are lost.")), Row({ Do(TEXT("Yes, replace it"), [Key = X.Key](UOTGOnlineBackup& U) { U.KeepMine(Key); }), Ask(TEXT("Cancel"), 0, X.Key) }));
+			continue;
+		}
+		if (bAsked && BackupConfirm == 6)
+		{
+			C.Add(Name, Say(TEXT("Delete it from your online backup? It isn't on this PC, so this can't be undone here.")), Row({ Do(TEXT("Yes, delete it"), [Key = X.Key](UOTGOnlineBackup& U) { U.DeleteCourseOnline(Key); }), Ask(TEXT("Cancel"), 0, X.Key) }));
+			continue;
+		}
+		switch (X.State)
+		{
+		case ECourse::NotHere:
+			C.Add(Name, Say(TEXT("Not on this PC. Building it downloads its map, heights and photos.")), Row({ Build(TEXT("Build"), X.Key), Ask(TEXT("Delete"), 6, X.Key) }));
+			break;
+		case ECourse::Newer:
+			C.Add(Name, Say(TEXT("Changed on another PC since.")), Row({ Ask(TEXT("Use the online one"), 4, X.Key), Ask(TEXT("Keep this PC's"), 5, X.Key) }));
+			break;
+		case ECourse::Differs:
+			C.Add(Name, Say(TEXT("The one on this PC and the one online have different changes. Which do you want to keep?")), Row({ Ask(TEXT("Use the online one"), 4, X.Key), Ask(TEXT("Keep this PC's"), 5, X.Key) }));
+			break;
+		case ECourse::Building:
+			// (nothing going: it failed, or was taken out of the queue)
+			if (H && H->ActiveCount()) C.Add(Name, Say(TEXT("Being built. The Course builder page shows how it's going.")), SNullWidget::NullWidget);
+			else C.Add(Name, Say(TEXT("Hasn't finished being built.")), Build(TEXT("Build again"), X.Key));
+			break;
+		case ECourse::Deleted:
+			C.Add(Name, Say(TEXT("Deleted from your online backup.")), Do(TEXT("Back it up again"), [Key = X.Key](UOTGOnlineBackup& U) { U.KeepMine(Key); }));
+			break;
+		case ECourse::TooBig:
+			C.Add(Name, Say(TEXT("Too big to back up. It's only on this PC.")), SNullWidget::NullWidget);
+			break;
+		default: break;
+		}
+	}
+	Cards.Add(C.Make(TEXT("Your courses"), TEXT("Each course's design and your changes to it are kept, not its downloads. Courses made from an old photo stay on this PC.")));
+}
+
 TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 {
 	UOTGOnlineBackup* B = Backup();
-	const FString About = TEXT("Your players, clubs and rounds kept safe online, and the same on every PC you play on.");
+	const FString About = TEXT("Your players, clubs, rounds and courses kept safe online, for every PC you play on.");
 	TArray<TSharedRef<SWidget>> Cards;
 	if (!B) return SetPage(SetHeader(TEXT("Online backup"), About), Cards);
 	const bool bBusy = B->IsBusy();
@@ -71,13 +164,13 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 	if (!B->IsSetUp())
 	{
 		FSetCard C;
-		C.Wide(Para(TEXT("What's saved online: your players' names, handicaps and clubs, every round with its shots, finished or not, and your range games. That includes the names of the people you play with."), 14));
-		C.Wide(Para(TEXT("What stays on this PC: your courses and your settings. An unfinished round can only be resumed on the PC you started it on."), 14));
-		C.Wide(Para(TEXT("Names, shots and range games are encrypted on this PC, and only your sync code opens them. The people who run Big Splash Golf can't read those. They can see each round's course, date, tees, scores and handicaps, and which clubs are in a bag, without names, and may use that to see how the game is used overall. You can download or delete all of it at any time."), 14));
+		C.Wide(Para(TEXT("What's saved online: your players' names, handicaps and clubs, every round with its shots, finished or not, your range games, and the courses you've built, with your changes to them. That includes the names of the people you play with."), 14));
+		C.Wide(Para(TEXT("What stays on this PC: your settings, courses made from an old photo, and the photos and heights of the others, which each PC downloads again. An unfinished round can only be resumed on the PC you started it on."), 14));
+		C.Wide(Para(TEXT("Players' names, shots, range games and what you've changed on a course are encrypted on this PC, and only your sync code opens them. The people who run Big Splash Golf can't read those. They can see which courses you've built, each round's course, date, tees, scores and handicaps, and which clubs are in a bag, without players' names, and may use that to see how the game is used overall. You can download or delete all of it at any time."), 14));
 		C.Wide(Buttons({ Do(bBusy ? TEXT("Setting it up...") : TEXT("Start backing up"), [this](UOTGOnlineBackup& X) { bBackupCodeShown = true; X.Create(); }, true) }));
 		Cards.Add(C.Make(TEXT("Back up this PC")));
 		FSetCard J;
-		J.Wide(Para(TEXT("Type in the sync code from your other PC. Its players and rounds come here, and the ones here go there."), 14));
+		J.Wide(Para(TEXT("Type in the sync code from your other PC. Its players and rounds come here, and the ones here go there. Its courses are listed for you to build."), 14));
 		J.Wide(CodeBox());
 		Cards.Add(J.Make(TEXT("Already backing up on another PC?")));
 		return SetPage(SetHeader(TEXT("Online backup"), About), Cards);
@@ -118,6 +211,7 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 				Buttons({ Do(TEXT("Yes, get a new code"), [this](UOTGOnlineBackup& X) { bBackupCodeShown = true; X.NewCode(); }), Ask(TEXT("Cancel"), 0) }));
 		else C.Add(TEXT("Get a new code"), TEXT("If someone else has seen yours."), Ask(TEXT("Get a new code"), 1));
 		Cards.Add(C.Make(TEXT("Backup")));
+		if (!B->Asks().Num()) BackupCourses(Cards, *B);
 	}
 
 	FSetCard D;
@@ -125,13 +219,13 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 	if (BackupConfirm == 2)
 		D.Add(TEXT("Stop backing up this PC?"), TEXT("What's online stays there. You'll need your sync code to use it again, so write it down first."),
 			Buttons({ Do(TEXT("Yes, stop"), [this](UOTGOnlineBackup& X) { bBackupCodeShown = false; X.Forget(); }), Ask(TEXT("Cancel"), 0) }));
-	else D.Add(TEXT("Stop backing up this PC"), TEXT("Your players and rounds stay on this PC, and the online copy is kept."), Ask(TEXT("Stop"), 2));
+	else D.Add(TEXT("Stop backing up this PC"), TEXT("Your players, rounds and courses stay on this PC, and the online copy is kept."), Ask(TEXT("Stop"), 2));
 	if (!B->IsWrongCode())
 	{
 		if (BackupConfirm == 3)
 			D.Add(TEXT("Delete everything online?"), TEXT("This can't be undone, and it stops the backup on all your PCs. What's on each PC stays there."),
 				Buttons({ Do(TEXT("Yes, delete it all"), [this](UOTGOnlineBackup& X) { bBackupCodeShown = false; X.DeleteOnline(); }), Ask(TEXT("Cancel"), 0) }));
-		else D.Add(TEXT("Delete my online data"), TEXT("Your players and rounds stay on this PC."), Ask(TEXT("Delete"), 3));
+		else D.Add(TEXT("Delete my online data"), TEXT("Your players, rounds and courses stay on this PC."), Ask(TEXT("Delete"), 3));
 	}
 	Cards.Add(D.Make(TEXT("Your data")));
 	TSharedRef<SWidget> W = SetPage(SetHeader(TEXT("Online backup"), About), Cards, 1100.f, &BackupScroll);

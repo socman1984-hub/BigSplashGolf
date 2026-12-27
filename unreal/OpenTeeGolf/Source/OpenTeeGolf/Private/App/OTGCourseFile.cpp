@@ -1,0 +1,185 @@
+// See OTGCourseFile.h.
+
+#include "App/OTGCourseFile.h"
+
+#include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
+#include "Misc/Compression.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+
+namespace
+{
+	constexpr int32 CourseFileMost = 32 * 1024 * 1024;   // (unzipped: a real one is about 1 MB)
+
+	FString CourseFileText(const TSharedRef<FJsonObject>& J)
+	{
+		FString Text;
+		FJsonSerializer::Serialize(J, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
+		return Text;
+	}
+}
+
+const TCHAR* const otg::coursefile::Format = TEXT("OpenTeeGolf course");
+
+TArrayView<const TCHAR* const> otg::coursefile::DesignFiles()
+{
+	static const TCHAR* const Files[] = { TEXT("grass.json"), TEXT("turf.json"), TEXT("trees_design.json"), TEXT("structures.json"), TEXT("ground_edits.json"),
+		TEXT("rough_edits.json"), TEXT("water_design.json"), TEXT("bridges.json"), TEXT("biomes.json"), TEXT("flyover.json") };
+	return Files;
+}
+
+TSharedPtr<FJsonObject> otg::coursefile::Read(const FString& File)
+{
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *File) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J)) return nullptr;
+	return J;
+}
+
+FString otg::coursefile::MapSource(const TSharedPtr<FJsonObject>& Course, FString* OutId)
+{
+	const TSharedPtr<FJsonObject>* B = nullptr;
+	if (!Course.IsValid() || !Course->TryGetObjectField(TEXT("GolfSimBuilder"), B)) return FString();
+	FString Type, Id;
+	double N = 0;
+	(*B)->TryGetStringField(TEXT("osmType"), Type);
+	// (a number on the map, a name for a lost course)
+	if ((*B)->HasTypedField<EJson::Number>(TEXT("osmId")) && (*B)->TryGetNumberField(TEXT("osmId"), N)) Id = FString::Printf(TEXT("%lld"), int64(N));
+	else (*B)->TryGetStringField(TEXT("osmId"), Id);
+	if (OutId) *OutId = Id;
+	return Id.IsEmpty() ? FString() : Type + TEXT("/") + Id;
+}
+
+bool otg::coursefile::CanTravel(const FString& Key)
+{
+	return (Key.StartsWith(TEXT("way/")) || Key.StartsWith(TEXT("relation/"))) && Key.Len() < 60;
+}
+
+TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name, const FString& Location, int32 Holes)
+{
+	const TSharedPtr<FJsonObject> Course = Read(FPaths::Combine(Src, Id + TEXT(".course.json")));
+	if (!Course.IsValid()) return nullptr;
+	FString N = Name, L = Location;
+	if (N.IsEmpty()) Course->TryGetStringField(TEXT("CourseName"), N);
+	if (L.IsEmpty()) Course->TryGetStringField(TEXT("Location"), L);
+	const TArray<TSharedPtr<FJsonValue>>* Hs = nullptr;
+	if (!Holes && Course->TryGetArrayField(TEXT("Holes"), Hs)) Holes = Hs->Num();
+	const TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+	Out->SetStringField(TEXT("format"), Format);
+	Out->SetNumberField(TEXT("version"), 2);   // (2: with every one of DesignFiles it has, so one not in it isn't there)
+	Out->SetStringField(TEXT("id"), Id);
+	Out->SetStringField(TEXT("name"), N.IsEmpty() ? Id.Replace(TEXT("_"), TEXT(" ")) : N);
+	Out->SetStringField(TEXT("location"), L);
+	Out->SetNumberField(TEXT("holes"), Holes);
+	Out->SetObjectField(TEXT("course"), Course);
+	// (its shapes, trees and edits - not its heights, downloaded again where it's loaded)
+	const FString RealFile = FPaths::Combine(Src, Id + TEXT(".real.json"));
+	if (const TSharedPtr<FJsonObject> Real = Read(RealFile))
+	{
+		for (const TCHAR* K : { TEXT("grid"), TEXT("generated") }) Real->RemoveField(K);
+		Out->SetObjectField(TEXT("real"), Real);
+	}
+	else if (FPaths::FileExists(RealFile)) return nullptr;   // (being written)
+	const TSharedRef<FJsonObject> Files = MakeShared<FJsonObject>();
+	if (!Game.IsEmpty())
+		for (const TCHAR* F : DesignFiles())
+		{
+			const FString Path = FPaths::Combine(Game, F);
+			if (!FPaths::FileExists(Path)) continue;
+			if (const TSharedPtr<FJsonObject> J = Read(Path)) Files->SetObjectField(F, J);
+		}
+	Out->SetObjectField(TEXT("files"), Files);
+	return Out;
+}
+
+otg::coursefile::FLook otg::coursefile::Look(const FString& Sources, const FString& Games, const TSet<FString>& Busy, const TArray<FHere>& Had)
+{
+	FLook Out;
+	IFileManager& FM = IFileManager::Get();
+	if (!FM.DirectoryExists(*Sources) || !FM.DirectoryExists(*Games)) { Out.bUnsure = true; return Out; }
+	TArray<FString> Ids;
+	FM.FindFiles(Ids, *FPaths::Combine(Sources, TEXT("*")), false, true);
+	Ids.Sort();
+	for (const FString& Id : Ids)
+	{
+		const FString Src = FPaths::Combine(Sources, Id), Game = FPaths::Combine(Games, Id), Design = FPaths::Combine(Src, Id + TEXT(".course.json"));
+		if (!FPaths::FileExists(Design)) continue;
+		// (its times first: changed while it's read, it's read again next time)
+		FHere H;
+		H.Id = Id;
+		TArray<FString> Files = { Design, FPaths::Combine(Src, Id + TEXT(".real.json")) };
+		for (const TCHAR* F : DesignFiles()) Files.Add(FPaths::Combine(Game, F));
+		for (const FString& F : Files)
+		{
+			const FFileStatData S = FM.GetStatData(*F);
+			if (!S.bIsValid) { H.Stamp += TEXT("-;"); continue; }
+			H.Stamp += FString::Printf(TEXT("%lld,%lld;"), S.ModificationTime.GetTicks(), S.FileSize);
+			H.Time = FMath::Max(H.Time, (S.ModificationTime - FDateTime(1970, 1, 1)).GetTicks() / ETimespan::TicksPerMillisecond);
+		}
+		if (Busy.Contains(Id) || FPaths::FileExists(FPaths::Combine(Src, Id + TEXT(".shared.json"))))
+		{
+			const FString Key = MapSource(Read(Design));
+			if (Key.IsEmpty()) Out.bUnsure = true;
+			else Out.Changing.Add(Key);
+			continue;
+		}
+		// (built, but not in the game: not finished, or taken out of it)
+		if (!FPaths::FileExists(FPaths::Combine(Game, TEXT("play.json")))) continue;
+		if (const FHere* Was = Had.FindByPredicate([&](const FHere& X) { return X.Id == Id && X.Stamp == H.Stamp; })) { Out.Courses.Add(*Was); continue; }
+		const TSharedPtr<FJsonObject> J = Make(Src, Game, Id);
+		if (!J.IsValid()) { Out.bUnsure = true; continue; }
+		H.Key = MapSource(J->GetObjectField(TEXT("course")));
+		if (!CanTravel(H.Key)) continue;
+		H.Name = J->GetStringField(TEXT("name"));
+		H.Where = J->GetStringField(TEXT("location"));
+		const FString Text = CourseFileText(J.ToSharedRef());
+		H.Hash = HashOf(Text);
+		H.Packed = Pack(Text);
+		Out.Courses.Add(MoveTemp(H));
+	}
+	// (one course in two folders, from long ago: the one changed last)
+	Out.Courses.StableSort([](const FHere& A, const FHere& B) { return A.Time > B.Time; });
+	TSet<FString> Seen;
+	Out.Courses.RemoveAll([&](const FHere& X) { bool bAlready = false; Seen.Add(X.Key, &bAlready); return bAlready; });
+	return Out;
+}
+
+FString otg::coursefile::HashOf(const FString& Text)
+{
+	const FTCHARToUTF8 U(*Text);
+	uint8 D[FSHA1::DigestSize];
+	FSHA1::HashBuffer(U.Get(), U.Length(), D);
+	return BytesToHex(D, FSHA1::DigestSize);
+}
+
+// (its full length in 4 bytes, low first, then zlib)
+TArray<uint8> otg::coursefile::Pack(const FString& Text)
+{
+	const FTCHARToUTF8 U(*Text);
+	const int32 N = U.Length();
+	int32 Size = FCompression::CompressMemoryBound(NAME_Zlib, N);
+	TArray<uint8> Out;
+	Out.SetNumUninitialized(4 + Size);
+	for (int32 i = 0; i < 4; i++) Out[i] = uint8(uint32(N) >> (8 * i));
+	if (!FCompression::CompressMemory(NAME_Zlib, Out.GetData() + 4, Size, U.Get(), N, COMPRESS_BiasSize)) return TArray<uint8>();
+	Out.SetNum(4 + Size);
+	return Out;
+}
+
+bool otg::coursefile::Unpack(const TArray<uint8>& Packed, FString& Text)
+{
+	if (Packed.Num() < 5) return false;
+	const uint32 N = uint32(Packed[0]) | uint32(Packed[1]) << 8 | uint32(Packed[2]) << 16 | uint32(Packed[3]) << 24;
+	if (!N || N > uint32(CourseFileMost)) return false;
+	TArray<uint8> Raw;
+	Raw.SetNumUninitialized(int32(N));
+	if (!FCompression::UncompressMemory(NAME_Zlib, Raw.GetData(), int32(N), Packed.GetData() + 4, Packed.Num() - 4)) return false;
+	const FUTF8ToTCHAR T(reinterpret_cast<const ANSICHAR*>(Raw.GetData()), Raw.Num());
+	Text = FString(T.Length(), T.Get());
+	return true;
+}

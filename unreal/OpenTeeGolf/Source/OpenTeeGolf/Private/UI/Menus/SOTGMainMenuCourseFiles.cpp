@@ -3,8 +3,8 @@
 //
 // A shared course (.otgcourse, JSON) is what a course is made of, not what it's built into: its design
 // (<id>.course.json: holes, tees, pins, hazards, looks), its shapes, trees and edits (<id>.real.json
-// without its heights grid) and the game's own settings for it (grass, turf, trees, ground, bridges,
-// biomes: the files listed in DesignFiles) - a few hundred KB where the built course is hundreds of MB.
+// without its heights grid) and the game's own settings for it (App/OTGCourseFile.h) - a few hundred KB
+// where the built course is hundreds of MB.
 // Loading one puts the design in CourseSources with <id>.shared.json beside it and the settings in the
 // game's folder, then queues an update: the course helper downloads its map data, heights and aerial
 // photos afresh where its sharer had it, lays their shapes and edits over them (server.js runShared)
@@ -12,7 +12,9 @@
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGCourseFile.h"
 #include "App/OTGNetSubsystem.h"
+#include "App/OTGOnlineBackup.h"
 #include "UI/OTGUi.h"
 #include "Course/OTGCourseSubsystem.h"
 
@@ -34,24 +36,14 @@ using namespace otg::ui;
 
 namespace
 {
-	const TCHAR* ShareFormat = TEXT("OpenTeeGolf course");
+	using otg::coursefile::MapSource;
 	const TCHAR* ShareExt = TEXT(".otgcourse");
-	// (the game's own settings for a course, kept in its folder: carried in a shared one)
-	const TCHAR* DesignFiles[] = { TEXT("grass.json"), TEXT("turf.json"), TEXT("trees_design.json"), TEXT("structures.json"), TEXT("ground_edits.json"),
-		TEXT("bridges.json"), TEXT("biomes.json") };
-
 	// (-shareddir=<folder>: the tests' own, and only that one looked in)
 	bool TestSharedDir(FString& Dir) { return FParse::Value(FCommandLine::Get(), TEXT("shareddir="), Dir) && !Dir.IsEmpty(); }
 	FString SharedDir() { FString T; return TestSharedDir(T) ? T : FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Shared")); }
 	FString DownloadsDir() { return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserDir(), TEXT(".."), TEXT("Downloads"))); }
 
-	TSharedPtr<FJsonObject> ReadJsonObject(const FString& File)
-	{
-		FString Text;
-		TSharedPtr<FJsonObject> J;
-		if (!FFileHelper::LoadFileToString(Text, *File) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J)) return nullptr;
-		return J;
-	}
+	TSharedPtr<FJsonObject> ReadJsonObject(const FString& File) { return otg::coursefile::Read(File); }
 	bool WriteJson(const FString& File, const TSharedRef<FJsonObject>& J, bool bPretty = false)
 	{
 		FString Text;
@@ -65,20 +57,6 @@ namespace
 		FString Out;
 		for (const TCHAR C : In) Out.AppendChar(FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-') ? C : TEXT('_'));
 		return Out.Left(80);
-	}
-	// A course's place on the map as text (its builder's osmType and osmId; empty: none)
-	FString MapSource(const TSharedPtr<FJsonObject>& Course, FString* OutId = nullptr)
-	{
-		const TSharedPtr<FJsonObject>* B = nullptr;
-		if (!Course.IsValid() || !Course->TryGetObjectField(TEXT("GolfSimBuilder"), B)) return FString();
-		FString Type, Id;
-		double N = 0;
-		(*B)->TryGetStringField(TEXT("osmType"), Type);
-		// (a number on the map, a name for a lost course)
-		if ((*B)->HasTypedField<EJson::Number>(TEXT("osmId")) && (*B)->TryGetNumberField(TEXT("osmId"), N)) Id = FString::Printf(TEXT("%lld"), int64(N));
-		else (*B)->TryGetStringField(TEXT("osmId"), Id);
-		if (OutId) *OutId = Id;
-		return Id.IsEmpty() ? FString() : Type + TEXT("/") + Id;
 	}
 	// The folder a shared course goes in: its sharer's, unless that is another course's here - then with the
 	// map's number on the end, as the course builder names them (lib/builder.js courseFolder). bHave: this
@@ -149,32 +127,12 @@ bool SOTGMainMenu::ShareCourse(const FOTGCourseInfo& Info, FString& Where, FStri
 	Why = WhyNoShare(Info);
 	if (!Why.IsEmpty()) return false;
 	UOTGHelperSubsystem* H = Helper();
-	const FString Src = FPaths::Combine(H->SourcesDir(), Info.Id);
-	const TSharedPtr<FJsonObject> Course = ReadJsonObject(FPaths::Combine(Src, Info.Id + TEXT(".course.json")));
-	if (!Course.IsValid()) { Why = TEXT("Couldn't read the course's design"); return false; }
-	const TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
-	Out->SetStringField(TEXT("format"), ShareFormat);
-	Out->SetNumberField(TEXT("version"), 1);
-	Out->SetStringField(TEXT("id"), Info.Id);
-	Out->SetStringField(TEXT("name"), Info.Name);
-	Out->SetStringField(TEXT("location"), Info.Location);
-	Out->SetNumberField(TEXT("holes"), Info.Holes);
+	const TSharedPtr<FJsonObject> Out = otg::coursefile::Make(FPaths::Combine(H->SourcesDir(), Info.Id), Info.ExportDir, Info.Id, Info.Name, Info.Location, Info.Holes);
+	if (!Out.IsValid()) { Why = TEXT("Couldn't read the course's design"); return false; }
 	Out->SetStringField(TEXT("shared"), FDateTime::UtcNow().ToIso8601());
-	Out->SetObjectField(TEXT("course"), Course);
-	// (its shapes, trees and edits - not its heights, downloaded again where it's loaded)
-	if (const TSharedPtr<FJsonObject> Real = ReadJsonObject(FPaths::Combine(Src, Info.Id + TEXT(".real.json"))))
-	{
-		for (const TCHAR* K : { TEXT("grid"), TEXT("generated") }) Real->RemoveField(K);
-		Out->SetObjectField(TEXT("real"), Real);
-	}
-	// (the game's own settings for it)
-	const TSharedRef<FJsonObject> Files = MakeShared<FJsonObject>();
-	for (const TCHAR* F : DesignFiles)
-		if (const TSharedPtr<FJsonObject> J = Info.ExportDir.IsEmpty() ? nullptr : ReadJsonObject(FPaths::Combine(Info.ExportDir, F))) Files->SetObjectField(F, J);
-	Out->SetObjectField(TEXT("files"), Files);
 	IFileManager::Get().MakeDirectory(*SharedDir(), true);
 	Where = FPaths::Combine(SharedDir(), Info.Id + ShareExt);
-	if (!WriteJson(Where, Out)) { Why = TEXT("Couldn't write the file in Documents\\OpenTeeGolf\\Shared"); return false; }
+	if (!WriteJson(Where, Out.ToSharedRef())) { Why = TEXT("Couldn't write the file in Documents\\OpenTeeGolf\\Shared"); return false; }
 	ShowFile(Where);
 	return true;
 }
@@ -188,6 +146,7 @@ bool SOTGMainMenu::DeleteCourse(const FOTGCourseInfo& Info, FString& Why)
 	if (H && H->ActiveFor(Info.Id)) { Why = TEXT("It's being built or updated: wait for that to finish (or remove it from the queue on the Course builder page)"); return false; }
 	bool bOk = IFileManager::Get().DeleteDirectory(*Info.ExportDir, false, true);
 	if (H && H->HasSource(Info.Id)) bOk &= IFileManager::Get().DeleteDirectory(*FPaths::Combine(H->SourcesDir(), Info.Id), false, true);
+	otg::backup::Changed();   // (a copy online stays there, now to be built again)
 	if (!bOk) Why = TEXT("Some of its files couldn't be deleted (open in another program?)");
 	return bOk;
 }
@@ -208,7 +167,8 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 	if (ConfirmDelete == I.Id)
 	{
 		V->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Warn).AutoWrapText(true).Text(FText::FromString(FString::Printf(
-			TEXT("Delete %s from this computer? Its built course and what it was built from go (%s), with your edits to it. This can't be undone."), *I.Name, *Megabytes(CourseBytes(I)))))];
+			TEXT("Delete %s from this computer? Its built course and what it was built from go (%s), with your edits to it. %s"), *I.Name, *Megabytes(CourseBytes(I)),
+			Backup() && Backup()->HasCourse(I.Id) ? TEXT("The copy in your online backup stays: you can build it again from Players > Online backup.") : TEXT("This can't be undone."))))];
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 		[
 			SNew(SHorizontalBox)
@@ -272,7 +232,7 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	const TSharedPtr<FJsonObject> J = ReadJsonObject(File);
 	FString Format;
 	const TSharedPtr<FJsonObject>* Course = nullptr;
-	if (!J.IsValid() || !J->TryGetStringField(TEXT("format"), Format) || Format != ShareFormat || !J->TryGetObjectField(TEXT("course"), Course)) { Note = TEXT("That isn't a shared course file"); return false; }
+	if (!J.IsValid() || !J->TryGetStringField(TEXT("format"), Format) || Format != otg::coursefile::Format || !J->TryGetObjectField(TEXT("course"), Course)) { Note = TEXT("That isn't a shared course file"); return false; }
 	const TSharedPtr<FJsonObject>* B = nullptr;
 	if (!(*Course)->TryGetObjectField(TEXT("GolfSimBuilder"), B) || !(*B)->HasField(TEXT("osmId"))) { Note = TEXT("This shared course has no map source to build it from"); return false; }
 	const FString TheirId = SafeId(J->GetStringField(TEXT("id")));
@@ -302,10 +262,15 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	{
 		const FString Game = FPaths::Combine(Subs->CoursesFolder(), Id);
 		IFileManager::Get().MakeDirectory(*Game, true);
-		for (const TCHAR* F : DesignFiles)
+		double Version = 1;
+		J->TryGetNumberField(TEXT("version"), Version);
+		for (const TCHAR* F : otg::coursefile::DesignFiles())
 		{
 			const TSharedPtr<FJsonObject>* O = nullptr;
-			if ((*Files)->TryGetObjectField(F, O)) WriteJson(FPaths::Combine(Game, F), (*O).ToSharedRef());
+			const FString Path = FPaths::Combine(Game, F);
+			if ((*Files)->TryGetObjectField(F, O)) WriteJson(Path, (*O).ToSharedRef());
+			// (not in theirs: the copy here goes with the rest it replaces. An older file couldn't say so)
+			else if (Version >= 2) IFileManager::Get().Delete(*Path, false, true, true);
 		}
 	}
 	FString Name = Id.Replace(TEXT("_"), TEXT(" "));

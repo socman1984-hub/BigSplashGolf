@@ -2,7 +2,7 @@
 
 import { readToken } from './code.js';
 
-export const KINDS = ['player', 'bag', 'round', 'game'];
+export const KINDS = ['player', 'bag', 'round', 'game', 'course'];
 export const LIMITS = {
   body: 1_500_000,          // bytes in one request
   item: 500_000,            // bytes in one item (a round of one player is about 10,000)
@@ -92,7 +92,7 @@ function results(v) {
   });
 }
 
-// A push's body -> its items, checked: { kind, key, changed, deleted, data (bytes or null), results }.
+// A push's body -> its items, checked: { kind, key, changed, deleted, data (bytes or null), name (a course's), results }.
 // now: a PC whose clock is ahead can't date a change in the future, and so win over every later one
 export function readPush(body, now) {
   if (!isObject(body) || !Array.isArray(body.items) || !body.items.length) throw bad('items is missing');
@@ -109,6 +109,7 @@ export function readPush(body, now) {
       kind: it.kind, key, deleted,
       changed: Math.min(whole(it.changed, 'changed', 0, MAX_TIME), now),
       data: deleted ? null : locked(it.kind, bytes(it.data)),
+      name: it.kind === 'course' && !deleted ? text(it.name, 'name', 200, 1) : null,
       results: it.kind === 'round' && !deleted ? results(it.result) : [],
     };
   });

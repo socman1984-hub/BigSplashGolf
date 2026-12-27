@@ -4,6 +4,9 @@
 
 #include "App/OTGAddOns.h"
 #include "App/OTGBackupLock.h"
+#include "App/OTGHelperSubsystem.h"
+#include "Async/Async.h"
+#include "Course/OTGCourseSubsystem.h"
 #include "Dom/JsonObject.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -238,6 +241,7 @@ void otg::backup::RoundOver()
 
 void UOTGOnlineBackup::Initialize(FSubsystemCollectionBase& Collection)
 {
+	Collection.InitializeDependency<UOTGHelperSubsystem>();
 	Super::Initialize(Collection);
 	if (!otg::backup::Available()) return;
 	// (the tests' made-up rounds are never sent)
@@ -246,6 +250,7 @@ void UOTGOnlineBackup::Initialize(FSubsystemCollectionBase& Collection)
 	TheBackup = this;
 	Load();
 	Soon(4);
+	if (UOTGHelperSubsystem* H = GetGameInstance()->GetSubsystem<UOTGHelperSubsystem>()) H->OnJobDone.AddWeakLambda(this, [](const FOTGHelperJob&) { otg::backup::Changed(); });
 	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UOTGOnlineBackup::Tick), 0.5f);
 }
 
@@ -278,7 +283,7 @@ bool UOTGOnlineBackup::Tick(float)
 	if (bBusy || NextAt <= 0 || FPlatformTime::Seconds() < NextAt || !Ready() || Held()) return true;
 	NextAt = 0;
 	bBusy = true;
-	bLookedAgain = false;
+	bLookedAgain = bCoursesLooked = false;
 	Goes = 0;
 	BatchMost = 10;
 	Problem.Empty();
@@ -344,6 +349,26 @@ void UOTGOnlineBackup::Load()
 			(*I)->TryGetNumberField(TEXT("changed"), A.Changed);
 			Asking.Add(A);
 		}
+	O->TryGetBoolField(TEXT("coursesTaken"), bCoursesTaken);
+	const TSharedPtr<FJsonObject>* Cs = nullptr;
+	// (from before there were courses: any online were passed over, so it's all fetched again)
+	if (!O->TryGetObjectField(TEXT("courses"), Cs)) Cursor = 0;
+	else
+		for (const auto& X : (*Cs)->Values)
+		{
+			const TSharedPtr<FJsonObject>* I = nullptr;
+			if (!X.Value.IsValid() || !X.Value->TryGetObject(I)) continue;
+			const FString Key(*X.Key);
+			if (int64 Coming = 0; (*I)->TryGetNumberField(TEXT("coming"), Coming)) CoursesComing.Add(Key, Coming);
+			FCourseThere C;
+			if (!(*I)->TryGetNumberField(TEXT("changed"), C.Changed)) continue;
+			(*I)->TryGetStringField(TEXT("hash"), C.Hash);
+			(*I)->TryGetStringField(TEXT("name"), C.Name);
+			(*I)->TryGetStringField(TEXT("where"), C.Where);
+			// (its file lost: all of it fetched again)
+			if (FPaths::FileExists(CoursePath(Key))) CoursesThere.Add(Key, C);
+			else Cursor = 0;
+		}
 }
 
 void UOTGOnlineBackup::Save() const
@@ -379,6 +404,25 @@ void UOTGOnlineBackup::Save() const
 		As.Add(MakeShared<FJsonValueObject>(I));
 	}
 	O->SetArrayField(TEXT("asking"), As);
+	O->SetBoolField(TEXT("coursesTaken"), bCoursesTaken);
+	TSharedRef<FJsonObject> Cs = MakeShared<FJsonObject>();
+	auto CourseAt = [&](const FString& Key) {
+		const TSharedPtr<FJsonObject>* Had = nullptr;
+		if (Cs->TryGetObjectField(Key, Had)) return (*Had).ToSharedRef();
+		TSharedRef<FJsonObject> I = MakeShared<FJsonObject>();
+		Cs->SetObjectField(Key, I);
+		return I;
+	};
+	for (const auto& C : CoursesThere)
+	{
+		TSharedRef<FJsonObject> I = CourseAt(C.Key);
+		I->SetNumberField(TEXT("changed"), double(C.Value.Changed));
+		I->SetStringField(TEXT("hash"), C.Value.Hash);
+		I->SetStringField(TEXT("name"), C.Value.Name);
+		I->SetStringField(TEXT("where"), C.Value.Where);
+	}
+	for (const auto& C : CoursesComing) CourseAt(C.Key)->SetNumberField(TEXT("coming"), double(C.Value));
+	O->SetObjectField(TEXT("courses"), Cs);
 	if (!BackupWrite(BackupStatePath(), BackupBytes(BackupJson(O)))) UE_LOG(LogOTGBackup, Warning, TEXT("Online backup: couldn't write %s"), *BackupStatePath());
 }
 
@@ -505,6 +549,8 @@ void UOTGOnlineBackup::Pull()
 		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
 		int64 Next = 0;
 		if (Status != 200 || !Said->TryGetArrayField(TEXT("items"), Items) || !Said->TryGetNumberField(TEXT("next"), Next)) { Finish(Trouble(Status == 200 ? 0 : Status, Said), Status == 429 ? 70 : BackupRetry); return; }
+		const TArray<TSharedPtr<FJsonValue>>* Kinds = nullptr;
+		bCoursesTaken = Said->TryGetArrayField(TEXT("kinds"), Kinds) && Kinds->ContainsByPredicate([](const TSharedPtr<FJsonValue>& V) { FString K; return V.IsValid() && V->TryGetString(K) && K == TEXT("course"); });
 		// (a round started, or the players opened, meanwhile: all this again once that's over)
 		if (Held()) { bBusy = false; Soon(2); Shown(); return; }
 		if (Items->Num())
@@ -537,6 +583,7 @@ void UOTGOnlineBackup::Pull()
 // One change from online put in place here - or not, if the one here is newer: that's sent next
 void UOTGOnlineBackup::Put(const FThere& T, TMap<FString, FHere>& Here)
 {
+	if (T.Kind == TEXT("course")) { PutCourse(T); return; }
 	const FString Id = IdOf(T.Kind, T.Key);
 	FKnown* K = Known.Find(Id);
 	const FHere* H = Here.Find(Id);
@@ -648,7 +695,7 @@ void UOTGOnlineBackup::Remove(const FString& Kind, const FString& Key)
 
 void UOTGOnlineBackup::Push()
 {
-	const TMap<FString, FHere> Here = LookHere();
+	TMap<FString, FHere> Here = LookHere();
 	// (gone from here without being deleted: fetched again, once)
 	bool bLost = false;
 	for (auto It = Known.CreateIterator(); It; ++It)
@@ -656,6 +703,7 @@ void UOTGOnlineBackup::Push()
 		const FKnown& K = It.Value();
 		// (a bag goes with its player, and says so when it's cleared)
 		if (K.bDeleted || K.bToDelete || Here.Contains(It.Key()) || It.Key().StartsWith(TEXT("bag/"))) continue;
+		if (It.Key().StartsWith(TEXT("course/"))) continue;   // (SettleCourses)
 		bLost = true;
 		It.RemoveCurrent();
 	}
@@ -667,6 +715,21 @@ void UOTGOnlineBackup::Push()
 		Pull();
 		return;
 	}
+
+	if (bCoursesTaken && bCoursesLooked)
+		for (const otg::coursefile::FHere& C : CoursesHere.Courses)
+		{
+			if (StateOf(C) != ECourse::Waiting) continue;
+			FHere H;
+			H.Kind = TEXT("course");
+			H.Key = C.Key;
+			H.Hash = C.Hash;
+			H.Bytes = C.Packed;
+			// (chosen over the one online, or put back there: later than that)
+			const FCourseThere* There = CoursesThere.Find(C.Key);
+			H.Time = CoursesMine.Contains(C.Key) ? FMath::Max(BackupMs(FDateTime::UtcNow()), There ? There->Changed + 1 : 0) : C.Time;
+			Here.Add(IdOf(H.Kind, H.Key), MoveTemp(H));
+		}
 
 	TArray<TSharedPtr<FJsonValue>> Items;
 	TArray<FHere> Sent;
@@ -709,11 +772,22 @@ void UOTGOnlineBackup::Push()
 		TSharedRef<FJsonObject> O = Add(H.Kind, H.Key, H.Time);
 		O->SetStringField(TEXT("data"), FBase64::Encode(H.Bytes));
 		if (Result.IsValid()) O->SetObjectField(TEXT("result"), Result);
+		if (H.Kind == TEXT("course"))
+			if (const otg::coursefile::FHere* C = CoursesHere.Courses.FindByPredicate([&](const otg::coursefile::FHere& X2) { return X2.Key == H.Key; }))
+			{
+				const FString Name = BackupWord(C->Name, 200);
+				O->SetStringField(TEXT("name"), Name.IsEmpty() ? BackupWord(C->Id, 200) : Name);
+			}
 		Bytes += H.Bytes.Num();
 		H.Bytes.Empty();
 		Sent.Add(MoveTemp(H));
 	}
-	if (!Items.Num()) { Finish(FString(), BackupEvery); return; }
+	if (!Items.Num())
+	{
+		if (bCoursesTaken && !bCoursesLooked) LookAtCourses();
+		else Finish(FString(), BackupEvery);
+		return;
+	}
 
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetArrayField(TEXT("items"), Items);
@@ -757,12 +831,25 @@ void UOTGOnlineBackup::Pushed(int32 Status, TSharedPtr<FJsonObject> Said, const 
 	for (const FHere& H : Sent)
 	{
 		const FString Id = IdOf(H.Kind, H.Key);
+		if (H.Kind == TEXT("course"))
+		{
+			const otg::coursefile::FHere* C = CoursesHere.Courses.FindByPredicate([&](const otg::coursefile::FHere& X) { return X.Key == H.Key && X.Hash == H.Hash; });
+			if (Saved.Contains(Id) && C)
+			{
+				Known.Add(Id, FKnown{ H.Time, H.Hash, false, false });
+				KeepCourse(H.Key, C->Packed, FCourseThere{ H.Time, C->Hash, C->Name, C->Where });
+				CoursesMine.Remove(H.Key);
+			}
+			else if (bLetBe) Refused.Add(Id, H.Hash);
+			else bBehind = true;
+			continue;
+		}
 		if (Saved.Contains(Id) || bLetBe) Known.Add(Id, FKnown{ H.Time, H.Hash, false, false });
 		else bBehind = true;
 	}
 	for (const FString& Id : Gone)
 	{
-		if (Saved.Contains(Id) || bLetBe) { FKnown& K = Known.FindOrAdd(Id); K.bToDelete = false; K.bDeleted = true; K.Hash.Empty(); }
+		if (Saved.Contains(Id) || bLetBe) { FKnown& K = Known.FindOrAdd(Id); K.bToDelete = false; K.bDeleted = true; K.Hash.Empty(); if (Id.StartsWith(TEXT("course/"))) DropCourse(Id.RightChop(7)); }
 		else bBehind = true;
 	}
 	// (nothing but these since the last fetch: no need to fetch them back)
@@ -773,6 +860,203 @@ void UOTGOnlineBackup::Pushed(int32 Status, TSharedPtr<FJsonObject> Said, const 
 	if (Held()) { bBusy = false; Soon(2); Shown(); return; }
 	if (bBehind) { Goes++; Pull(); }
 	else Push();
+}
+
+// ------------------------------------------------------------------ courses
+
+FString UOTGOnlineBackup::CoursePath(const FString& Key)
+{
+	return FPaths::ProjectSavedDir() / TEXT("OpenTeeGolf") / TEXT("OnlineCourses") / otg::coursefile::HashOf(Key) + TEXT(".course");
+}
+
+void UOTGOnlineBackup::KeepCourse(const FString& Key, const TArray<uint8>& Packed, const FCourseThere& C)
+{
+	if (BackupWrite(CoursePath(Key), Packed)) CoursesThere.Add(Key, C);
+}
+
+void UOTGOnlineBackup::DropCourse(const FString& Key)
+{
+	CoursesThere.Remove(Key);
+	CoursesMine.Remove(Key);
+	IFileManager::Get().Delete(*CoursePath(Key), false, true, true);
+}
+
+void UOTGOnlineBackup::DropCourses()
+{
+	CoursesThere.Empty();
+	CoursesComing.Empty();
+	CoursesMine.Empty();
+	IFileManager::Get().DeleteDirectory(*FPaths::GetPath(CoursePath(FString())), false, true);
+}
+
+// A course changed online: noted, and kept to be built if the player says so. The one here is left alone
+void UOTGOnlineBackup::PutCourse(const FThere& T)
+{
+	const FString Id = IdOf(T.Kind, T.Key);
+	if (T.bDeleted)
+	{
+		DropCourse(T.Key);
+		CoursesComing.Remove(T.Key);
+		// (its hash here stays: sent again only if it's changed, or the player says so)
+		FKnown& K = Known.FindOrAdd(Id);
+		K.Changed = T.Changed;
+		K.bDeleted = true;
+		K.bToDelete = false;
+		return;
+	}
+	FString Text;
+	if (!otg::coursefile::CanTravel(T.Key) || !otg::coursefile::Unpack(T.Bytes, Text)) return;
+	const TSharedPtr<FJsonObject> J = BackupParse(Text);
+	if (!J.IsValid()) return;
+	FCourseThere C;
+	C.Changed = T.Changed;
+	C.Hash = otg::coursefile::HashOf(Text);
+	J->TryGetStringField(TEXT("name"), C.Name);
+	J->TryGetStringField(TEXT("location"), C.Where);
+	const FCourseThere* Had = CoursesThere.Find(T.Key);
+	const bool bSame = Had && Had->Hash == C.Hash;
+	if (FKnown* K = Known.Find(Id))
+	{
+		if (K->bToDelete && K->Changed <= T.Changed) Known.Remove(Id);   // (changed since it was deleted here)
+		else if (K->bDeleted) Known.Remove(Id);
+		else if (!K->bToDelete && bSame && K->Changed == Had->Changed) K->Changed = T.Changed;
+	}
+	if (!bSame) CoursesMine.Remove(T.Key);   // (the player chose over another one)
+	KeepCourse(T.Key, T.Bytes, C);
+}
+
+// The courses here read, away from the game thread, and then what's changed is sent
+void UOTGOnlineBackup::LookAtCourses()
+{
+	bCoursesLooked = true;
+	const UOTGHelperSubsystem* H = GetGameInstance()->GetSubsystem<UOTGHelperSubsystem>();
+	const UOTGCourseSubsystem* S = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>();
+	if (!H || !S) { Finish(FString(), BackupEvery); return; }
+	TSet<FString> Busy;
+	for (const FOTGHelperJob& J : H->GetQueue()) if (J.IsActive() && !J.CourseId.IsEmpty()) Busy.Add(J.CourseId);
+	TWeakObjectPtr<UOTGOnlineBackup> Self(this);
+	Async(EAsyncExecution::ThreadPool, [Self, Asked = Run, Sources = H->SourcesDir(), Games = S->CoursesFolder(), Busy, Had = CoursesHere.Courses]() {
+		const double T0 = FPlatformTime::Seconds();
+		TSharedRef<otg::coursefile::FLook, ESPMode::ThreadSafe> Look = MakeShared<otg::coursefile::FLook, ESPMode::ThreadSafe>(otg::coursefile::Look(Sources, Games, Busy, Had));
+		const double Took = FPlatformTime::Seconds() - T0;
+		AsyncTask(ENamedThreads::GameThread, [Self, Asked, Look, Took]() {
+			if (!Self.IsValid() || Self->Run != Asked) return;
+			UE_LOG(LogOTGBackup, Display, TEXT("Online backup: %d courses looked at in %.1f s"), Look->Courses.Num(), Took);
+			Self->CoursesHere = MoveTemp(*Look);
+			Self->SettleCourses();
+			Self->Save();
+			Self->Shown();
+			if (Self->Held()) { Self->bBusy = false; Self->Soon(2); Self->Shown(); return; }
+			Self->Push();
+		});
+	});
+}
+
+// What's here against what's online
+void UOTGOnlineBackup::SettleCourses()
+{
+	TSet<FString> Here;
+	for (const otg::coursefile::FHere& C : CoursesHere.Courses)
+	{
+		Here.Add(C.Key);
+		const FString Id = IdOf(TEXT("course"), C.Key);
+		if (const FKnown* K = Known.Find(Id); K && K->bToDelete) continue;
+		// (built from the one online. Not quite the same as it, as it's made on this PC, but nobody's changed it)
+		int64 Built = 0;
+		if (CoursesComing.RemoveAndCopyValue(C.Key, Built)) Known.Add(Id, FKnown{ Built, C.Hash, false, false });
+		if (const FCourseThere* There = CoursesThere.Find(C.Key); There && There->Hash == C.Hash) Known.Add(Id, FKnown{ There->Changed, C.Hash, false, false });
+	}
+	if (CoursesHere.bUnsure) return;
+	// (gone from here: if it's made again from the map, that isn't a change to the one online, which stays)
+	for (auto It = Known.CreateIterator(); It; ++It)
+	{
+		const FString Key = It.Key().RightChop(7);
+		if (!It.Key().StartsWith(TEXT("course/")) || Here.Contains(Key) || CoursesHere.Changing.Contains(Key) || It.Value().bToDelete) continue;
+		if (It.Value().bDeleted) It.Value().Hash.Empty();
+		else It.RemoveCurrent();
+	}
+	for (auto It = CoursesComing.CreateIterator(); It; ++It)
+		if (!Here.Contains(It.Key()) && !CoursesHere.Changing.Contains(It.Key())) It.RemoveCurrent();
+}
+
+UOTGOnlineBackup::ECourse UOTGOnlineBackup::StateOf(const otg::coursefile::FHere& C) const
+{
+	const FString Id = IdOf(TEXT("course"), C.Key);
+	if (CoursesComing.Contains(C.Key)) return ECourse::Building;
+	if (Refused.FindRef(Id) == C.Hash) return ECourse::TooBig;
+	if (CoursesMine.Contains(C.Key)) return ECourse::Waiting;
+	const FKnown* K = Known.Find(Id);
+	const FCourseThere* There = CoursesThere.Find(C.Key);
+	if (K && (K->bDeleted || K->bToDelete)) return K->bDeleted && !K->Hash.IsEmpty() && K->Hash != C.Hash ? ECourse::Waiting : ECourse::Deleted;
+	if (!There) return ECourse::Waiting;
+	if (!K) return There->Hash == C.Hash ? ECourse::Same : ECourse::Differs;
+	const bool bEdited = K->Hash != C.Hash;
+	if (There->Changed == K->Changed) return bEdited ? ECourse::Waiting : ECourse::Same;
+	return bEdited ? ECourse::Differs : ECourse::Newer;
+}
+
+TArray<UOTGOnlineBackup::FCourse> UOTGOnlineBackup::Courses() const
+{
+	TArray<FCourse> Out;
+	if (!bCoursesTaken) return Out;
+	TSet<FString> Here;
+	for (const otg::coursefile::FHere& C : CoursesHere.Courses) { Here.Add(C.Key); Out.Add(FCourse{ C.Key, C.Id, C.Name, C.Where, StateOf(C) }); }
+	for (const auto& C : CoursesThere)
+	{
+		if (Here.Contains(C.Key)) continue;
+		if (const FKnown* K = Known.Find(IdOf(TEXT("course"), C.Key)); K && K->bToDelete) continue;
+		Out.Add(FCourse{ C.Key, FString(), C.Value.Name, C.Value.Where, CoursesComing.Contains(C.Key) || CoursesHere.Changing.Contains(C.Key) ? ECourse::Building : ECourse::NotHere });
+	}
+	Out.StableSort([](const FCourse& A, const FCourse& B) { return A.Name.Compare(B.Name, ESearchCase::IgnoreCase) < 0; });
+	return Out;
+}
+
+bool UOTGOnlineBackup::HasCourse(const FString& Id) const
+{
+	if (!Ready()) return false;
+	const otg::coursefile::FHere* C = CoursesHere.Courses.FindByPredicate([&](const otg::coursefile::FHere& X) { return X.Id == Id; });
+	return C && CoursesThere.Contains(C->Key);
+}
+
+bool UOTGOnlineBackup::CourseFile(const FString& Key, FString& Path)
+{
+	TArray<uint8> B;
+	FString Text;
+	if (!CoursesThere.Contains(Key) || !FFileHelper::LoadFileToArray(B, *CoursePath(Key)) || !otg::coursefile::Unpack(B, Text)) return false;
+	Path = FPaths::GetPath(CoursePath(Key)) / TEXT("build.otgcourse");
+	return BackupWrite(Path, BackupBytes(Text));
+}
+
+void UOTGOnlineBackup::CourseBuilding(const FString& Key)
+{
+	const FCourseThere* C = CoursesThere.Find(Key);
+	if (!C) return;
+	CoursesComing.Add(Key, C->Changed);
+	CoursesMine.Remove(Key);
+	CoursesHere.Changing.Add(Key);
+	CoursesHere.Courses.RemoveAll([&](const otg::coursefile::FHere& X) { return X.Key == Key; });
+	Save();
+	Shown();
+}
+
+void UOTGOnlineBackup::KeepMine(const FString& Key)
+{
+	Known.Remove(IdOf(TEXT("course"), Key));
+	Refused.Remove(IdOf(TEXT("course"), Key));
+	CoursesMine.Add(Key);
+	Save();
+	SyncNow();
+}
+
+void UOTGOnlineBackup::DeleteCourseOnline(const FString& Key)
+{
+	const FCourseThere* C = CoursesThere.Find(Key);
+	if (!C || bBusy) return;
+	FKnown& K = Known.FindOrAdd(IdOf(TEXT("course"), Key));
+	K.Changed = FMath::Max3(BackupMs(FDateTime::UtcNow()), K.Changed + 1, C->Changed + 1);
+	K.bToDelete = true;
+	Save();
+	SyncNow();
 }
 
 // ------------------------------------------------------------------ the same player on two PCs
@@ -931,6 +1215,7 @@ void UOTGOnlineBackup::Join(const FString& Typed)
 			Known.Empty();
 			Asking.Empty();
 			Refused.Empty();
+			DropCourses();
 			Cursor = 0;
 			LastOk = FDateTime(0);
 		}
@@ -953,6 +1238,7 @@ void UOTGOnlineBackup::Forget()
 	Known.Empty();
 	Asking.Empty();
 	Refused.Empty();
+	DropCourses();
 	Cursor = 0;
 	LastOk = FDateTime(0);
 	Problem.Empty();
@@ -1021,9 +1307,18 @@ void UOTGOnlineBackup::DownloadPage(const FString& Folder, int64 Since, int32 Go
 			FString Kind, Key, Data;
 			TArray<uint8> B;
 			if (!V.IsValid() || !V->TryGetObject(I) || !(*I)->TryGetStringField(TEXT("kind"), Kind) || !(*I)->TryGetStringField(TEXT("key"), Key) || !(*I)->TryGetStringField(TEXT("data"), Data) || !BackupOpen(Secret, Kind, IdOf(Kind, Key), Data, B)) continue;
+			// (a course as a shared one, which the game can load)
+			if (FString Text; Kind == TEXT("course")) { if (!otg::coursefile::Unpack(B, Text)) continue; B = BackupBytes(Text); }
 			// (rounds as the game's own files; the rest is text)
 			FString Name = FPaths::MakeValidFileName(Key, TEXT('_')).Replace(TEXT(".."), TEXT("_"));
-			if (Kind != TEXT("round")) Name += Kind == TEXT("bag") ? TEXT(".txt") : TEXT(".json");
+			if (Kind == TEXT("course"))
+			{
+				const TSharedPtr<FJsonObject> J = BackupParse(BackupText(B));
+				FString Its;
+				if (J.IsValid()) J->TryGetStringField(TEXT("id"), Its);
+				Name = FPaths::MakeValidFileName((Its.IsEmpty() ? FString() : Its + TEXT(" ")) + Name, TEXT('_')).Replace(TEXT(".."), TEXT("_")) + TEXT(".otgcourse");
+			}
+			else if (Kind != TEXT("round")) Name += Kind == TEXT("bag") ? TEXT(".txt") : TEXT(".json");
 			if (!BackupWrite(Folder / FPaths::MakeValidFileName(Kind, TEXT('_')) / Name, B)) { Done(TEXT("Couldn't write the files in your Documents folder.")); return; }
 			N++;
 		}
@@ -1072,6 +1367,11 @@ struct FOTGBackupTest
 			const auto L = otg::history::List();
 			if (L.Num()) { UE_LOG(LogOTGBackup, Display, TEXT("backuptest: %s %s"), *A[0], *FPaths::GetCleanFilename(L.Last().Path)); if (A[0] == TEXT("loseround")) IFileManager::Get().Delete(*L.Last().Path); else otg::history::Delete(L.Last().Path); }
 		}
+		// (courses: each one's state, as the page has it)
+		static const TCHAR* States[] = { TEXT("same"), TEXT("waiting"), TEXT("nothere"), TEXT("newer"), TEXT("differs"), TEXT("building"), TEXT("deleted"), TEXT("toobig") };
+		if (A[0] == TEXT("courses")) for (const UOTGOnlineBackup::FCourse& C : B->Courses()) UE_LOG(LogOTGBackup, Display, TEXT("backuptest: course %s %s %s"), *C.Key, States[int32(C.State)], *C.Name);
+		if (A[0] == TEXT("keepmine")) B->KeepMine(X);
+		if (A[0] == TEXT("deletecourse")) B->DeleteCourseOnline(X);
 		TArray<FString> Who;
 		for (const FOTGPlayerProfile& P : FOTGPlayers::Load())
 		{

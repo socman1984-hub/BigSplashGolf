@@ -1,4 +1,5 @@
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGOnlineBackup.h"
 
 #include "Course/OTGCourseSubsystem.h"
 #include "Course/OTGCourseSource.h"
@@ -33,6 +34,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGHelper, Log, All);
 
 namespace
 {
+	// (-coursesources=<folder>: the tests' own courses' sources, their downloads and queue in <folder>Data)
+	bool TestSources(FString& Dir) { return FParse::Value(FCommandLine::Get(), TEXT("coursesources="), Dir) && !Dir.IsEmpty(); }
+
 	// The helper's own log (Saved/Logs/helper.log): a Shipping build writes no other, and this is
 	// where a course helper that won't start says why
 	void HelperLog(const FString& Line)
@@ -321,7 +325,13 @@ void UOTGHelperSubsystem::Launch()
 	FPlatformMisc::SetEnvironmentVar(TEXT("OTG_PARENT_PID"), *FString::FromInt(FPlatformProcess::GetCurrentProcessId()));
 	if (const UOTGCourseSubsystem* C = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>())
 		FPlatformMisc::SetEnvironmentVar(TEXT("OTG_GAME_COURSES"), *C->CoursesFolder());
-	if (!bDev)
+	if (FString T; TestSources(T))
+	{
+		FPlatformMisc::SetEnvironmentVar(TEXT("OTG_COURSES_DIR"), *SourcesDir());
+		FPlatformMisc::SetEnvironmentVar(TEXT("OTG_DATA_DIR"), *DataDir());
+		FPlatformMisc::SetEnvironmentVar(TEXT("OTG_EXPORTS_DIR"), TEXT("-"));
+	}
+	else if (!bDev)
 	{
 		// (a release: the game's own folder may not be writable; courses' sources and downloads in Documents)
 		const FString Docs = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"));
@@ -680,6 +690,7 @@ void UOTGHelperSubsystem::PollJob()
 // Where the helper keeps the courses' sources (as Launch tells it: lib/builder.js BUILT_DIR)
 FString UOTGHelperSubsystem::SourcesDir() const
 {
+	if (FString T; TestSources(T)) return T;
 	bool bDev = false;
 	const FString Dir = HelperDir(&bDev);
 	if (bDev) return FPaths::Combine(Dir, TEXT("courses"));
@@ -717,6 +728,7 @@ FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& Cours
 // Where the helper keeps its downloads and the queue (as Launch tells it)
 FString UOTGHelperSubsystem::DataDir() const
 {
+	if (FString T; TestSources(T)) return T + TEXT("Data");
 	bool bDev = false;
 	const FString Dir = HelperDir(&bDev);
 	if (bDev) return FPaths::Combine(Dir, TEXT("data"));
@@ -744,7 +756,10 @@ void UOTGHelperSubsystem::SaveSource(const FString& CourseId, TSharedRef<FJsonOb
 {
 	FString Text;
 	FJsonSerializer::Serialize(Body, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
-	Request(TEXT("PUT"), FString::Printf(TEXT("/api/courses/%s"), *CourseId), Text, MoveTemp(Done));
+	Request(TEXT("PUT"), FString::Printf(TEXT("/api/courses/%s"), *CourseId), Text, [Done = MoveTemp(Done)](int32 Code, TSharedPtr<FJsonValue> J, const FString& Said) {
+		if (Code == 200) otg::backup::Changed();
+		if (Done) Done(Code, J, Said);
+	});
 }
 
 FString UOTGHelperSubsystem::StatusLine() const

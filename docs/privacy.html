@@ -53,7 +53,7 @@
     <section class="alt" id="backup">
       <div class="wrap">
         <h2>Online backup</h2>
-        <p>The online backup is optional and off until you turn it on. It keeps a copy of your golf online and makes it the same on every PC you play on. We also look at the parts we can read to see how the game is used overall, such as how many rounds are played and on which courses.</p>
+        <p>The online backup is optional and off until you turn it on. It keeps a copy of your golf online and makes it available on every PC you play on. We also look at the parts we can read to see how the game is used overall, such as how many rounds are played and on which courses.</p>
 
         <h3>What it stores</h3>
         <p>The game encrypts these on your PC before sending them, and only your sync code opens them. We can’t read them:</p>
@@ -61,14 +61,15 @@
           <li><b>Players:</b> names, colors, handicaps, left- or right-handed, usual tees and the rounds they’ve played. That includes other people you’ve added as players.</li>
           <li><b>Rounds:</b> the course, date, weather, scores and every shot, with the names of everyone who played. A round you leave part way is included once a hole is finished.</li>
           <li><b>Range games:</b> who played and their results.</li>
+          <li><b>Courses you’ve built:</b> each one’s design, with your changes to it. The heights and photos aren’t included, and neither are courses made from an old photo.</li>
         </ul>
-        <p>We can read these, but they don’t have anyone’s name in them:</p>
+        <p>We can read these, but they don’t have any player’s name in them:</p>
         <ul>
           <li><b>Clubs:</b> which ones are in each bag.</li>
           <li><b>A short result for each round:</b> the course, date, tees, format, scores and handicaps, with a random ID for each player instead of a name. It’s there so we can offer leaderboards later. Nothing is shown to other players unless you choose to join one.</li>
-          <li><b>Labels:</b> what each thing is and when it last changed, the date and course of a round, and the date and kind of a range game.</li>
+          <li><b>Labels:</b> what each thing is and when it last changed, the date and course of a round, the date and kind of a range game, and the name and OpenStreetMap number of a course you’ve built. If you rename a course, we can read the new name.</li>
         </ul>
-        <p>Your courses and settings stay on your PC, and so does the saved game you’d use to resume an unfinished round. We don’t ask for your email address, your real name or a password.</p>
+        <p>Your settings stay on your PC, and so does the saved game you’d use to resume an unfinished round. We don’t ask for your email address, your real name or a password.</p>
 
         <h3>Who can see it</h3>
         <p>You get a sync code. Anyone who has it can open, change or delete your backup, so keep it to yourself. If someone else has seen it, get a new one on the game’s Online backup page and the old one stops working.</p>
@@ -85,7 +86,7 @@
           <li><b>Delete my online data</b> removes everything from the live database straight away. The files on your PCs aren’t touched.</li>
         </ul>
         <p>Cloudflare keeps recovery copies of the database for up to 30 days, so deleted data can remain in those until they expire. We don’t use them to bring back something you’ve deleted.</p>
-        <p>If you delete just one round or player, its details are removed but a small marker stays, so your other PCs delete it too. A round’s marker includes its date and course. Deleting all your online data removes the markers as well.</p>
+        <p>If you delete just one round or player, its details are removed but a small marker stays, so your other PCs delete it too. A round’s marker includes its date and course, and a course’s has its OpenStreetMap number. Deleting a course from a PC doesn’t delete it from your backup: use Delete on the Online backup page for that. Deleting all your online data removes the markers as well.</p>
         <p>Otherwise, we keep your backup until you delete it.</p>
         <p class="tip"><b>Lost your code?</b> It’s on the Online backup page of any PC still using it. We never have it, so without it nobody can open your backup, and we can’t tell which one is yours to delete it for you.</p>
 

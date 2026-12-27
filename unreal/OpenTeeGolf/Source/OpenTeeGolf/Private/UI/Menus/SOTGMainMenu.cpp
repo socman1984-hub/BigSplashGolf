@@ -2,6 +2,7 @@
 // public/index.html and players-menu.js.)
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGOnlineBackup.h"
 #include "App/OTGAddOns.h"
 #include "Round/OTGShotRecord.h"
 #include "Round/OTGRoundKeep.h"
@@ -300,6 +301,7 @@ void SOTGMainMenu::AskForCards()
 
 void SOTGMainMenu::Construct(const FArguments&)
 {
+	otg::backup::Changed();   // (back from a course, whose trees, ground or water may have been changed there)
 	otg::addons::Begin();   // (before RenderScaleChosen below: it tells a new player by that)
 	// (the first start: render at 75% - see Settings > Render resolution)
 	if (UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr)
@@ -1136,6 +1138,7 @@ void SOTGMainMenu::GoToPage(EPage P)
 	KeyAction.Reset();
 	BackupConfirm = 0;
 	bBackupCodeShown = false;
+	BackupCourseNote.Empty();
 	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	if (P == EPage::Caddie || P == EPage::Commentary) bCaddieAsked = false;   // (looked at afresh each visit)
 	Rebuild();
