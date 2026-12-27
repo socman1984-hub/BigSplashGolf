@@ -47,6 +47,31 @@ export function tuftGeometry({ blades = 9, spread = 0.3, lean = [0.15, 0.55], he
   return addBend(mergeGeometries(parts));
 }
 
+// A few rushes about 1 unit tall, as the Unreal game's banks have them: bare stalks, each with a small brown
+// head hanging from its top
+export function rushGeometry(stalks = 8) {
+  const pos = [], col = [];
+  const tri = (a, b, c, k) => { pos.push(...a, ...b, ...c); col.push(...k, ...k, ...k); };
+  for (let i = 0; i < stalks; i++) {
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.2, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const H = 0.7 + Math.random() * 0.35, lean = 0.04 + Math.random() * 0.16, lx = Math.cos(a) * lean, lz = Math.sin(a) * lean, w = 0.0026;
+    const green = [0.2, 0.21, 0.09], tx = x + lx, tz = z + lz;
+    for (const [ux, uz] of [[w, 0], [0, w]]) {
+      tri([x - ux, 0, z - uz], [x + ux, 0, z + uz], [tx + ux, H, tz + uz], green);
+      tri([x - ux, 0, z - uz], [tx + ux, H, tz + uz], [tx - ux, H, tz - uz], green);
+    }
+    for (let k = 0; k < 3; k++) {
+      const d = a + k * 2.1 + Math.random() * 0.8, dx = Math.cos(d), dz = Math.sin(d), v = 0.85 + Math.random() * 0.3, L = 0.05 + Math.random() * 0.03;
+      tri([tx, H + 0.01, tz], [tx + dx * L * 0.7 - dz * 0.013, H - L * 0.6, tz + dz * L * 0.7 + dx * 0.013], [tx + dx * L, H - L * 1.3, tz + dz * L], [0.24 * v, 0.13 * v, 0.06 * v]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return addBend(g);
+}
+
 // A clump of reeds about 1 unit tall: long, narrow, nearly upright blades, coloured as they are
 // (the instance colour only varies the shade). With cattails, a few bare stalks carry the brown
 // seed heads above the leaves.
