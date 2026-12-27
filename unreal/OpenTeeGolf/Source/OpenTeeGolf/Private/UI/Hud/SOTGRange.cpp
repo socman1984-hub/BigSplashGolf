@@ -195,12 +195,13 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	}
 	const FOTGRangeShot& L = Shots.Last();
 	TSharedRef<SGridPanel> Grid = SNew(SGridPanel);
-	const TPair<FString, FString> Cells[] = {
+	TArray<TPair<FString, FString>> Cells = {
 		{ TEXT("Carry"), Yd(L.CarryYd) }, { TEXT("Total"), Yd(L.TotalYd) }, { TEXT("Offline"), Side(Val(L.OfflineYd), *(FString(TEXT(" ")) + otg::units::DistanceUnit())) },
 		{ TEXT("Ball speed"), otg::units::Speed(L.Mph, 1) }, { TEXT("Launch"), FString::Printf(TEXT("%.1f°"), L.Launch) }, { TEXT("Apex"), otg::units::Height(L.ApexFt / FtPerM) },
 		{ TEXT("Spin"), L.EarlySpin >= 0 ? Whole(L.EarlySpin) + TEXT(" first\n") + Whole(L.Spin) + TEXT(" final") : Whole(L.Spin) + TEXT(" rpm") }, { TEXT("Spin axis"), Side(L.Axis, TEXT("°"), 1) }, { TEXT("Direction"), Side(L.Direction, TEXT("°"), 1) },
 	};
-	for (int32 i = 0; i < UE_ARRAY_COUNT(Cells); i++)
+	if (L.LmCarryYd >= 0) Cells.Add({ TEXT("Monitor's carry"), Yd(L.LmCarryYd) });
+	for (int32 i = 0; i < Cells.Num(); i++)
 	{
 		Grid->AddSlot(i % 3, i / 3).Padding(0, 0, 14, 8)
 		[

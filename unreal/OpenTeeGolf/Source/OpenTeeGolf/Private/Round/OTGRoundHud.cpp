@@ -275,7 +275,7 @@ void FOTGRoundHud::UpdateBallTag()
 		&& (bFar || (bLong && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting)));
 	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
 	FVector2D Px;
-	const FVector Ball = Round->World(bDown ? Round->BallShown : Round->Ball);
+	const FVector Ball = Round->World(bDown ? Round->BallShown : Round->Ball) + FVector(0, 0, 2.135 * otg::prefs::BallScale());   // (its middle)
 	if (!PC || !PC->ProjectWorldLocationToScreen(Ball, Px, true)) { Off(); return; }
 	FVector2D Vp(1, 1);
 	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Vp);
@@ -287,7 +287,7 @@ void FOTGRoundHud::UpdateBallTag()
 	// (the ball's size on the screen: a point its radius off to the camera's side, projected too)
 	double R = 0;
 	FVector2D Side;
-	if (PC->PlayerCameraManager && PC->ProjectWorldLocationToScreen(Ball + PC->PlayerCameraManager->GetCameraRotation().Quaternion().GetRightVector() * 2.135, Side, true))
+	if (PC->PlayerCameraManager && PC->ProjectWorldLocationToScreen(Ball + PC->PlayerCameraManager->GetCameraRotation().Quaternion().GetRightVector() * 2.135 * otg::prefs::BallScale(), Side, true))
 		R = FVector2D::Distance(Side * K, At);
 	Round->Hud->SetBallTag(false, FVector2D::ZeroVector);
 	Round->Hud->SetBallRing(true, At, R);
@@ -543,7 +543,8 @@ void FOTGRoundHud::UpdateHudInfo()
 				FString Note = S.bHoled || Played > 0 ? FString::Printf(TEXT("holed in %d"), Played > 0 ? Played : Stk)
 					: S.bPicked ? FString(TEXT("picked up"))
 					: Stk > 0 ? FString::Printf(TEXT("%d stroke%s"), Stk, Stk == 1 ? TEXT("") : TEXT("s")) : FString(TEXT("on the tee"));
-				if (!bIn) Note = (bUp ? Round->Turns.ToPin(Round->Ball, Round->Lie) : Round->Turns.ToPin(S.Ball, S.Lie)) + TEXT("  ·  ") + Note;
+				if (S.InFor > 0) Note = FString::Printf(TEXT("in for %d, the rest putting"), S.InFor);
+				else if (!bIn) Note = (bUp ? Round->Turns.ToPin(Round->Ball, Round->Lie) : Round->Turns.ToPin(S.Ball, S.Lie)) + TEXT("  ·  ") + Note;
 				Rows.Add({ G.SideLabel(i), Note, S.Colour, bUp });
 			}
 		// (taking turns: a click on a name makes it that player's turn - AOTGRound::PickTurn)
@@ -618,6 +619,8 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 		else
 		{
 			V.Add(TEXT("carry"), Round->Len(Round->Res.carry));
+			// (what the launch monitor itself made it: before the course's wind, lie, slope and air)
+			V.Add(TEXT("lmcarry"), S.LmCarryYd >= 0 ? otg::units::Distance(S.LmCarryYd / 1.09361) : FString());
 			if (bWithResult)
 			{
 				V.Add(TEXT("total"), Round->Len(Round->Res.total));

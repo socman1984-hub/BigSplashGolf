@@ -103,6 +103,25 @@ hole). `TurnOrderFor` keeps a scramble on `away`, and `hands` to formats where e
 own ball. Online games are always `away`. With only someone who waits for this player to hole
 out, Up next reads "Sam, once Jo is in".
 
+## Scrambles
+
+Everyone on the team hits from the one spot (`FOTGSide::Attempts`). Once they all have, either
+`FOTGGame::BestAttempt` picks the ball or, with the setup's Next shot from on The team chooses
+(`FOTGRoundSetup::ScrambleShot`), `FOTGRoundTurns::OfferTeamShot` puts them up as buttons in the
+penalty choice's box (`FPenaltyChoice::bTeam`; Enter takes the lit one, `OTG.Round.Penalty <n>`
+from the console). `TakeTeamShot` plays on from it, and only then are gimmes, auto-putt and
+the most strokes looked at.
+
+With Everyone putts (`bScrambleAllPutt`), a putt that goes in sets `FOTGSide::InFor`, the team's
+score, and the rest putt from the same spot before the hole is finished. A chip or a full shot
+that goes in still ends it. None of this is online: there the game picks and the first ball in
+ends the hole.
+
+## The ball's size
+
+Ball size (`otg::prefs::BallSize`, 100% to 400%) scales only what's drawn, in `AOTGRound::Tick`.
+In the cup the ball is always its real size, or it would stick out.
+
 ## The shot data's size
 
 Settings > Screen layout > The shot data's size, or the round's shot data panel

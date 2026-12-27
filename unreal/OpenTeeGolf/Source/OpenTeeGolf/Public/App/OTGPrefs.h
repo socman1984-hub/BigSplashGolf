@@ -761,6 +761,27 @@ namespace otg::prefs
 		return ShotSizes().Contains(S) ? S : FString(TEXT("100"));
 	}
 	inline void SetShotSize(const FString& Pct) { SetHudPlace(TEXT("shotsize"), Pct); }
+	// How big the ball is drawn, in percent of a real one: only its looks (AOTGRound::Tick, BallWorld) - it
+	// flies, rolls and drops the same
+	inline const TArray<FString>& BallSizes()
+	{
+		static const TArray<FString> L = { TEXT("100"), TEXT("125"), TEXT("150"), TEXT("200"), TEXT("250"), TEXT("300"), TEXT("400") };
+		return L;
+	}
+	inline FString BallSize()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("BallSize"), S, GGameUserSettingsIni);
+		return BallSizes().Contains(S) ? S : FString(TEXT("100"));
+	}
+	inline void SetBallSize(const FString& Pct)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("BallSize"), *Pct, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline FString BallSizeLabel(const FString& Pct) { return Pct == TEXT("100") ? FString(TEXT("Real size")) : Pct + TEXT("%"); }
+	inline float BallScale() { return FCString::Atof(*BallSize()) / 100.f; }
 	inline void ResetHudPlaces()
 	{
 		if (!GConfig) return;

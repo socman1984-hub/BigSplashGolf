@@ -531,6 +531,29 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 				: Now == TEXT("hands") ? TEXT("Everyone who hits from one side finishes the hole, then everyone from the other. That side starts the next hole too, so you change sides once a hole. Set who's left-handed on the Players page.")
 				: TEXT("Everyone tees off, then whoever's furthest from the hole plays."), 12, Dim)];
 		}
+		// (a scramble's own: who picks the ball to play from, and whether a putt going in ends it for the rest)
+		if (F.Shared == TEXT("scramble"))
+		{
+			const TArray<FString> Ways = { TEXT("best"), TEXT("choose") };
+			const FString Now = Setup.ScrambleShot == TEXT("choose") ? TEXT("choose") : TEXT("best");
+			auto WayName = [](const FString& V) { return V == TEXT("choose") ? FString(TEXT("The team chooses")) : FString(TEXT("Picked for you")); };
+			auto PickWay = [this](const FString& V) { Setup.ScrambleShot = V; };
+			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+			[
+				Option(TEXT("Next shot from"), bModern ? Chips(Ways, [Now]() { return Now; }, PickWay, WayName)
+					: Dropdown(Ways, Now, WayName, [this, PickWay](const FString& V) { PickWay(V); Remember(); Rebuild(); }))
+			];
+			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
+			[Para(Now == TEXT("choose") ? TEXT("Once everyone has hit, you see how far each ball is from the pin and its lie, and pick the one to play.")
+				: TEXT("Once everyone has hit, the game picks the best ball by its distance and lie."), 12, Dim)];
+			if (!Setup.bAutoPutt)
+			{
+				GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+				[Option(TEXT("Everyone putts"), otg::ui::Check(TEXT("The rest still putt after one goes in"), Setup.bScrambleAllPutt, [this](bool b) { Setup.bScrambleAllPutt = b; Remember(); Rebuild(); }, 14))];
+				GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
+				[Para(TEXT("The team's score is set by the first putt in. The others putt from the same spot for fun."), 12, Dim)];
+			}
+		}
 		// (gimmes: putt until inside the circle, then the next one's given; auto-putt: on the green the hole's
 		// done - 1 putt inside the circle, 2 outside)
 		const bool bGimmes = Setup.bGimmes && !Setup.bAutoPutt;

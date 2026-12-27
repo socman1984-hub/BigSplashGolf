@@ -505,6 +505,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		C.Add(TEXT("The yardage at the flag"), TEXT("The small box with the distance and height to the pin. To the left or right, it leaves the flag clear to aim at."),
 			SetDrop(Dropdown(otg::prefs::PinTagPlaces(), otg::prefs::PinTagPlace(), [](const FString& Pl) { return otg::prefs::PinTagLabel(Pl); },
 				[this](const FString& Pl) { otg::prefs::SetHudPlace(TEXT("pintag"), Pl); Rebuild(); }, 14)));
+		C.Add(TEXT("Ball size"), TEXT("How big the ball looks, to see it more easily. It flies, rolls and drops just the same."),
+			SetDrop(Dropdown(otg::prefs::BallSizes(), otg::prefs::BallSize(), [](const FString& V) { return otg::prefs::BallSizeLabel(V); },
+				[this](const FString& V) { otg::prefs::SetBallSize(V); Rebuild(); }, 14)));
 		C.Add(TEXT("The shot data (ball speed, carry...)"), FString(), SetDrop(Dropdown(SOTGHud::ShotPlaces(), SOTGHud::ShotPlace(), [](const FString& Pl) { return SOTGHud::ShotPlaceLabel(Pl); },
 			[this](const FString& Pl) { SOTGHud::SetShotPlace(Pl); Rebuild(); }, 14)));
 		C.Add(TEXT("The shot data's size"), TEXT("How big its numbers are. When they don't fit in one row or column, they take another. The second screen has a size of its own."),
