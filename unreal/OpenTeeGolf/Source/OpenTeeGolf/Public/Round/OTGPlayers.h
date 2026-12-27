@@ -62,7 +62,7 @@ struct FOTGRoundSetup
 	UPROPERTY() FString TurnOrder = TEXT("away");
 	// A scramble's next spot, once everyone on the team has hit: "best" (the game takes the best-placed ball) or
 	// "choose" (the team picks one). And, once somebody's putt is in, the rest still putt: the score's theirs
-	// already, it's only so everyone gets their go. Not online: there the game picks, and the first putt in ends it
+	// already, it's only so everyone gets their go. (Online there are no scrambles: FOTGRoundNet::Begin)
 	UPROPERTY() FString ScrambleShot = TEXT("best");
 	UPROPERTY() bool bScrambleAllPutt = false;
 	// Auto-putt: on the green the hole's done - 1 putt inside a circle round the hole AutoPuttFt across

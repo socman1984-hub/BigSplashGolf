@@ -114,8 +114,8 @@ the most strokes looked at.
 
 With Everyone putts (`bScrambleAllPutt`), a putt that goes in sets `FOTGSide::InFor`, the team's
 score, and the rest putt from the same spot before the hole is finished. A chip or a full shot
-that goes in still ends it. None of this is online: there the game picks and the first ball in
-ends the hole.
+that goes in still ends it. There are no scrambles online: `FOTGRoundNet::Begin`
+makes any team game stroke play.
 
 ## The ball's size
 
