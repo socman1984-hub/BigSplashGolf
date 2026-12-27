@@ -21,7 +21,7 @@ import { noise, pointInPoly } from './course.js';
 import { ToonForest } from './toontrees.js';
 import { Forest, treesFromCanopy, assignSpecies, addMappedTrees, addTreeAreas, fade, impostorLight } from './trees.js';
 import { treesFromPhoto, removeTrees, treeRegion, holeDistance, nearHoles, replaceOffSpecies } from './treeplace.js';
-import { tuftGeometry, reedGeometry, grassMaterial, grassMesh, grassWind, addBend, NATIVE_KINDS, nativeClumpGeometry, SHARED_INSTANCES } from './grass.js';
+import { tuftGeometry, reedGeometry, rushGeometry, grassMaterial, grassMesh, grassWind, addBend, NATIVE_KINDS, nativeClumpGeometry, SHARED_INSTANCES } from './grass.js';
 import { MOW_WIDTH, mowIndex } from './mowing.js';
 import { layoutParking, bayCorners, carColour } from './parking.js';
 import { roadLines, roadSamples, stripTriangles, onRoad } from './roads.js';
@@ -1907,7 +1907,9 @@ export class CourseScene {
     const streamChains = [...new Set(course.waterBodies.filter((wb) => wb.ribbon).map((wb) => wb.ribbon.chain))];
     // Boulders in the streams, and the water flowing round them (see planBoulders, rockFlowMap)
     if (this.boulders) { this.courseGroup.remove(this.boulders); this.boulders.geometry.dispose(); this.boulders.material.dispose(); this.boulders = null; }
-    const boulders = planBoulders(streamChains, meshGroundAt(course));
+    let boulders = planBoulders(streamChains, meshGroundAt(course));
+    // (the newer look: a creek mostly open, as the Unreal game's; rapids and falls keep theirs)
+    if (look.on && !this.quality?.toon) boulders = boulders.filter((b) => { const i = Math.max(0, b.chain.down.findIndex((d) => Math.abs(d - b.u) < 2)); return b.chain.fall[i] > 0.06 || (b.size < 1 && Math.random() < 0.15); });
     this.rockFlow?.tex.dispose();
     this.rockFlow = rockFlowMap(boulders);
     this.wideRiver = streamChains.some((c) => c.hw.some((w) => w > RIVER_HW));
@@ -2194,7 +2196,7 @@ export class CourseScene {
   addBankGrass(course, shore) {
     const { isWater, perimeter, shoreSpot } = this.shoreTools(course, shore);
     if (!perimeter) return;
-    const want = Math.min(Math.round(perimeter / 0.15), 60000) * (this.quality?.native ?? 1) | 0;
+    const want = Math.min(Math.round(perimeter / (look.on ? 0.3 : 0.15)), 60000) * (this.quality?.native ?? 1) | 0;
     if (want < 1) return;
     const geo = tuftGeometry({ blades: 9, spread: 0.3, lean: [0.1, 0.4], height: [0.6, 1.05], width: [0.035, 0.06], dry: 0.35 });
     const mat = grassMaterial({ sway: 0.03 });
@@ -2249,7 +2251,10 @@ export class CourseScene {
 
     // ---- reeds: two kinds of clump, plain and with cattails
     const want = Math.min(Math.round(perimeter * 1.4), 12000) * amount | 0;
-    const kinds = [reedGeometry({ blades: 12 }), reedGeometry({ blades: 10, cattails: 3 })].map((geo) => {
+    // (the newer look: knee-high sedge and a few thin rushes in loose clusters, as the Unreal game has them)
+    const sedge = look.on;
+    const kinds = (sedge ? [tuftGeometry({ blades: 20, spread: 0.16, lean: [0.12, 0.6], height: [0.5, 1.05], width: [0.02, 0.034], dry: 0.3 }), rushGeometry()]
+      : [reedGeometry({ blades: 12 }), reedGeometry({ blades: 10, cattails: 3 })]).map((geo) => {
       const mat = grassMaterial({ sway: 0.035 });
       this.applyEnvIntensity(mat);
       return { mesh: grassMesh(geo, mat, Math.ceil(want / 2)), n: 0 };
@@ -2263,22 +2268,25 @@ export class CourseScene {
       const stream = !!s.wb.levelAt;
       const reedLimit = s.wb.sea || (stream && s.wb.style === 'manicured') ? undefined : stream ? 0.42 : { natural: 0.2, reedy: -0.45, rocky: 0.55 }[s.wb.style];
       const f = stream ? 0.09 : 0.035;
-      if (reedLimit === undefined || noise(s.x * f + 7, s.z * f - 3) < reedLimit) continue;
+      if (reedLimit === undefined || noise(s.x * f + 7, s.z * f - 3) < reedLimit - (sedge ? 0.15 : 0)) continue;
+      // (in twos and threes, with gaps between)
+      if (sedge && (Math.random() < 0.35 || noise(s.x * 0.55 + 3, s.z * 0.55 + 9) < 0)) continue;
       if (nearPlay(s.x, s.z, s.nx, s.nz)) continue;
       // Mostly just inside the water, some right at the edge (in a stream, only along its banks:
       // the current keeps the channel clear)
-      const d = -0.1 - Math.random() ** 1.3 * (s.wb.levelAt ? 0.45 : 1.6), along = (Math.random() - 0.5) * 0.6;
+      const d = sedge ? 0.35 - Math.random() * 0.75 : -0.1 - Math.random() ** 1.3 * (s.wb.levelAt ? 0.45 : 1.6), along = (Math.random() - 0.5) * 0.6;
       const x = s.x + s.nx * d + s.tx * along, z = s.z + s.nz * d + s.tz * along;
-      const k = kinds[Math.random() < (stream ? 0.15 : 0.35) ? 1 : 0];
+      const k = kinds[Math.random() < (sedge ? 0.2 : stream ? 0.15 : 0.35) ? 1 : 0];
       if (k.n >= k.mesh.instanceMatrix.count) continue;
       const y = baseY(x, z, s.level);
       // Standing 0.9-1.6 m clear of the water (plus whatever is below the surface)
-      const hgt = 0.9 + Math.random() * 0.7 + Math.max(0, s.level - y);
+      const hgt = (sedge ? (0.38 + Math.random() * 0.3) * (k === kinds[1] ? 1.6 : 1) : 0.9 + Math.random() * 0.7) + Math.max(0, s.level - y);
       q.setFromAxisAngle(up, Math.random() * 6.28);
-      m.compose(p.copy(T(x, y - 0.05, z)), q, sc.set(0.9 + Math.random() * 0.5, hgt, 0.9 + Math.random() * 0.5));
+      m.compose(p.copy(T(x, y - 0.05, z)), q, sedge && k === kinds[0] ? sc.set(hgt * (0.9 + Math.random() * 0.5), hgt, hgt * (0.9 + Math.random() * 0.5)) : sc.set(0.9 + Math.random() * 0.5, hgt, 0.9 + Math.random() * 0.5));
       k.mesh.setMatrixAt(k.n, m);
       const v = 0.8 + Math.random() * 0.35;
-      k.mesh.setColorAt(k.n++, c.setRGB(v, v, v * (0.9 + Math.random() * 0.15)));
+      if (sedge && k === kinds[0]) c.setRGB(0.36 * v, 0.4 * v, 0.2 * v); else c.setRGB(v, v, v * (0.9 + Math.random() * 0.15));
+      k.mesh.setColorAt(k.n++, c);
     }
     for (const k of kinds) {
       k.mesh.count = k.n;
@@ -2298,12 +2306,14 @@ export class CourseScene {
     for (let tries = 0; tries < rocks * 4 && n < rocks; tries++) {
       const s = shoreSpot();
       // Rock-lined ponds all the way round; on natural ones in rocky stretches; elsewhere the odd one
-      const rocky = s.wb.style === 'rocky' || (s.wb.style === 'natural' && noise(s.x * 0.03 - 11, s.z * 0.03 + 5) > 0.3);
-      if (!rocky && Math.random() > (s.wb.style === 'manicured' ? 0.01 : 0.04)) continue;
+      const rocky = s.wb.style === 'rocky' || (s.wb.style === 'natural' && noise(s.x * 0.03 - 11, s.z * 0.03 + 5) > (look.on ? 0.5 : 0.3));
+      if (!rocky && Math.random() > (s.wb.style === 'manicured' ? 0.01 : look.on ? 0.015 : 0.04)) continue;
+      // (few and small along a creek, as in the Unreal game)
+      if (look.on && s.wb.levelAt && Math.random() < 0.75) continue;
       const d = (Math.random() - 0.55) * 1.4, along = (Math.random() - 0.5) * 0.8;
       const x = s.x + s.nx * d + s.tx * along, z = s.z + s.nz * d + s.tz * along;
       if (!isWater(x, z) && ['sand', 'path', 'green'].includes(this.fastSurface(x, z, true))) continue;
-      const size = 0.25 + Math.random() ** 1.5 * (rocky ? 0.65 : 0.35);
+      const size = (0.25 + Math.random() ** 1.5 * (rocky ? 0.65 : 0.35)) * (look.on && s.wb.levelAt ? 0.6 : 1);
       // On the bank: sunk about a third into the ground. In the water: breaking the surface.
       // (in a stream they stand higher: the current keeps them washed clean and wet)
       const ground = course.heightAt(x, z) ?? s.level, wet = isWater(x, z), stream = wet && !!s.wb.levelAt;
@@ -5287,7 +5297,8 @@ function terrainMaterial(map, soft, mask, mowDirs, strength, shore, hasSand = fa
     // only a thin edge beside greens.
     const sh = texture(shoreTex, vUv).r;
     const wid = clamp(dot(texture(groundTexture('rough'), q.mul(0.045).add(0.71)).rgb, LUMA).div(dot(vec3(...GROUND_MEAN.rough), LUMA)), 0.5, 1.5);
-    const e0 = clamp(wid.sub(0.5).mul(0.14), 0.02, 0.14);
+    // (the newer look: grass nearly to the water, a hand's width of earth, wider in places)
+    const e0 = fresh ? mix(float(0.62), float(0.4), smoothstep(1.02, 1.3, wid)) : clamp(wid.sub(0.5).mul(0.14), 0.02, 0.14);
     // (how muddy this pond's banks are: its style, see buildMowDirections - mown-to-the-edge ponds
     // have almost none)
     const mudAmt = texture(dirTex, vUv).b;
