@@ -8,6 +8,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 and GitHub put them in order by label. The newest version should have a title on every line.
 
 ## 0.46.1 - 28 December 2026
+- [New] **New menus.** The main menu has a new look: flick through your courses by photo, mark favorites, then press Quick play or Set up round. In a round, Esc opens a matching menu, and Finish hole shows the score it will record first. If you prefer the old look, press Classic menus on the Play page, or change Menu style in Settings > Game > Display.
 - [New] **The caddie can aim for you.** Turn on Shot auto-aim in Settings > Help while you play, or in the round's menu. If your driver goes 220 yards and drifts right, the map's yellow aim ring sits left of the fairway's middle at 220, and a teal dot shows where the ball should land. It aims again when you change club. Move the aim yourself and it leaves it alone.
 - [New] **Aim at the middle of the screen from one side.** If you hit from left or right of the middle, set Where you aim in Settings > Game > Camera to the middle of the screen. The ball stays lined up with yours and your aim stays in the middle. Pick it if your launch monitor points there. Straight ahead of the ball is still the default.
 - [New] **A separate spot for putting.** If you putt from a mat beside your hitting mat, set Ball when putting in Settings > Game > Camera, or in the round menu's Camera tab. The picture moves there when you're on the green or have the putter out, and moves back for your next full shot.
