@@ -52,7 +52,7 @@ change there.
 
 ## Add buildings and objects
 
-Models are not in 0.46.0; they come with the next version.
+Models need version 0.46.1 or newer.
 
 1. Save the model as a `.glb` file (in Blender: **File > Export > glTF 2.0**, format **glTF Binary**,
    compression off).
@@ -78,7 +78,7 @@ Models are not in 0.46.0; they come with the next version.
 
 ## Add trees
 
-Trees are not in 0.46.0 either; they come with the next version.
+Trees need version 0.46.1 or newer.
 
 1. Save the tree as a `.glb` file, as above, and put it in a folder called `trees` inside your mod:
    `My mod/trees/sabal_palm.glb`.
@@ -104,7 +104,7 @@ Without the mod, the species' usual tree is drawn.
 
 ## Add tall grass
 
-Tall grass is not in 0.46.0 either; it comes with the next version. This is the grass of the deep rough and
+Tall grass needs version 0.46.1 or newer. This is the grass of the deep rough and
 the wild places. For the mown grass, see **Change the mown grass**.
 
 1. Model one clump, save it as a `.glb` file, as above, and put it in a folder called `grass` inside your
@@ -133,7 +133,7 @@ Without the mod, the game's own tall wild grass grows in its place, at the same 
 
 ## Change the mown grass
 
-Blades for the mown grass are not in 0.46.0 either; they come with the next version.
+Blades for the mown grass need version 0.46.1 or newer.
 
 The greens, fairways and rough are drawn in two layers: a picture on the ground, and close to you, blades
 standing on it. To change the picture, see **What you can replace**. To change the blades, model a small

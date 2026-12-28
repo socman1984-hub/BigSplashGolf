@@ -4,7 +4,7 @@ The server for Big Splash Golf's **optional** online backup: a player who turns 
 players, club bags, rounds and range games kept here, and on every PC they enter their sync code on.
 A [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1 (SQLite) database.
 
-**Live since 26 December 2026** at `https://api.bigsplashgolf.com`, and not in a release yet. The game's side
+**Live since 26 December 2026** at `https://api.bigsplashgolf.com`, and in the game since 0.46.1, off by default while it's tested. The game's side
 is `OTGOnlineBackup.cpp` in `unreal/`. To try it with a server on this PC, run it (below) and start the game with
 `-onlinebackup=http://127.0.0.1:8791`. GPL-3.0-or-later, as the course helper.
 
