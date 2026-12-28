@@ -4,6 +4,8 @@ Unreal can't build a Mac game on Windows: it needs Apple's Xcode. A rented Mac d
 could be got ready on Windows has been; **no Mac build has been made yet**, so expect to fix a few things
 on the first one.
 
+(Sending this to someone else with a Mac? Give them [MAC_HELPER.md](MAC_HELPER.md) instead.)
+
 ## 1. Rent the Mac
 
 - Apple silicon (M4 or newer is quickest), 24 GB of memory or more if there's a choice, **1 TB disk**.
