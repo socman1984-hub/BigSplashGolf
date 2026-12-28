@@ -35,18 +35,18 @@ for (const section of document.querySelectorAll('[data-scenes]')) {
   connectChoices(section.querySelector('[role=group]'), button => {
     if (location) {
       const thumb = button.querySelector('img');
-      photo.src = thumb.src;
+      photo.src = 'img/' + button.dataset.src + '.webp';
       photo.alt = thumb.alt;
       location.querySelector('strong').textContent = button.dataset.title;
       location.querySelector('small').textContent = button.dataset.place;
     } else {
-      photo.src = 'img/ue-' + button.dataset.src + '.jpg';
+      photo.src = 'img/' + button.dataset.src + '.webp';
       photo.alt = 'A mountain course tee — ' + button.textContent;
     }
   });
 }
 
-const highlights = document.querySelector('.showcase');
+const highlights = document.querySelector('.showcase:has(.choices)');
 if (highlights) {
   connectChoices(highlights.querySelector('.choices'), button => {
     for (const panel of highlights.querySelectorAll('article')) {
@@ -69,7 +69,7 @@ window.addEventListener('hashchange', showSection);
 showSection();
 
 // Allow a closed connection panel to be reopened even if the hash hasn't changed.
-document.querySelectorAll('.hardware a').forEach(link => {
+document.querySelectorAll('.hardware a[href^="#"]').forEach(link => {
   link.addEventListener('click', () => {
     const target = document.getElementById(link.hash.slice(1));
     if (target.matches('details')) target.open = true;
@@ -139,7 +139,7 @@ async function loadReleases() {
   if (!response.ok) return;
   const releases = (await response.json()).filter(release => !release.draft);
   const linux = releases.find(release => /^unreal-v.*-linux$/.test(release.tag_name));
-  if (linux) {
+  if (linux && document.querySelector('#dl-linux')) {
     document.querySelector('#dl-linux').href = linux.html_url;
     document.querySelector('#dl-linux-v').textContent = linux.tag_name.slice(8, -6);
   }

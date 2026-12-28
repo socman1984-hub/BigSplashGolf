@@ -204,6 +204,12 @@ footer { padding-block: 52px }
   .legal td:first-child { font-weight: 650 }
   .legal td:nth-child(2) { color: var(--link) }
 }
+/* Launch monitor pages */
+.setup { list-style: none; counter-reset: lesson; padding: 0 }
+.setup li { counter-increment: lesson; border-top: 1px solid var(--line); padding: 24px 0 24px 58px; position: relative }
+.setup li::before { content: counter(lesson,decimal-leading-zero); position: absolute; left: 0; font: italic 26px/1.2 Georgia,serif; color: var(--link) }
+.setup p { color: var(--muted); margin-top: 8px }
+.monitor .showcase h2 { font-size: clamp(32px, 3vw, 48px); margin-bottom: 18px }
 .legal .updated { color: var(--muted); margin-top: 28px }
 .gallery-section { padding-block: 50px }
 .gallery-section:last-child { padding-bottom: var(--space) }

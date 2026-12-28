@@ -8,10 +8,16 @@
   <meta name="theme-color" content="#0d291f">
   <meta property="og:title" content="Big Splash Golf · Free golf simulator for Windows">
   <meta property="og:description" content="Play real courses at home with Big Splash Golf, a free, open-source golf simulator built in Unreal Engine 5, now in Alpha. Use your launch monitor or the swing meter and build courses from OpenStreetMap.">
+  <link rel="canonical" href="https://bigsplashgolf.com/">
+  <meta property="og:url" content="https://bigsplashgolf.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Big Splash Golf">
   <meta property="og:image" content="https://bigsplashgolf.com/img/ue-riverside.jpg">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="img/logo.svg">
-  <link rel="stylesheet" href="site.css">
-  <script defer src="site.js"></script>
+  <link rel="stylesheet" href="site.css?v=2">
+  <script defer src="site.js?v=2"></script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "Big Splash Golf", "alternateName": "OpenTeeGolf", "url": "https://bigsplashgolf.com/"}, {"@type": ["VideoGame", "SoftwareApplication"], "name": "Big Splash Golf", "url": "https://bigsplashgolf.com/", "image": "https://bigsplashgolf.com/img/ue-riverside.jpg", "description": "A free, open-source golf simulator for Windows. Play real courses with a launch monitor or the swing meter.", "applicationCategory": "GameApplication", "operatingSystem": "Windows 10, Windows 11", "gamePlatform": "PC", "genre": "Golf simulator", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/socman1984-hub/BigSplashGolf/releases", "sameAs": ["https://github.com/socman1984-hub/BigSplashGolf"]}]}</script>
 </head>
 <body id="top" class="index">
   <a class="skip" href="#main">Skip to content</a>
@@ -31,7 +37,7 @@
   </header>
   <main id="main">
     <section class="hero scenic" aria-label="Big Splash Golf" data-scenes>
-      <img class="backdrop" src="img/ue-riverside.jpg" fetchpriority="high" width="1600" height="900" alt="A green beside a river among pine trees, with misty hills behind it">
+      <img class="backdrop" src="img/ue-riverside.webp" fetchpriority="high" width="1600" height="900" alt="A green beside a river among pine trees, with misty hills behind it">
       <div class="wrap hero-inner">
         <div class="pitch">
           <p class="kicker">Free &amp; open source</p>
@@ -49,9 +55,9 @@
             <div aria-live="polite"><strong>Riverside green</strong><small>Mountain scenery</small></div>
           </div>
           <div class="thumbs" role="group" aria-label="Preview a course">
-            <button aria-pressed="true" data-title="Riverside green" data-place="Mountain scenery" aria-label="Riverside green"><img src="img/ue-riverside.jpg" alt="A green beside a river among pine trees, with misty hills behind it"></button>
-            <button aria-pressed="false" data-title="Sunset tee time" data-place="Golden evening light" aria-label="Sunset tee time"><img src="img/ue-tee-sunset.jpg" alt="Golden evening light across a tee, with pines and mountains beyond"></button>
-            <button aria-pressed="false" data-title="Majestic Springs" data-place="Ohio, USA" aria-label="Majestic Springs"><img src="img/ue-morning.jpg" alt="Morning mist over the pond and bunkers at Majestic Springs"></button>
+            <button aria-pressed="true" data-title="Riverside green" data-place="Mountain scenery" aria-label="Riverside green" data-src="ue-riverside"><img src="img/ue-riverside-small.webp" alt="A green beside a river among pine trees, with misty hills behind it"></button>
+            <button aria-pressed="false" data-title="Sunset tee time" data-place="Golden evening light" aria-label="Sunset tee time" data-src="ue-tee-sunset"><img src="img/ue-tee-sunset-small.webp" alt="Golden evening light across a tee, with pines and mountains beyond"></button>
+            <button aria-pressed="false" data-title="Majestic Springs" data-place="Ohio, USA" aria-label="Majestic Springs" data-src="ue-morning"><img src="img/ue-morning-small.webp" alt="Morning mist over the pond and bunkers at Majestic Springs"></button>
           </div>
         </div>
       </div>
@@ -59,10 +65,10 @@
 
     <nav class="hardware wrap" aria-label="Supported launch monitors">
       <span>Works with</span>
-      <a href="#mevo">FlightScope Mevo+</a>
-      <a href="#garmin">Garmin R10</a>
-      <a href="#square">Square Golf</a>
-      <a href="#rapsodo">MLM2PRO</a>
+      <a href="mevo-plus.html">FlightScope Mevo+</a>
+      <a href="garmin-r10.html">Garmin R10</a>
+      <a href="square-golf.html">Square Golf</a>
+      <a href="mlm2pro.html">MLM2PRO</a>
       <a href="#monitors">View all →</a>
     </nav>
 
@@ -86,7 +92,7 @@
               <p>Fly down the fairway before you tee off. Set your tees and pins, then play solo or invite friends for a local or online round. OpenFairway physics let a ball check in the rough, plug in the sand or skip down a cart path.</p>
               <a href="gallery.html#group-1">Explore gameplay →</a>
             </div>
-            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-flyover.jpg?v=0.46.1" alt="A flyover of the first hole at Majestic Springs">
+            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-flyover.webp?v=0.46.1" alt="A flyover of the first hole at Majestic Springs">
           </article>
           <article id="practice">
             <div>
@@ -94,7 +100,7 @@
               <p>The swing coach reads club face, path and strike, then gives you a drill to try. Test your progress over 12 balls or challenge friends to one of nine range games, from closest to the pin to balloon pop.</p>
               <a href="gallery.html#group-2">See practice modes →</a>
             </div>
-            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-coach.jpg" alt="Swing coach showing a shot analysis and swing camera frames on the range">
+            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-coach.webp" alt="Swing coach showing a shot analysis and swing camera frames on the range">
           </article>
           <article id="build">
             <div>
@@ -102,7 +108,7 @@
               <p>Pick from nearly 40,000 courses mapped in OpenStreetMap. The game builds the terrain, fairways and greens on your PC. Refine the layout in the editor, or press R during a round to change trees, turf and buildings.</p>
               <a href="course-guide.html">Read the course guide →</a>
             </div>
-            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-new-course.jpg?v=0.46.0" alt="The Course builder with a riverside course selected on the map">
+            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-new-course.webp?v=0.46.0" alt="The Course builder with a riverside course selected on the map">
           </article>
           <article id="stats">
             <div>
@@ -110,7 +116,7 @@
               <p>See carry, launch angle, spin and ball speed after each shot. Choose which numbers appear on the course or move them to a second screen. Revisit your rounds in History to see how each club performs.</p>
               <a href="#monitors">Check compatibility →</a>
             </div>
-            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-second-screen.jpg" alt="A second display with trajectory, ball speed, spin and carry">
+            <img class="shot" loading="lazy" width="1600" height="900" src="img/ue-second-screen.webp" alt="A second display with trajectory, ball speed, spin and carry">
           </article>
         </div>
       </div>
@@ -129,15 +135,15 @@
     </section>
 
     <section class="weather scenic" data-scenes>
-      <img class="backdrop" src="img/ue-tee-sunset.jpg" alt="A mountain course tee at sunset" loading="lazy">
+      <img class="backdrop" src="img/ue-tee-sunset.webp" alt="A mountain course tee at sunset" loading="lazy">
       <div class="wrap">
         <p class="kicker">Weather</p>
         <h2>Same tee. <em>Different skies.</em></h2>
         <p>Play with live weather at the course or pick your own conditions. Try the same shot with a breeze or in a storm.</p>
         <div class="choices" role="group" aria-label="Preview the weather">
-          <button aria-pressed="true" data-src="tee-sunset">Sunset</button>
-          <button aria-pressed="false" data-src="tee-sky">Breezy</button>
-          <button aria-pressed="false" data-src="tee-storm">Storm</button>
+          <button aria-pressed="true" data-src="ue-tee-sunset">Sunset</button>
+          <button aria-pressed="false" data-src="ue-tee-sky">Breezy</button>
+          <button aria-pressed="false" data-src="ue-tee-storm">Storm</button>
         </div>
       </div>
     </section>
@@ -150,10 +156,10 @@
         <a href="https://github.com/socman1984-hub/BigSplashGolf#launch-monitors">Full connection guide ↗</a>
       </div>
       <div class="accordions">
-        <details id="mevo"><summary>FlightScope Mevo+ &amp; Mevo Gen2</summary><p>Close FS Golf, join the Mevo Wi-Fi network on your PC and select <b>Mevo+ direct</b> in the Launch monitor panel. For a Mevo+ with FS Golf, use OpenConnect at <code>127.0.0.1</code> on port <code>921</code> instead.</p></details>
-        <details id="garmin"><summary>Garmin Approach R10</summary><p>Pair the R10 in Windows Bluetooth settings, close the Garmin Golf app and select the R10 in the game. The 10over bridge comes with Big Splash Golf.</p></details>
-        <details id="square"><summary>Square Golf Omni &amp; Home</summary><p>Turn your monitor on, close the Square Golf app and choose Square Golf in the game. The included allsquare bridge connects without pairing.</p></details>
-        <details id="rapsodo"><summary>Rapsodo MLM2PRO</summary><p>Use the free MLM2PRO Connector and choose its connection in the game’s Launch monitor panel. Close other simulator software so it can use port 921.</p></details>
+        <details id="mevo"><summary>FlightScope Mevo+ &amp; Mevo Gen2</summary><p>Close FS Golf, join the Mevo Wi-Fi network on your PC and select <b>Mevo+ direct</b> in the Launch monitor panel. For a Mevo+ with FS Golf, use OpenConnect at <code>127.0.0.1</code> on port <code>921</code> instead. <a href="mevo-plus.html">Mevo+ setup and questions →</a></p></details>
+        <details id="garmin"><summary>Garmin Approach R10</summary><p>Pair the R10 in Windows Bluetooth settings, close the Garmin Golf app and select the R10 in the game. The 10over bridge comes with Big Splash Golf. <a href="garmin-r10.html">Garmin R10 setup and questions →</a></p></details>
+        <details id="square"><summary>Square Golf Omni &amp; Home</summary><p>Turn your monitor on, close the Square Golf app and choose Square Golf in the game. The included allsquare bridge connects without pairing. <a href="square-golf.html">Square Golf setup and questions →</a></p></details>
+        <details id="rapsodo"><summary>Rapsodo MLM2PRO</summary><p>Use the free MLM2PRO Connector and choose its connection in the game’s Launch monitor panel. Close other simulator software so it can use port 921. <a href="mlm2pro.html">MLM2PRO setup and questions →</a></p></details>
         <details id="more-monitors"><summary>Other devices and experimental support</summary><p>Use a device supported by <a href="https://docs.rela.golf">rēlā</a> or a bridge that speaks the <a href="https://github.com/flightrelay/spec">Flight Relay Protocol</a>. Garmin R50 and Uneekor support is experimental and untested with real hardware. VTrack support, through rēlā, is experimental too, and one player has it working. See the <a href="https://github.com/socman1984-hub/BigSplashGolf#launch-monitors">connection guide</a> for details.</p></details>
       </div>
     </section>
@@ -199,7 +205,7 @@
     </section>
 
     <section class="scenic community" id="community">
-      <img class="backdrop" loading="lazy" src="img/ue-morning.jpg" alt="">
+      <img class="backdrop" loading="lazy" src="img/ue-morning.webp" alt="">
       <div class="wrap block">
         <p class="kicker">Community</p>
         <h2>Help shape <em>Big Splash Golf.</em></h2>
