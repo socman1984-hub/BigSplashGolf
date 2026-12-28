@@ -47,7 +47,7 @@ h3 { font-size: clamp(22px, 2vw, 30px); letter-spacing: -.04em; line-height: 1.2
 .lead { max-width: 31em; font-size: clamp(17px, 1.45vw, 22px); line-height: 1.5; margin-top: 24px; text-wrap: pretty; color: #f5f7f3 }
 .sub { max-width: 44em; color: var(--muted); margin: 20px 0 }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 32px; margin-top: 32px }
-.button, .secondary, .outline, #menu {
+.button, .secondary, .discord, #menu {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none;
   min-height: 48px; font-weight: 650; border-radius: 99px;
 }
@@ -55,10 +55,12 @@ a.button, a.secondary { font-size: clamp(16px, 1.3vw, 19px) }
 a.button { background: var(--lime); color: #112215; padding: 15px 26px; transition: background .18s, transform .18s }
 a.dark { background: var(--ink); color: white }
 a.button:hover { background: white; color: var(--ink); transform: translateY(-2px); text-decoration: none }
-.outline, #menu { border: 1px solid #ffffff90; padding: 0 20px; min-height: 44px }
+#menu { border: 1px solid #ffffff90; padding: 0 20px; min-height: 44px }
 #menu { display: none }
-.outline:hover, #menu:hover { background: #ffffff19; text-decoration: none }
-.outline span { font-size: 1.15em }
+#menu:hover { background: #ffffff19 }
+.top .discord { order: 1; background: #5865f2; color: white; padding: 0 20px; min-height: 44px; font-size: clamp(14px, 1.13vw, 17px); white-space: nowrap; transition: background .18s }
+.top .discord:hover { background: #4752c4 }
+.discord svg { fill: currentColor; stroke: none }
 
 /* Above the fold */
 .top { position: absolute; width: 100%; z-index: 3; color: white }
@@ -69,6 +71,7 @@ a.button:hover { background: white; color: var(--ink); transform: translateY(-2p
 .brand img { width: 1.6em; height: 1.6em }
 .brand:hover { text-decoration: none }
 .alpha { font-size: 11px; padding: .22em .65em; border-radius: 5px; letter-spacing: .08em; font-weight: 750; color: var(--lime); background: #182c1b83; border: 1px solid #e1fa8099; text-transform: uppercase; margin-left: .25em }
+.top nav { margin: 0 clamp(0px, .8vw, 14px) 0 auto }
 .top nav, .footlinks nav { gap: clamp(18px, 2.6vw, 42px); font-size: clamp(14px, 1.13vw, 17px) }
 .top a, .footlinks a, .hardware a, .news a, .toc a, .resource-links a { text-decoration: none }
 nav a:hover, nav a[aria-current], .footlinks nav a:hover { color: var(--lime) }
@@ -236,7 +239,8 @@ html:has(.viewer[open]) { overflow: hidden }
 @media (max-width: 1000px) {
   .wrap { width: 91% }
   .top nav { gap: 16px }
-  .outline { padding-inline: 15px }
+  .top .discord { padding-inline: 15px }
+  .join { display: none }
   .gallery { grid-template-columns: 1fr 1fr }
   .showcase article { grid-template-columns: 39% 57%; column-gap: 4% }
   .split { gap: 4%; grid-template-columns: 40% 56% }
@@ -249,11 +253,11 @@ html:has(.viewer[open]) { overflow: hidden }
   .bar { flex-wrap: wrap; gap: 0 }
   .top:has(#menu[hidden]) { position: relative; background: var(--ink) }
   .top:has(#menu[hidden]) nav { display: flex; flex-wrap: wrap; padding: 12px 0 }
+  .top .discord { order: 0; margin: 0 10px 0 auto }
   #menu { display: inline-flex; font-size: 15px; font-weight: 600 }
   #menu:not([hidden]) + nav { display: none; position: absolute; top: 100%; left: 0; width: 100%; padding: 15px 4.5% 26px; box-shadow: 0 18px 24px #05150c33; background: #0d291f }
   #menu[aria-expanded=true] + nav { display: grid; gap: 0 }
   #menu[aria-expanded=true] + nav a { padding: 12px 0; font-size: 17px }
-  #menu[aria-expanded=true] + nav .outline { margin-top: 12px }
   .top:has([aria-expanded=true]) { background: #0d291f }
   .hardware { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; padding-block: 24px; text-align: center }
   .hardware span { grid-column: span 2; text-align: left }
@@ -327,11 +331,16 @@ html:has(.viewer[open]) { overflow: hidden }
   .weather .choices button { flex: 1; padding-inline: 9px }
   .toc, .resource-links { grid-template-columns: 1fr }
   .brand { font-size: clamp(16px, 4.8vw, 20px) }
+  .top .alpha, .discord svg { display: none }
+  .top .discord { padding-inline: 14px; margin-right: 0 }
   #menu { padding: 0 14px }
   .thumbs { gap: 15px }
   .hardware a { font-size: 14px }
   .viewer div { gap: 6px }
   .viewer button { width: 39px; height: 39px }
+}
+@media (max-width: 350px) {
+  .top .discord, #menu { padding-inline: 10px }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }
