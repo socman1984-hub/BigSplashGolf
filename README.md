@@ -117,6 +117,8 @@ no shots come, send `port921-log.txt` instead: everything the connector sent the
   [docs/ai-assistant.md](docs/ai-assistant.md).
 * A live data feed for floor projectors, dashboards and other programs on the same PC: see
   [docs/live-feed.md](docs/live-feed.md).
+* A documented connection for launch monitor apps, which can also ask where the ball is and where each
+  shot finished: see [docs/connectors.md](docs/connectors.md).
 
 The [website](https://bigsplashgolf.com/) has screenshots and what's new in each
 version, and the [release notes](https://github.com/socman1984-hub/BigSplashGolf/releases) have the

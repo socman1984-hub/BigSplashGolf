@@ -70,6 +70,11 @@ public:
 
 	// What the player is hitting: club (DR, W3, W5, H4, I4..I9, PW, GW, SW, LW, PT), yards to the target
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") void SetPlayer(const FString& Club, double DistanceYd, bool bLeftHanded);
+	// The rest of what a connector can ask to be told (docs/connectors.md): JSON fields (",\"Key\":value..."), of
+	// the player and of the round, sent with what SetPlayer said when they change. Both empty: neither
+	void SetRoundInfo(const FString& PlayerFields, const FString& RoundFields);
+	// ... and where a shot finished: the whole message
+	void SendShotResult(const FString& Json);
 	// Whether it's the player's turn to hit
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") void SetTurn(bool bReady);
 	// The player disconnected the device (until ConnectDevice or a restart); and connecting again

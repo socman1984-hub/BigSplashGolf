@@ -8,6 +8,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 and GitHub put them in order by label. The newest version should have a title on every line.
 
 ## 0.46.2 - not out yet
+- [New] **More for launch monitor apps.** An app that sends your shots to the game can now ask where your ball, the pin and your aim are, the slope you're standing on, and where each shot finished. If you make one, the guide is at https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/connectors.md
 - [Improved] **Your own lidar goes with a shared course.** If you built a course with your own lidar heights, Share this course now puts them in the file, so your friend gets the same ground as you. You both need this version. Share it again if you sent one before.
 
 ## 0.46.1 - 28 December 2026

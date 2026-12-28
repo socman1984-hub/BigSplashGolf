@@ -1,6 +1,7 @@
 // The round as the live feed tells it (App/OTGLiveFeed.h; docs/live-feed.md says what each part means).
 // Always in yards, feet, mph and degrees, whatever units the game shows; + is right, up and long.
 
+#include "App/OTGConnectorInfo.h"
 #include "App/OTGLiveFeed.h"
 #include "Round/OTGRound.h"
 #include "Course/OTGCourseData.h"
@@ -317,4 +318,126 @@ FString FOTGRoundFeed::State(AOTGRound* R)
 			.Bool(TEXT("up"), bUp).Num(TEXT("strokesThisHole"), bUp ? R->Strokes : S.Strokes).Num(TEXT("total"), Total).Num(TEXT("toPar"), ToPar).Raw(TEXT("scores"), FeedList(Card)).Done());
 	}
 	return O.Raw(TEXT("holes"), FeedList(Holes)).Raw(TEXT("players"), FeedList(Players)).Done();
+}
+
+// ------------------------------------------------------------------ the connectors' (docs/connectors.md)
+
+namespace
+{
+	const FString Null = TEXT("null");
+
+	// Metres on the course to where that is on the earth: play.json's latitude and longitude are the middle of
+	// its bounds, and a degree is as long as the course builder has it (lib/realdata.js localFrame). null: a
+	// place the game made up
+	FString ConnectorPlace(const UOTGCourseData* D, bool bReal, const otg::V3& P)
+	{
+		if (!bReal || (D->Latitude == 0 && D->Longitude == 0)) return Null;
+		const double Rad = FMath::DegreesToRadians(D->Latitude);
+		const double LatM = 111132.92 - 559.82 * FMath::Cos(2 * Rad), LonM = 111412.84 * FMath::Cos(Rad);
+		return FFeedObj().Num(TEXT("Latitude"), D->Latitude + (P.z - (D->MinZ + D->MaxZ) / 2) / LatM, 8)
+			.Num(TEXT("Longitude"), D->Longitude + (P.x - (D->MinX + D->MaxX) / 2) / LonM, 8)
+			.Num(TEXT("ElevationMeters"), D->AltitudeM + P.y, 2).Done();
+	}
+	FString ConnectorSurface(otg::Surface S)
+	{
+		switch (S)
+		{
+		case otg::Surface::Tee: return TEXT("Tee");
+		case otg::Surface::Fairway: return TEXT("Fairway");
+		case otg::Surface::FirstCut: return TEXT("FirstCut");
+		case otg::Surface::Rough: return TEXT("Rough");
+		case otg::Surface::DeepRough: return TEXT("DeepRough");
+		case otg::Surface::Native: return TEXT("Native");
+		case otg::Surface::Fringe: return TEXT("Fringe");
+		case otg::Surface::Green: return TEXT("Green");
+		case otg::Surface::Sand: return TEXT("Sand");
+		case otg::Surface::Path: return TEXT("Path");
+		case otg::Surface::Water: return TEXT("Water");
+		default: return TEXT("OutOfBounds");
+		}
+	}
+	FString ConnectorText(const FString& S) { return S.IsEmpty() ? Null : FFeedObj::Q(S); }
+}
+
+void FOTGRoundConnector::Info(const AOTGRound* R, FString& Player, FString& Rest)
+{
+	const bool bGame = R->RangeMode.Game.IsSet(), bHole = !R->bRange && !bGame && R->Data->Holes.IsValidIndex(R->HoleIndex);
+	const bool bReal = !R->bRange && !R->bMini;
+	const FOTGGame* G = bHole ? R->Turns.Game.Get() : nullptr;
+	FString Id, Name, Tee;
+	if (G && G->Sides.IsValidIndex(R->Turns.SideIdx))
+	{
+		const int32 P = G->Hitter(G->Sides[R->Turns.SideIdx]);
+		Id = FeedId(*G, P);
+		if (G->Players.IsValidIndex(P)) { Name = G->Players[P].Name; Tee = G->Players[P].Tee; }
+	}
+	if (bHole && Tee.IsEmpty()) Tee = R->TeeName;
+	auto At = [&](const otg::V3& P) { return ConnectorPlace(R->Data, bReal, P); };
+	Player = TEXT(",") + FFeedObj().Str(TEXT("Surface"), ConnectorSurface(R->Lie)).Raw(TEXT("PlayerId"), ConnectorText(Id)).Raw(TEXT("DisplayName"), ConnectorText(Name)).S;
+	double Up = NAN, Across = NAN;
+	if (bHole && !R->bMini)
+	{
+		const otg::StanceSlope Sl = otg::StanceSlopeAt(R->Course, R->Ball.x, R->Ball.z, R->Heading, false);
+		Up = Sl.uphillDeg;
+		Across = Sl.aboveDeg;
+	}
+	Rest = TEXT(",") + FFeedObj().Raw(TEXT("RoundId"), ConnectorText(RoundId(R))).Raw(TEXT("CourseId"), ConnectorText(R->Data->CourseId))
+		.Num(TEXT("HoleNumber"), bHole ? R->Hole().Number : NAN).Raw(TEXT("TeeId"), ConnectorText(Tee))
+		.Raw(TEXT("PinPosition"), bHole ? At(R->Pin()) : Null).Raw(TEXT("BallPosition"), At(R->Ball)).Raw(TEXT("TargetPosition"), At(R->AimPoint()))
+		.Num(TEXT("LieUpDownDeg"), Up, 1).Num(TEXT("LieLeftRightDeg"), Across, 1).Num(TEXT("StrokeNumber"), bHole ? R->Strokes + 1 : NAN).S;
+}
+
+FString FOTGRoundConnector::RoundId(const AOTGRound* R)
+{
+	// (when it began: kept with a round saved to finish later. Practice and the range have none)
+	return R->History.bOn && !R->bRange && !R->bPractice ? R->History.Rec.Start.ToString(TEXT("%Y%m%d-%H%M%S")) : FString();
+}
+
+void FOTGRoundConnector::Watch(const AOTGRound* R, TArray<FString>& Results)
+{
+	if (R != Seen.Get() || Seen.IsStale())
+	{
+		*this = FOTGRoundConnector();
+		Seen = R;
+	}
+	// (a replay flies the ball as a shot does: see FOTGRoundFeed)
+	if (!R || !R->Data || R->IsHeld() || R->Replay.bWatch || R->Replay.bOn) return;
+	const FOTGGame* G = !R->bRange && !R->RangeMode.Game.IsSet() && R->Data->Holes.IsValidIndex(R->HoleIndex) ? R->Turns.Game.Get() : nullptr;
+	const bool bNow = R->Phase == AOTGRound::EPhase::Flying;
+	if (bNow && !bFlying)
+	{
+		Side = R->Turns.SideIdx;
+		Hole = R->HoleIndex;
+		Stroke = R->Strokes;
+		bTheirs = R->Online.bRemoteShot;
+		PlayerId = G && G->Sides.IsValidIndex(Side) ? FeedId(*G, G->Hitter(G->Sides[Side])) : FString();
+	}
+	// (back to Ready at once: taken back while it flew)
+	if (!bNow && bFlying && R->bHasRes && !bTheirs && R->Phase != AOTGRound::EPhase::Ready)
+	{
+		const otg::ShotResult& Res = R->Res;
+		const bool bHoled = Res.result == "holed", bMon = R->LastShot.Source == TEXT("launch-monitor") && R->LastShot.ShotNumber >= 0;
+		const otg::Surface On = Res.result == "water" ? otg::Surface::Water : Res.result == "oob" ? otg::Surface::Oob : R->Course.SurfaceAt(Res.rest.x, Res.rest.z);
+		FFeedObj O;
+		O.Num(TEXT("Code"), 203).Str(TEXT("Message"), TEXT("Shot Result")).Num(TEXT("ShotNumber"), bMon ? R->LastShot.ShotNumber : NAN)
+			.Raw(TEXT("RoundId"), ConnectorText(RoundId(R))).Raw(TEXT("PlayerId"), ConnectorText(PlayerId)).Num(TEXT("HoleNumber"), G ? R->Data->Holes[Hole].Number : NAN)
+			.Raw(TEXT("EndPosition"), ConnectorPlace(R->Data, !R->bRange && !R->bMini, Res.rest)).Str(TEXT("EndSurface"), ConnectorSurface(bHoled ? otg::Surface::Green : On)).Bool(TEXT("Holed"), bHoled);
+		if (G)
+		{
+			// (the putts auto-putt or a gimme is about to count - AOTGRound::AutoPutt - told now, so the hole's score is right)
+			const int32 Left = R->bAutoPuttDue ? (!R->AutoPutting() || Dist(R->Ball, R->Pin()) <= R->AutoPuttRadiusM() ? 1 : 2) : 0;
+			const int32 Total = Left ? FMath::Min(R->Strokes + Left, R->MaxStrokes()) : R->Strokes;
+			const bool bIn = G->Sides.IsValidIndex(Side) && G->Sides[Side].Scores.IsValidIndex(Hole) && G->Sides[Side].Scores[Hole] > 0;
+			O.Num(TEXT("PenaltyStrokes"), FMath::Clamp(R->Strokes - Stroke, 0, 2)).Num(TEXT("PuttsAdded"), Total - R->Strokes).Num(TEXT("HoleStrokes"), Total)
+				.Bool(TEXT("HoleComplete"), Left > 0 || bIn || (R->bPractice && bHoled));
+		}
+		else O.Num(TEXT("PenaltyStrokes"), 0).Num(TEXT("PuttsAdded"), 0).Raw(TEXT("HoleStrokes"), Null).Bool(TEXT("HoleComplete"), false);
+		Results.Add(O.Done());
+	}
+	bFlying = bNow;
+}
+
+bool FOTGRoundConnector::Ready(const AOTGRound* R)
+{
+	return R && R->Data && !R->IsHeld() && !R->Replay.bWatch && !R->Replay.bOn && R->Phase == AOTGRound::EPhase::Ready && R->Online.MayHit();
 }

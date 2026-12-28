@@ -290,6 +290,19 @@ void UOTGLaunchMonitorSubsystem::SetPlayer(const FString& InClub, double InDista
 	PlayerChanged();
 }
 
+void UOTGLaunchMonitorSubsystem::SetRoundInfo(const FString& PlayerFields, const FString& RoundFields)
+{
+	if (!OpenConnect) return;
+	OpenConnect->SetInfo(PlayerFields.IsEmpty() && RoundFields.IsEmpty() ? FString()
+		: FString::Printf(TEXT("{\"Code\":201,\"Message\":\"Player Information\",\"Player\":{\"Handed\":\"%s\",\"Club\":\"%s\",\"DistanceToTarget\":%g%s}%s}"),
+			*Player->Handed, *FOTGOpenConnectServer::ClubCode(Player->Club), Player->DistanceYd, *PlayerFields, *RoundFields));
+}
+
+void UOTGLaunchMonitorSubsystem::SendShotResult(const FString& Json)
+{
+	if (OpenConnect) OpenConnect->SendResult(Json);
+}
+
 void UOTGLaunchMonitorSubsystem::PlayerChanged()
 {
 	if (OpenConnect) OpenConnect->SetPlayer(Player->Handed, Player->Club, Player->DistanceYd);

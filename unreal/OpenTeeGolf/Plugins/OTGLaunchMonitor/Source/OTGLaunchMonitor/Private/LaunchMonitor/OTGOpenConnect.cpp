@@ -50,10 +50,34 @@ void FOTGOpenConnectServer::SetPlayer(const FString& InHanded, const FString& In
 {
 	FScopeLock L(&PlayerLock);
 	Handed = InHanded;
-	// (the connectors know the usual codes: no approach wedge or mini driver)
-	Club = InClub == TEXT("AW") ? TEXT("GW") : InClub == TEXT("MD") ? TEXT("DR") : *InClub;
+	Club = ClubCode(InClub);
 	Distance = InDistance;
 	bPlayerChanged = true;
+}
+
+void FOTGOpenConnectServer::SetInfo(const FString& Json)
+{
+	FScopeLock L(&PlayerLock);
+	if (Json == Info && !bInfoAgain) return;
+	bInfoAgain = false;
+	Info = Json;
+	bInfoChanged = true;
+}
+
+void FOTGOpenConnectServer::SendResult(const FString& Json)
+{
+	FScopeLock L(&PlayerLock);
+	Results.Enqueue(Json);
+	bInfoAgain = true;
+}
+
+FString FOTGOpenConnectServer::InfoJson()
+{
+	{
+		FScopeLock L(&PlayerLock);
+		if (!Info.IsEmpty()) return Info;
+	}
+	return PlayerJson(false);
 }
 
 FString FOTGOpenConnectServer::PlayerJson(bool bOgs)
@@ -179,7 +203,16 @@ uint32 FOTGOpenConnectServer::Run()
 		{
 			bPlayerChanged = false;
 			const FString P = PlayerJson(false), Ogs = PlayerJson(true);
-			for (FClient& C : Clients) SendJson(C, C.bOgs ? Ogs : P);
+			for (FClient& C : Clients) if (!C.bExtended) SendJson(C, C.bOgs ? Ogs : P);
+		}
+		// (a ball's result before the next stroke's information)
+		for (FString R; Results.Dequeue(R); )
+			for (FClient& C : Clients) if (C.bExtended) SendJson(C, R);
+		if (bInfoChanged)
+		{
+			bInfoChanged = false;
+			const FString P = InfoJson();
+			for (FClient& C : Clients) if (C.bExtended) SendJson(C, P);
 		}
 		for (int32 i = Clients.Num() - 1; i >= 0; i--)
 		{
@@ -329,6 +362,12 @@ void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 		D.SpinAxis = Num(Sh, TEXT("spinAxis"));
 		Play(C, D, -1, false);
 		return;
+	}
+	bool bMore = false;
+	if (Msg->TryGetBoolField(TEXT("ExtendedInfo"), bMore) && bMore != C.bExtended)
+	{
+		C.bExtended = bMore;
+		if (bMore) SendJson(C, InfoJson());
 	}
 	const TSharedPtr<FJsonObject>* OptsP = nullptr;
 	TSharedPtr<FJsonObject> Opts = Msg->TryGetObjectField(TEXT("ShotDataOptions"), OptsP) ? *OptsP : MakeShared<FJsonObject>();

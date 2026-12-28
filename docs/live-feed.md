@@ -10,7 +10,7 @@ overlays and anything else you want to build.
 - **Read only.** The game ignores anything you send.
 - **On by default.** Players can turn it off on the **Add-ons** page (*Live data feed*).
 
-Launch monitors don't use this feed. They send shots to port 921, as before.
+Launch monitors don't use this feed. They send shots to port 921: see [connectors.md](connectors.md).
 
 ## Try it
 
