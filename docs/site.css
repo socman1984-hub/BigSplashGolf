@@ -167,6 +167,7 @@ footer { padding-block: 52px }
 .banner::before { background: linear-gradient(90deg,#031712d9,#071c13a1 44%,#0d231520),linear-gradient(#051c17b8,transparent 65%,#061d1585) }
 .toc, .resource-links { display: grid; grid-template-columns: repeat(4,1fr); gap: 20px }
 .toc { padding-block: 30px; border-bottom: 1px solid var(--line) }
+.toc.five { grid-template-columns: repeat(5,auto) }
 .toc a, .resource-links a { display: flex; align-items: center; gap: 14px; color: var(--ink); font-weight: 700 }
 .n { font: italic 26px Georgia,serif; color: var(--link) }
 .lesson-tip { display: flex; flex-wrap: wrap; gap: 12px 24px; padding-top: 32px; color: var(--muted) }
@@ -244,7 +245,7 @@ html:has(.viewer[open]) { overflow: hidden }
   .gallery { grid-template-columns: 1fr 1fr }
   .showcase article { grid-template-columns: 39% 57%; column-gap: 4% }
   .split { gap: 4%; grid-template-columns: 40% 56% }
-  .toc, .resource-links { grid-template-columns: 1fr 1fr }
+  .toc, .toc.five, .resource-links { grid-template-columns: 1fr 1fr }
   .walk > li { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 4% }
   .hero-inner { min-height: clamp(630px,82svh,830px) }
 }
@@ -329,7 +330,7 @@ html:has(.viewer[open]) { overflow: hidden }
   .alpha-note { margin-top: 8px }
   .alpha-note a { display: block; margin-left: 0 }
   .weather .choices button { flex: 1; padding-inline: 9px }
-  .toc, .resource-links { grid-template-columns: 1fr }
+  .toc, .toc.five, .resource-links { grid-template-columns: 1fr }
   .brand { font-size: clamp(16px, 4.8vw, 20px) }
   .top .alpha, .discord svg { display: none }
   .top .discord { padding-inline: 14px; margin-right: 0 }

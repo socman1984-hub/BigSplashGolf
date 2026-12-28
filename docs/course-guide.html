@@ -38,11 +38,12 @@
       </div>
     </section>
     <div id="contents">
-      <div class="wrap toc">
+      <div class="wrap toc five">
         <a href="#build"><span class="n">01</span>Build a course</a>
         <a href="#editor"><span class="n">02</span>Check the layout</a>
         <a href="#looks"><span class="n">03</span>Trees and grass</a>
         <a href="#round"><span class="n">04</span>Edit in a round</a>
+        <a href="#lost"><span class="n">05</span>Rebuild a lost course</a>
       </div>
     </div>
     <aside class="wrap lesson-tip">
@@ -63,6 +64,7 @@
               <ul>
                 <li><b>Search:</b> type the course's name or its town under <span class="ui">Find a course</span> and press <span class="ui">Search</span> (or Enter). The results are listed below and show in orange on the map.</li>
                 <li><b>Or look around:</b> drag the map to move it, roll the mouse wheel to zoom, and click a dot. A circle with a number is several courses close together: click it to zoom in.</li>
+                <li><b>Not on the map?</b> You can still build it, from an aerial photo: see <a href="#lost">Rebuild a lost course</a>.</li>
                 <li><b>The dots:</b> green with a gold ring is a course you've built already, blue is one not built yet. The tick boxes at the bottom left hide or show each kind.</li>
                 <li><b>Map or photos:</b> the <span class="ui">Map</span> and <span class="ui">Aerial photos</span> buttons at the top left switch between a street map and aerial photos.</li>
               </ul>
@@ -363,7 +365,53 @@
       </div>
     </section>
 
-    <section id="help">
+    <section id="lost">
+      <div class="wrap">
+        <p class="kicker">Lesson 5</p>
+        <h2>Rebuild a lost course</h2>
+        <p class="sub">A course doesn't have to be on OpenStreetMap, or even still be there. With an old aerial photo of it, you can line the photo up with today's map, click the holes and build it.</p>
+        <ol class="walk">
+          <li class="text-only">
+            <div>
+              <h3>Find a good photo</h3>
+              <p>Use one looking straight down, with north roughly up. The sharper it is, the better the greens, tees and bunkers come out. Two good places to look:</p>
+              <ul>
+                <li><b>Google Earth Pro:</b> its historical imagery (the clock button), saved at full zoom.</li>
+                <li><b><a href="https://earthexplorer.usgs.gov/">USGS EarthExplorer</a>:</b> old aerial photos of the US.</li>
+              </ul>
+              <p class="tip"><b>Still open, but not mapped?</b> A recent photo works too. Or add the course to <a href="https://www.openstreetmap.org/">OpenStreetMap</a>, and everyone can build it.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Add the photo</h3>
+              <p>In the <span class="ui">Course builder</span>, press <span class="ui">Recreate a lost course</span>. A page opens in your web browser; keep the game running while you use it. Type the course's name and where it is (its latitude and longitude, such as 41.4495, -86.2410), choose the photo and press <span class="ui">Start</span>.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Line it up with today's map</h3>
+              <p>With <span class="ui">Pin spots</span> on, click something on the old photo that's still there today, such as a road corner, then the same spot on today's map. You need at least 2 pins; 3 or more, spread round the photo, is better. Slide <span class="ui">Old photo on today's map</span> to check how it lines up, and drag a pin to move it.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Click the holes</h3>
+              <p>Press <span class="ui">Click holes</span> and click each hole on the old photo, in order: its tee, any bends in the fairway, then the green. Double-click on the green to finish the hole. Set each hole's par in the list if you know it.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Build it and look it over</h3>
+              <p>Press <span class="ui">Build the course</span>. The greens, tees, fairways, bunkers and trees are traced from the photo and laid on today's ground. It joins the game's queue like any other course, and you can close the page. When it's ready, check its shapes in the <a href="#editor">course editor</a>, as some may need touching up.</p>
+              <p class="tip"><b>Has the land been reshaped since?</b> If you have heights from before the course went, such as an older lidar survey, add them as a GeoTIFF under <span class="ui">Your own terrain</span> on the same page before you build.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="alt" id="help">
       <div class="wrap">
         <h2>Stuck?</h2>
         <p class="sub">Ask on the <a href="https://discord.gg/YNsyWkCayd">Discord</a>: someone has probably built that course, or one like it. If the map of a course is wrong or missing parts, you can fix it for everyone on <a href="https://www.openstreetmap.org/">OpenStreetMap</a>, then use <span class="ui">Update its map data</span> on the Play page to bring the changes in.</p>
