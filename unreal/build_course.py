@@ -113,7 +113,7 @@ BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAM
 # engine's. Past 64 the whole ground fails to compile when the game is cooked - only a warning in the
 # cook's log - and draws as Unreal's grey checkerboard in the packaged game (0.39.0 at 67, and 0.43.0
 # at 67 again, when each of the 11 masks was a texture). Count before adding a texture read to
-# build_ground; MASK_PACKS has an alpha channel free. make_release.ps1 stops on that warning.
+# build_ground. Both MASK_PACKS are full. make_release.ps1 stops on that warning.
 # The car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear) and the cart paths'
 # (Content/Asphalt_Rough_01: newer, finer, even - set 4 read as a dusty dirt track close up), at 2048 and
 # as light on average as the web version's asphalt_color.jpg was, so PATH_TINT and ROAD_TINT (and the
@@ -211,15 +211,56 @@ def hlsl_value_noise(out, p, tag):
     return "\n".join(lines) + "\n"
 
 
+def foliage_colour_code(colour, weight):
+    """Soft green limit shared by the rough underlay and visible foliage."""
+    # Use a channel ratio so mowing stripes and exposure don't move the limit.
+    # A slightly warm target keeps the blue channel from turning grass minty.
+    return """
+float3 leaf = %s;
+float greenExcess = (leaf.g - max(leaf.r, leaf.b)) / max(leaf.g, .0001);
+float vivid = smoothstep(.12, .54, greenExcess) * saturate(%s);
+float leafY = dot(leaf, float3(.2126, .7152, .0722));
+float3 natural = lerp(leaf, leafY * float3(.98, .84, .72), .25 * vivid);
+""" % (colour, weight)
+
+
+def rough_patch_noise(out, position):
+    """Evaluate the four shared grid corners identically on either side of a cell."""
+    # Float hashes of (cell + offset) can round differently on adjacent
+    # quads. Keep the corner coordinates and mixing integral until the blend.
+    return """
+float %(out)s;
+{
+    float2 pos = %(position)s;
+    int2 cell = int2(floor(pos));
+    float2 f = frac(pos);
+    f = f*f*(3.0 - 2.0*f);
+    uint2 grid = asuint(cell);
+    uint4 x = grid.x + uint4(0, 1, 0, 1);
+    uint4 y = grid.y + uint4(0, 0, 1, 1);
+    uint4 h = x * 0x9e3779b9u + y * 0x85ebca6bu;
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    float4 corners = float4(h >> 8u) * (1.0 / 16777216.0);
+    float2 rows = lerp(corners.xz, corners.yw, f.x);
+    %(out)s = lerp(rows.x, rows.y, f.y);
+}
+""" % {"out": out, "position": position}
+
+
 def rough_patch_code(p="P", v="V"):
     """HLSL (a Custom node's body): the rough's colour, times this, at world position float2 <p> (cm),
     <v> of the way (0: none)"""
     big, small = ROUGH_PATCH_M
-    code = hlsl_value_noise("rp_a", "%s / %.1f" % (p, big * 100.0), "rpa")
-    code += hlsl_value_noise("rp_b", "%s / %.1f + 31.7" % (p, small * 100.0), "rpb")
-    code += hlsl_value_noise("rp_c", "%s / %.1f + 71.3" % (p, small * 60.0), "rpc")
+    code = rough_patch_noise("rp_a", "%s / %.1f" % (p, big * 100.0))
+    # Turn the smaller patches across the broad ones. Give the leaves
+    # and the ground the same irregular boundaries and local colour.
+    code += "float2 rp_q = float2(dot(%s, float2(.8,.6)), dot(%s, float2(-.6,.8)));\n" % (p, p)
+    code += rough_patch_noise("rp_b", "rp_q / %.1f + 31.7 + rp_a * .63" % (small * 100.0))
+    code += rough_patch_noise("rp_c", "rp_q / %.1f + 71.3 + rp_b * .48" % (small * 60.0))
     code += ("float rp_d = clamp(((0.6 * rp_a + 0.4 * rp_b) - 0.5) * 2.5, -1, 1);\n"
              "float3 rp_m = (1 + %.4f * rp_d) * float3(1 + %.4f * rp_d, 1, 1 - %.4f * rp_d);\n"
+             "rp_m *= 1 + (rp_b - rp_c) * float3(.105, .027, -.072);\n"
              "rp_m = lerp(rp_m, rp_m * float3(1.25, 1.05, 0.6), smoothstep(0.74, 0.92, rp_c) * %.4f);\n"
              "return lerp(float3(1, 1, 1), rp_m, %s);") % (ROUGH_PATCH_LIGHT, ROUGH_PATCH_WARM, ROUGH_PATCH_COOL, ROUGH_PATCH_DRY, v)
     return code
@@ -419,7 +460,7 @@ def default_texture(kind):
 # past a shader's 64 textures (GROUND TEXTURES, above). The other four masks - water, rough, native,
 # stream - are a texture each, Mask_<key>. A pack's pixels are a mask's own, 8 bits a channel, so a
 # packed mask reads exactly as its own texture did.
-MASK_PACKS = {"Masks_A": ("fairway", "green", "tee", "bunker"), "Masks_B": ("path", "fringe", "road")}
+MASK_PACKS = {"Masks_A": ("fairway", "green", "tee", "bunker"), "Masks_B": ("path", "fringe", "road", "rough_mow")}
 PACKED_MASK = {"Mask_" + k: (pack, "RGBA"[i]) for pack, keys in MASK_PACKS.items() for i, k in enumerate(keys)}
 _pack_reads = []      # (material, pack, uv, the read): one read of a pack at a uv, while a material is made
 _mask_channels = []   # (the packed masks' nodes: see _Mel)
@@ -1153,6 +1194,20 @@ def build_ground(land):
         "Bed_Sand":    "bs",
     }
 
+    def custom(code, out_type, inputs, x, y):
+        c = E(unreal.MaterialExpressionCustom, x, y)
+        c.set_editor_property("code", code)
+        c.set_editor_property("output_type", out_type)
+        ins = []
+        for n_, _, _ in inputs:
+            ci = unreal.CustomInput()
+            ci.set_editor_property("input_name", n_)
+            ins.append(ci)
+        c.set_editor_property("inputs", ins)
+        for n_, node, out in inputs:
+            mel.connect_material_expressions(node, out, c, n_)
+        return c
+
     def wl(name, x, y):
         if "tex" not in water_look:
             water_look["tex"] = param_sample(mat, "WaterLook", big, -2000, 6400, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
@@ -1164,6 +1219,7 @@ def build_ground(land):
 
     S = unreal.MaterialSamplerType
     big = coords(N - 1, 0)                                      # 0..1 over the whole landscape
+    course_uv = big
     fine = coords(DETAIL_TILE_M / meta["metresPerSample"], 900)  # one texture every few metres
     ph = sample(photo, big, -1800, -400, S.SAMPLERTYPE_COLOR)
     photo_blur(ph)
@@ -1192,6 +1248,18 @@ def build_ground(land):
             mel.connect_material_expressions(const(0.5 + half, -1950, y + 50), "", ss, "Max")
         mel.connect_material_expressions(m[k], "R", ss, "Value")
         m[k] = ss
+    if "tee" in m and "rough" in m:
+        # Blend over 48 cm only where tee and rough meet. Transfer the
+        # same weight between the two to avoid a dark or bright rim.
+        change = custom("""
+float adjacent = 1. - smoothstep(.04, .08, abs(R - .5));
+float delta = (smoothstep(.46, .54, T) - TeeWeight) * adjacent;
+return clamp(delta, max(-TeeWeight, RoughWeight - 1.), min(RoughWeight, 1. - TeeWeight));
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                        [("T", raw["tee"], "R"), ("R", raw["rough"], "R"),
+                         ("TeeWeight", m["tee"], ""), ("RoughWeight", m["rough"], "")], -1710, 2720)
+        m["tee"] = op(unreal.MaterialExpressionAdd, m["tee"], change, -1610, 2720)
+        m["rough"] = op(unreal.MaterialExpressionSubtract, m["rough"], change, -1610, 2780)
     # The collar right up to each green: the collar's mask is a band of its own, not a distance field
     # from the green's outline, so its edge and the green's each crossed 0.5 a little apart - a strip a
     # few cm wide that was neither, with none of the turf's normal, colour or low-angle shade: a lit
@@ -1248,9 +1316,14 @@ def build_ground(land):
             fc.set_editor_property("default_value", 1.5)
             # (the band's outer edge, in the distance fields' units: 0.5 on the outline, 1/6 a metre a unit)
             lo = op(unreal.MaterialExpressionSubtract, const(0.5, -1950, 2500), op(unreal.MaterialExpressionDivide, fc, const(6.0, -2050, 2560), -1950, 2550), -1850, 2500)
+            # Soften just the outer seam. Limit the blend on narrow bands
+            # so the first cut keeps its own texture beside the fairway.
+            width = op(unreal.MaterialExpressionMultiply, fc, const(.35 / 6., -2050, 2640), -1980, 2640)
+            feather = op(unreal.MaterialExpressionMin, width, const(.36 / 6., -1990, 2700), -1900, 2640)
+            feather = op(unreal.MaterialExpressionMax, feather, const(.05 / 6., -1930, 2760), -1850, 2640)
             inner = E(unreal.MaterialExpressionSmoothStep, -1750, 2400)
-            mel.connect_material_expressions(op(unreal.MaterialExpressionSubtract, lo, const(half, -1850, 2600), -1800, 2550), "", inner, "Min")
-            mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, lo, const(half, -1850, 2650), -1800, 2600), "", inner, "Max")
+            mel.connect_material_expressions(op(unreal.MaterialExpressionSubtract, lo, feather, -1800, 2550), "", inner, "Min")
+            mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, lo, feather, -1800, 2600), "", inner, "Max")
             mel.connect_material_expressions(bm, bout, inner, "Value")
             on = E(unreal.MaterialExpressionSaturate, -1800, 2700)
             mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, fc, const(10.0, -1900, 2720), -1850, 2700), "", on, "")
@@ -1259,20 +1332,6 @@ def build_ground(land):
     except Exception:
         band = band_in = None
         warn("First cut's mown ground skipped:" + chr(10) + traceback.format_exc())
-
-    def custom(code, out_type, inputs, x, y):
-        c = E(unreal.MaterialExpressionCustom, x, y)
-        c.set_editor_property("code", code)
-        c.set_editor_property("output_type", out_type)
-        ins = []
-        for n_, _, _ in inputs:
-            ci = unreal.CustomInput()
-            ci.set_editor_property("input_name", n_)
-            ins.append(ci)
-        c.set_editor_property("inputs", ins)
-        for n_, node, out in inputs:
-            mel.connect_material_expressions(node, out, c, n_)
-        return c
 
     # The mown turf: a texture for each of TURF_SLOTS - the fairways, tees, greens, collars and the first
     # cut - parameters the game sets (Turf_<slot>_Colour, _Normal, _ORM: the grass designer's choice of
@@ -1518,6 +1577,49 @@ def build_ground(land):
         nk = op(unreal.MaterialExpressionMultiply, n, w, -1200, 1850 + i * 500, "", wout)
         detail = dk if detail is None else op(unreal.MaterialExpressionAdd, detail, dk, -1000, 1600 + i * 500)
         normal = nk if normal is None else op(unreal.MaterialExpressionAdd, normal, nk, -1000, 1850 + i * 500)
+    if RUNTIME and turf_detail is not None:
+        # Low, overlapping leaves between the standing blades. Use the same
+        # physical scale and linear mean as make_grass_textures.py's rough.
+        # Keep the course's selected surface beneath, including its thatch.
+        bed = tex["turf_slot"]["rough"]
+        leaves = E(unreal.MaterialExpressionTextureObject, -1800, 8750)
+        leaves.set_editor_property("texture", bed[0])
+        leaves.set_editor_property("sampler_type", S.SAMPLERTYPE_COLOR)
+        relief = sample(bed[1], fine, -1800, 8950, S.SAMPLERTYPE_NORMAL)
+        depth_cm = E(unreal.MaterialExpressionPixelDepth, -1800, 9150)
+        cover = custom("return .64 * saturate(W) * (1 - smoothstep(350., 1200., D));",
+                       unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                       [("W", rough_only, ""), ("D", depth_cm, "")], -1530, 9150)
+        # Ease high-frequency bed contrast and normals as the blades
+        # become subpixel. The broad light, patch and mow fields are applied later.
+        distant = custom("return saturate(W) * smoothstep(600., 2250., D);",
+                         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                         [("W", rough_only, ""), ("D", depth_cm, "")], -1530, 9230)
+        detail = custom("""
+// Take derivatives before branching. Keep the ordinary filtered sample
+// at grazing angles where a pixel covers several millimetres of grass.
+float2 dx = ddx(UV), dy = ddy(UV);
+float3 bed = lerp(Base, float3(1.,1.,1.), .32 * Distant);
+if (Cover <= 0.) return bed;
+SamplerState S = GetMaterialSharedSampler(LeavesSampler, View.MaterialTextureBilinearWrapedSampler);
+float3 leaf = Leaves.SampleGrad(S, UV, dx, dy).rgb;
+float footprint = max(length(dx),length(dy)) * %.1f;
+float resolved = 1. - smoothstep(.24, .85, footprint);
+[branch] if (resolved > 0.) {
+    // Add just the leaf-scale contrast, preserving the area average.
+    float3 localMean = Leaves.SampleGrad(S, UV, dx*4., dy*4.).rgb;
+    leaf += .18 * resolved * (leaf - localMean);
+}
+float3 blade = leaf / float3(.087,.139,.036);
+float3 shade = clamp((blade - 1.) * 1.16 + .86, .20, 1.90);
+return lerp(bed, shade, Cover);
+""" % (DETAIL_TILE_M * 100.), unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                        [("Base", detail, ""), ("Leaves", leaves, ""), ("UV", fine, ""), ("Cover", cover, ""),
+                         ("Distant", distant, "")], -1000, 8750)
+        normal = custom("return lerp(lerp(Base, float3(0.,0.,1.), .54 * Distant), Relief, Cover);",
+                        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                        [("Base", normal, ""), ("Relief", relief, "RGB"), ("Cover", cover, ""),
+                         ("Distant", distant, "")], -1000, 8950)
     # (water: no detail, flat)
     detail = op(unreal.MaterialExpressionAdd, detail, m["water"], -900, 2700, "", "")
     normal = op(unreal.MaterialExpressionAdd, normal, op(unreal.MaterialExpressionMultiply, const3((0, 0, 1), -1200, 3000), m["water"], -1100, 3000, "", ""), -900, 2950)
@@ -1929,6 +2031,17 @@ def build_ground(land):
         graded = op(unreal.MaterialExpressionMultiply, graded, pc, -450, -200)
     except Exception:
         warn("The rough's patches skipped:" + chr(10) + traceback.format_exc())
+    if RUNTIME and turf_detail is not None:
+        # rough_only already leaves out the first cut, collar and native grass.
+        playable = rough_only
+        for i, k in enumerate(("fairway", "tee", "green", "fringe", "path", "road", "water", "stream", "bunker")):
+            if k in m:
+                y = 11900 + 100 * i
+                playable = op(unreal.MaterialExpressionMultiply, playable, one_minus(m[k], y), -1400, y)
+        graded = op(unreal.MaterialExpressionMultiply, graded, rough_mow_shade(mat, custom, playable, course_uv), -425, -100)
+        graded = custom(foliage_colour_code("C", "W") + "return natural;",
+                        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                        [("C", graded, ""), ("W", playable, "")], -425, -350)
     base = op(unreal.MaterialExpressionMultiply, graded, mix, -400, 0)
     wetk = E(unreal.MaterialExpressionSaturate, -600, 150)
     mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply,
@@ -3128,6 +3241,52 @@ def dew_specular(mat, custom, dry, weight):
                    ("W", weight, "")], -200, 950)
 
 
+def rough_mow_shade(mat, custom, weight, uv):
+    """Use the same optical lay on the ground and the near and far blades."""
+    E = lambda cls, y: mel.create_material_expression(mat, cls, -1150, y)
+    strength = E(unreal.MaterialExpressionScalarParameter, 12300)
+    strength.set_editor_property("parameter_name", "MowRough")
+    strength.set_editor_property("default_value", 1.0)
+    # Masks_B.a encodes the first 16 metres outside the cuts (RoughMowingDistance).
+    code = """
+float2 p = WP.xy * .01;
+float2 axis = float2(.914, -.406);
+float along = dot(p, axis);
+float across = dot(p, float2(-axis.y, axis.x));
+// Neighbouring runs share the steering arc. Small changes across it
+// vary the overlap without introducing a thin repeating edge.
+float steering = sin(.064*along + .31*sin(.087*across));
+float drift = 2.1*steering + .14*sin(.31*along + .047*across);
+// Two 2.7 m passes per repeat. Filter the continuous phase before wrapping.
+float phase = (across + drift) / 5.4;
+float footprint = fwidth(phase);
+float resolved = 1 - smoothstep(.09, .48, footprint);
+float lay = 2*smoothstep(.24, .76, abs(frac(phase)*2 - 1)) - 1;
+// Follow the lip for three passes, then ease into the long runs in open rough.
+float edgeM = (1 - saturate(Contour))*16.;
+float follow = 1 - smoothstep(8., 15., edgeM);
+float bend = (edgeM + .07*sin(.22*along + .13*across)) / 5.4;
+float bendResolved = 1 - smoothstep(.09, .48, fwidth(bend));
+float bendLay = 2*smoothstep(.22, .78, abs(frac(bend)*2 - 1)) - 1;
+// Ease into the first pass beside the mown surface to avoid outlining
+// tees and bunkers. Keep broad passes visible from the playing camera.
+float mowing = lerp(.108*lay*resolved, .119*bendLay*bendResolved, follow);
+mowing *= smoothstep(.12, 1.05, edgeM);
+float clearSky = saturate(1 - Cloud);
+float facing = clamp(1.45*dot(Eye.xy, axis), -1., 1.);
+float light = .82*facing + .18*dot(Sun.xy, axis)*clearSky;
+float variation = .91 + .09*sin(.17*along + .26*across + steering);
+return 1 + Amount*saturate(W)*mowing*variation*light*(.68 + .32*clearSky);
+"""
+    return custom(code, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                  [("WP", E(unreal.MaterialExpressionWorldPosition, 11900), ""),
+                   ("Eye", E(unreal.MaterialExpressionCameraVectorWS, 12000), ""),
+                   ("Sun", E(unreal.MaterialExpressionSkyAtmosphereLightDirection, 12100), ""),
+                   ("Cloud", weather_param(mat, "Overcast", -1150, 12200), ""),
+                   ("Contour", packed_mask(mat, "Mask_rough_mow", uv, -1150, 12400), ""),
+                   ("Amount", strength, ""), ("W", weight, "")], -850, 11900)
+
+
 def mown_finish(mat, custom, mow, masks, green, tee, weight):
     """RGB multiplies the designer's colour. A is a roughness offset."""
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
@@ -3207,12 +3366,12 @@ gloss -= .46*pooling;
 float beads = (.5-tips)*(1-smoothstep(.015,.13,footprint));
 gloss -= dew*(.088+.040*sheen+.09*beads);
 tint *= 1-.043*dew;
-// Old divots, sand fills and repaired pitch marks. Fade before subpixel
-// marks sparkle. Scatter in fixed world cells, orient along the hole.
+// Scatter old fairway divots and repaired pitch marks. Tees already have
+// marker-relative divot and sand decals in OTGAmenities.cpp.
 float traffic = smoothstep(.23,.72,tuft*.68+tips*.32);
-float wear = MownWear*(1-smoothstep(.012,.075,footprint))*smoothstep(.06,.48,edge);
+float wear = MownWear*(1-saturate(IsTee))*(1-smoothstep(.012,.075,footprint))*smoothstep(.06,.48,edge);
 if (wear > .001) {
-    float scale = lerp(1.15,2.35,IsTee);
+    float scale = 1.15;
     float2 cell = q*scale;
     float3 h = frac(floor(cell).xyx*float3(.1031,.103,.0973));
     h += dot(h,h.yzx+33.33);
@@ -3225,7 +3384,7 @@ if (wear > .001) {
     float dist = length(a/radius)+.10*sin(184*a.x+73*a.y);
     float aa = .22+footprint/radius.y;
     float mark = 1-smoothstep(1-aa,1+aa,dist);
-    float density = lerp(.07,.27,IsTee)*(.3+1.4*traffic);
+    float density = .07*(.3+1.4*traffic);
     float amount = saturate(wear*mark*step(h.z,density))*(1-.6*IsGreen);
     float3 scar = lerp(float3(.72,.54,.49),float3(1.72,1.2,1.42),smoothstep(.35,.65,h.y));
     tint *= lerp(1,scar,amount);
@@ -3624,8 +3783,26 @@ def tree_parent_material(kind):
     alb = param("Albedo", S.SAMPLERTYPE_COLOR, 0)
     msk = param("Mask", S.SAMPLERTYPE_MASKS, 300)
     nrm = param("Normal", S.SAMPLERTYPE_NORMAL, 600)
-    mel.connect_material_property(nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
     if kind == "leaves":
+        # Keep the original leaves at arm's length. As the fine detail shrinks,
+        # favour the mesh normals and a wider, weaker highlight. Leave the mask
+        # alone so the silhouette and the see-through control stay in sync.
+        far = E(unreal.MaterialExpressionSmoothStep, -640, 850)
+        mel.connect_material_expressions(const(1800, -900, 800), "", far, "Min")
+        mel.connect_material_expressions(const(12500, -900, 900), "", far, "Max")
+        mel.connect_material_expressions(E(unreal.MaterialExpressionPixelDepth, -900, 1000), "", far, "Value")
+
+        def soften(a, b, y, output=""):
+            mix = E(unreal.MaterialExpressionLinearInterpolate, -240, y)
+            mel.connect_material_expressions(a, output, mix, "A")
+            mel.connect_material_expressions(b, "", mix, "B")
+            mel.connect_material_expressions(far, "", mix, "Alpha")
+            return mix
+
+        normal = soften(nrm, const3((0, 0, 1), -550, 650), 650, "RGB")
+        unit = E(unreal.MaterialExpressionNormalize, -85, 650)
+        mel.connect_material_expressions(normal, "", unit, "")
+        mel.connect_material_property(unit, "", unreal.MaterialProperty.MP_NORMAL)
         mat.set_editor_property("two_sided", True)
         mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
         first_ok(mat, ("shading_model",), unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
@@ -3649,11 +3826,13 @@ def tree_parent_material(kind):
         mel.connect_material_expressions(const(0.45, -650, 350), "", rough, "A")
         mel.connect_material_expressions(const(0.85, -650, 400), "", rough, "B")
         mel.connect_material_expressions(msk, "G", rough, "Alpha")
-        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
-        mel.connect_material_property(const(0.35, -500, 500), "", unreal.MaterialProperty.MP_SPECULAR)
+        mel.connect_material_property(soften(rough, const(.92, -450, 440), 350), "", unreal.MaterialProperty.MP_ROUGHNESS)
+        spec = soften(const(.35, -500, 500), const(.12, -500, 560), 500)
+        mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
         through = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, col, const3(LEAF_THROUGH, -650, 200), -500, 150), msk, -400, 200, "", "B")
         mel.connect_material_property(through, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
     else:
+        mel.connect_material_property(nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
         ao = E(unreal.MaterialExpressionLinearInterpolate, -600, 200)
         mel.connect_material_expressions(const(0.5, -750, 200), "", ao, "A")
         mel.connect_material_expressions(const(1.0, -750, 250), "", ao, "B")
@@ -6823,6 +7002,73 @@ TOON_OUTLINE_DARK = 0.75     # (how dark the line is)
 TOON_OUTLINE_FAR_CM = 30000  # (fading out by here: the far woods would be all line)
 
 
+def build_canopy_filter():
+    """Limit intense greens and resolve distant leaf glints before TSR and sharpening."""
+    mat = new_material("M_CanopyFilter")
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    mat.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_BEFORE_DOF)
+    c = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -450, 0)
+    c.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    c.set_editor_property("code", """
+float d = Depth.r;
+[branch] if (Model.r != SHADINGMODELID_TWOSIDED_FOLIAGE)
+    return Colour.rgb;
+
+float amount = smoothstep(1800, 10000, d);
+float3 canopy = Colour.rgb;
+[branch] if (amount > 0)
+{
+// Use scene-linear radiance, compressing isolated glints in the average.
+// Reject sky and foreground objects at the silhouette of a crown.
+float2 uv = GetDefaultSceneTextureUV(Parameters, PPI_PostProcessInput0);
+float2 texel = View.BufferSizeAndInvSize.zw;
+float3 sum = 2 * sqrt(max(0, Colour.rgb));
+float total = 2;
+[unroll] for (int y = -1; y <= 1; ++y)
+[unroll] for (int x = -1; x <= 1; ++x)
+{
+    if (!x && !y) continue;
+    float2 p = ClampSceneTextureUV(uv + float2(x,y)*texel, PPI_PostProcessInput0);
+    float z = SceneTextureLookup(p, PPI_SceneDepth, false).r;
+    float w = (1 - smoothstep(300, 1800, abs(d-z))) * ((x*y == 0) ? 1 : .65);
+    // Match the exposure conversion on the graph's Colour input.
+    float3 rgb = SceneTextureLookup(p, PPI_PostProcessInput0, false).rgb * View.OneOverPreExposure;
+    sum += w * sqrt(max(0, rgb));
+    total += w;
+}
+float3 avg = sum / total;
+// Ease isolated bright tips toward their neighbours more than dark branches.
+float3 local = avg * avg;
+float3 lum = float3(.2126, .7152, .0722);
+float glint = smoothstep(1.25, 3., dot(Colour.rgb, lum) / max(dot(local, lum), .0001));
+canopy = lerp(Colour.rgb, local, amount * (.73 + .23 * glint));
+}
+""" + foliage_colour_code("canopy", "1.") + """
+// Preserve more of each crown's warm colour under the distant blue haze.
+float air = smoothstep(4500, 32000, d);
+float luma = dot(natural, float3(.2126, .7152, .0722));
+return lerp(natural, natural * float3(.84, .87, .96) + luma * float3(.045, .065, .115), air);
+""")
+    ids = unreal.SceneTextureId
+    sources = (("Colour", ids.PPI_POST_PROCESS_INPUT0), ("Depth", ids.PPI_SCENE_DEPTH),
+               ("Model", ids.PPI_SHADING_MODEL_ID))
+    inputs = []
+    for name, _ in sources:
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        inputs.append(pin)
+    c.set_editor_property("inputs", inputs)
+    for i, (name, source) in enumerate(sources):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionSceneTexture, -850, 200*i)
+        node.set_editor_property("scene_texture_id", source)
+        if not mel.connect_material_expressions(node, "Color", c, name):
+            raise RuntimeError("Canopy filter input missing: " + name)
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    log("Canopy filter saved")
+
+
 def build_toon_outline():
     mat = new_material("M_Toon_Outline")
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
@@ -6907,6 +7153,15 @@ def build_runtime_assets():
     """Game-assets mode: everything an exported course is built from at run time."""
     import time
     t0 = time.time()
+    if os.environ.get("OTG_ONLY") == "canopy":
+        # A targeted rebuild can reuse the existing packed texture.
+        masks = CONTENT + "/Textures/T_Default_masks"
+        if unreal.EditorAssetLibrary.does_asset_exist(masks):
+            _defaults["masks"] = unreal.load_asset(masks)
+        build_canopy_filter()
+        tree_parent_material("leaves")
+        log("Canopy materials saved")
+        return
     if os.environ.get("OTG_ONLY") == "marsh":
         prop_material("marsh")
         log("Marsh wind material saved")
@@ -7021,6 +7276,7 @@ def build_runtime_assets():
                     n += 1
         log("Tree stand-ins: %d" % len(_tree_standins))
     step("Tree stand-ins", trees)
+    step("Canopy filter", build_canopy_filter)
     step("Trees see-through", see_through_trees)
     step("Boulders", boulder_meshes)
     step("Water material", water_material)

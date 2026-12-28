@@ -476,7 +476,7 @@ private:
 	bool bPaused = false;
 	FOTGWeather Weather;
 	TArray<double> WindRel;             // (custom wind: its direction relative to each hole)
-	double SunHour = -1;
+	double SunHour = 16.5;  // New rounds start at 4:30 pm local solar time. Negative selects "Sun behind you".
 	void SunAt(double Hour, double& ElevDeg, double& AzDeg) const;
 	bool bWeatherFromCommandLine = false;
 

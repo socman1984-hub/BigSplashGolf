@@ -277,15 +277,17 @@ void FOTGRoundScene::ApplySky()
 	Sky->ChangeWeatherToState(S, 0.f);   // (the round blends its weather itself: UpdateChanging)
 
 	// ---- the light: the look's strengths on the level's, dimmed under cloud as before
-	Sky->SunIntensity = OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * FMath::Lerp(1.f, Cv(TEXT("OTG.Weather.SunOwn"), 0.4f), Dim);
+	const auto Light = otg::lighting::DaylightAt(Sky->GetCelestialState().SunElevation, Dim, Round->Weather.Haze(), Mm > .05);
+	if (LookVolume) LookVolume->Settings.LumenSkylightLeaking = Light.TreeLift;
+	Sky->SunIntensity = OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * Light.Direct * FMath::Lerp(1.f, Cv(TEXT("OTG.Weather.SunOwn"), 0.4f), Dim);
 	Sky->SkyLightIntensity = OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * FMath::Lerp(1.f, 0.85f, Over) * (otg::prefs::Cartoon() ? 2.5f : 1.f);   // (the Simple (cartoon) quality: no Lumen - the sky light is all the shade has)
 	Sky->FogDensityRange.X = OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f) * CVarSkyFog.GetValueOnGameThread();
-	if (otg::lighting::Photographic()) Sky->SkyLightIntensity *= FMath::Lerp(1.15f, 1.f, Over);
+	if (otg::lighting::Photographic()) Sky->SkyLightIntensity *= Light.Fill * FMath::Lerp(1.15f, 1.f, Over);
 	Sky->CloudySkyLightBoost = CVarSkyBoost.GetValueOnGameThread();
 	if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
 	{
 		// (soft shadow edges on the hills, more under cloud; warmer than white)
-		Sun->SetLightSourceAngle(FMath::Lerp(Cv(TEXT("OTG.Look.SunSoft"), 1.2f), Cv(TEXT("OTG.Weather.Soft"), 20.f), Dim));
+		Sun->SetLightSourceAngle(FMath::Lerp(Light.SourceAngle, Cv(TEXT("OTG.Weather.Soft"), 20.f), Dim));
 		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
 		Sun->SetLightColor(FMath::Lerp(OrigSunColour, FLinearColor(1.f, 0.86f, 0.68f), Cv(TEXT("OTG.Look.SunWarm"), 0.35f)));
 	}

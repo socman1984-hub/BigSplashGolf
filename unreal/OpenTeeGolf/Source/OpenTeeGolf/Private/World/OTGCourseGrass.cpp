@@ -74,7 +74,7 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 	{
 		// (each kind's meshes found once: the designer asks again whenever it changes something. The rough's by
 		// its blades' width too: a copy of its patch each)
-		const FString MeshName = TEXT("SM_Turf_") + K.BaseName() + (K.Name == TEXT("rough") ? RoughWidthSuffix(K) : FString());
+		const FString MeshName = TEXT("SM_Turf_") + K.BaseName() + (K.BaseName() == TEXT("rough") ? RoughWidthSuffix(K) : FString());
 		const FString CacheKey = K.Name + MeshName + K.TurfMod;
 		if (const TArray<TPair<UStaticMesh*, UMaterialInterface*>>* Was = GrassMeshCache.Find(CacheKey)) { Have.Add(K.Name, *Was); continue; }
 		TArray<TPair<UStaticMesh*, UMaterialInterface*>>& V = Have.Add(K.Name);
@@ -251,6 +251,54 @@ TArray<otg::FGrassKind>& FOTGCourseTurf::Own()
 	return *OwnKindsP;
 }
 
+static TAutoConsoleVariable<float> CVarRoughCoverage(TEXT("OTG.Grass.RoughCoverage"), 2.f,
+	TEXT("Maximum horizontal compensation for short rough patches (1 = original footprint). Rebuild the grass after changing this."));
+static TAutoConsoleVariable<float> CVarRoughDetailM(TEXT("OTG.Grass.RoughDetailM"), 64.f,
+	TEXT("End of detailed blades for the stock 100 m rough with a distant layer. 100 keeps the original range. Rebuild grass after changing."));
+static TAutoConsoleVariable<float> CVarRoughFillM(TEXT("OTG.Grass.RoughFillM"), 10.f,
+	TEXT("End of the shorter rough blades near the camera in metres. 0 disables them. Rebuild grass after changing."));
+
+// The stock 30 cm patch shrinks to 14 cm at playing height, leaving gaps on a 20 cm grid.
+// Keep its footprint near 27.5 cm without raising the tips or adding instances. Apply this to
+// the render copy before RoughWidthSuffix chooses a mesh so the blades keep their width.
+static void ApplyRoughCoverage(TArray<otg::FGrassKind>& Kinds)
+{
+	const float Limit = FMath::Clamp(CVarRoughCoverage.GetValueOnGameThread(), 1.f, 2.f);
+	otg::FGrassKind* Distant = Kinds.FindByPredicate([](const otg::FGrassKind& K) { return K.Name == TEXT("rough_far"); });
+	for (otg::FGrassKind& K : Kinds)
+	{
+		if (K.Name != TEXT("rough") || !K.TurfMod.IsEmpty() || !K.Masks.Contains(TEXT("rough"))) continue;
+		const float MeanScale = FMath::Max(0.01f, (K.ScaleLo + K.ScaleHi) * 0.5f);
+		K.Spread *= FMath::Clamp(27.5f / (30.f * MeanScale), 1.f, Limit);
+		// Draw the lighter patch sooner once the fine blades are subpixel.
+		// Preserve custom ranges and courses that only use the near layer.
+		if (Distant && Distant->bOn && Distant->Density > 0 && FMath::IsNearlyEqual(K.DrawTo, 100.f))
+		{
+			const float Ratio = FMath::Clamp(CVarRoughDetailM.GetValueOnGameThread(), 40.f, 100.f) / K.DrawTo;
+			K.DrawFrom *= Ratio;
+			K.DrawTo *= Ratio;
+			Distant->MinDrawM *= Ratio;
+		}
+	}
+	// Add to the render copy only. Reuse the stock rough mesh and its surface
+	// masks, keeping the footprint as the shorter leaves fill the gaps.
+	const auto* Rough = Kinds.FindByPredicate([](const otg::FGrassKind& K) { return K.Name == TEXT("rough"); });
+	if (!Rough || !Rough->bOn || !Rough->CanSpread() || !Rough->TurfMod.IsEmpty() || Rough->Density <= 0) return;
+	const float End = FMath::Min(Rough->DrawTo, FMath::Clamp(CVarRoughFillM.GetValueOnGameThread(), 0.f, 12.f));
+	if (End <= 0.f) return;
+	otg::FGrassKind Fill = *Rough;
+	Fill.Name = TEXT("rough@fill");
+	Fill.CellM = 4.f;
+	Fill.DrawFrom = End * .55f;
+	Fill.DrawTo = End;
+	Fill.Jitter = FMath::Min(Fill.Jitter, .38f);
+	constexpr float Height = .68f;
+	Fill.ScaleLo *= Height;
+	Fill.ScaleHi *= Height;
+	Fill.Spread /= Height;
+	Kinds.Add(MoveTemp(Fill));
+}
+
 TArray<otg::FGrassKind> FOTGCourseTurf::Grown() const
 {
 	static const TArray<otg::FGrassKind> None;
@@ -278,6 +326,7 @@ TArray<otg::FGrassKind> FOTGCourseTurf::Grown() const
 		// (and not the golf turf pack's tufts among them)
 		for (otg::FGrassKind& X : L) if (X.IsGolfTurf() && X.Name == TEXT("gt_") + (K.Name == TEXT("cut1") ? FString(TEXT("semirough")) : K.Name)) X.bOn = false;
 	}
+	ApplyRoughCoverage(L);
 	return L;
 }
 
@@ -288,7 +337,9 @@ void FOTGCourseTurf::BuildGrassFrom(const TArray<otg::FGrassKind>& Kinds)
 	Biomes.Reset();
 	if (Grass.IsValid()) { SetGrassKinds(Own()); return; }
 	Grass = MakeShared<otg::FGrass>();
-	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Own(), GrassMeshes(Own()));
+	TArray<otg::FGrassKind> Preview = Own();
+	ApplyRoughCoverage(Preview);
+	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Preview, GrassMeshes(Preview));
 	Grass->SetCoast(Coast);
 	Grass->SetDrawnHeights(Course->Ground.GroundHeights);
 	Grass->SetPaved(Course->Pools.Quads2, Course->Pools.QuadsN, 2 * Course->Data->MetresPerSample * 100.0);   // (none on the pools' decks)
@@ -689,6 +740,8 @@ void FOTGCourseTurf::TintGrass()
 					const otg::FGrassKind* Wild = K.IsMod() ? otg::FGrass::DefaultKinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("native"); }) : nullptr;
 					M->SetVectorParameterValue(TEXT("Tint"), (Wild ? *Wild : K).TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Local(S,K) * Cut1 * Trim * CutTint * ModTurfTint(K.Name == TEXT("cut1") ? K.Name : S)));
 					M->SetScalarParameterValue(TEXT("FirstCutM"), FirstCut);
+					if (K.BaseName() == TEXT("rough") || K.Name == TEXT("rough_far"))
+						M->SetVectorParameterValue(TEXT("RoughRangeCm"), FLinearColor(K.MinDrawM * 100.f, K.DrawFrom * 100.f, K.DrawTo * 100.f));
 					M->SetScalarParameterValue(TEXT("RoughVary"), FMath::Max(0.f, CVarRoughVary.GetValueOnGameThread()));
 					// (the fairways' and greens' blades take the look their ground does: SetTurfLook)
 					M->SetVectorParameterValue(TEXT("TurfTint"), TurfLookTint(K.Name));

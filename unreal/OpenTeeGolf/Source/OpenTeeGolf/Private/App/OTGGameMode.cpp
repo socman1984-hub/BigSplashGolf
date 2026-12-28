@@ -105,10 +105,11 @@ namespace
 			const TArray<otg::shots::FSaved> L = otg::shots::List();
 			if (L.Num()) M->WatchShot(L[0].Path);
 		}));
-	FAutoConsoleCommand ShotCmd(TEXT("OTG.Shot"), TEXT("OTG.Shot <name>: a screenshot, HUD and all, in Saved/Screenshots/<name>.png"),
+	FAutoConsoleCommand ShotCmd(TEXT("OTG.Shot"), TEXT("OTG.Shot <name> [nohud]: save Saved/Screenshots/<name>.png, including the HUD by default"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) {
 			const FString Name = Args.Num() ? Args[0] : TEXT("otg");
-			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots") / (Name + TEXT(".png")), true, false);
+			const bool bShowUI = !Args.IsValidIndex(1) || !Args[1].Equals(TEXT("nohud"), ESearchCase::IgnoreCase);
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots") / (Name + TEXT(".png")), bShowUI, false);
 			UE_LOG(LogOTGGame, Display, TEXT("Screenshot %s"), *Name);
 		}));
 }

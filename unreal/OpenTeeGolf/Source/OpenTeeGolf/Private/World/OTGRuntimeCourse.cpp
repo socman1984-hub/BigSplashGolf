@@ -1033,13 +1033,79 @@ static TAutoConsoleVariable<float> CVarMowGreen(TEXT("OTG.Mow.Green"), 1.f, TEXT
 static TAutoConsoleVariable<float> CVarMownVary(TEXT("OTG.Grass.MownVary"), 1.f, TEXT("Colour and growth variation on tees, fairways and greens (0 to 2, on course load)"));
 static TAutoConsoleVariable<float> CVarMownWear(TEXT("OTG.Grass.MownWear"), 1.f, TEXT("Wear and repaired marks on tees, fairways and greens (0 to 2, on course load)"));
 
+// Masks_A contains four signed distances that end three metres outside
+// the cut. Extend their nearest edge to 16 m for the rough's contour passes.
+// Masks_B.a stores 1 at the edge, 0 out in the open (the old blank channel).
+static otg::FPicture RoughMowingDistance(const otg::FPicture& Cuts, double LandCm)
+{
+	otg::FPicture Out;
+	if (LandCm <= 0 || Cuts.W < 2 || Cuts.H < 2) return Out;
+	const int32 W = Out.W = FMath::Min(Cuts.W, MowMax);
+	const int32 H = Out.H = FMath::Min(Cuts.H, MowMax);
+	const float Step = float(LandCm * .01 / W);
+	constexpr float Range = 16.f;
+	// A two-pixel border permits diagonal and knight steps without wrapping.
+	const int32 Stride = W + 4;
+	TArray<float> Dist;
+	Dist.Init(Range, Stride * (H + 4));
+	float* D = Dist.GetData() + 2 * Stride + 2;
+	const auto NearestCut = [](const uint8* P)
+	{
+		return FMath::Max(FMath::Max(P[0], P[1]), FMath::Max(P[2], P[3]));
+	};
+	const bool bHalfSize = Cuts.W == 2 * W && Cuts.H == 2 * H;
+	for (int32 Y = 0; Y < H; ++Y)
+	{
+		const int32 Row = int32((Y + .5) * Cuts.H / H) * Cuts.W;
+		for (int32 X = 0; X < W; ++X)
+		{
+			const uint8* P = Cuts.Pixels.GetData() + 4 * (Row + int32((X + .5) * Cuts.W / W));
+			float Mask = NearestCut(P);
+			if (bHalfSize)
+			{
+				// Centre each sample on its 2x2 block, even along diagonal lips.
+				const uint8* Above = P - 4 * Cuts.W;
+				Mask = .25f * (Mask + NearestCut(P - 4) + NearestCut(Above) + NearestCut(Above - 4));
+			}
+			if (Mask > 0) D[Y * Stride + X] = (127.5f - Mask) * (6.f / 255.f);
+		}
+	}
+	// Forward and backward sweeps. Preserve the sub-pixel distances at
+	// the lip and use the longer steps to keep bends round between passes.
+	for (int32 S : { 1, -1 })
+	{
+		const int32 Up = S * Stride;
+		for (int32 Y = S > 0 ? 0 : H - 1; Y >= 0 && Y < H; Y += S)
+			for (int32 X = S > 0 ? 0 : W - 1; X >= 0 && X < W; X += S)
+			{
+				float* P = D + Y * Stride + X;
+				if (*P < 2.8f) continue;
+				const float Side = FMath::Min(P[-S], P[-Up]) + Step;
+				const float Diag = FMath::Min(P[-Up-1], P[-Up+1]) + Step * 1.414214f;
+				const float Long = FMath::Min(FMath::Min(P[-Up-2], P[-Up+2]),
+					FMath::Min(P[-2*Up-1], P[-2*Up+1])) + Step * 2.236068f;
+				*P = FMath::Min(*P, FMath::Min3(Side, Diag, Long));
+			}
+	}
+	Out.Pixels.SetNumUninitialized(W * H);
+	for (int32 Y = 0; Y < H; ++Y)
+		for (int32 X = 0; X < W; ++X)
+		{
+			const float* P = D + Y * Stride + X;
+			const float Metres = (.5f * *P) + .125f * (P[-1] + P[1] + P[-Stride] + P[Stride]);
+			Out.Pixels[Y * W + X] = uint8(FMath::RoundToInt(255.f * (1.f - FMath::Clamp(Metres / Range, 0.f, 1.f))));
+		}
+	return Out;
+}
+
 void AOTGRuntimeCourse::PackMasks(const TCHAR* Changed)
 {
+	bool bNewContours = false;
 	for (const FMaskPack& Pack : MaskPacks)
 	{
 		const otg::FPicture* Src[4] = {};
 		int32 W = 0, H = 0;
-		bool bWanted = !Changed;
+		bool bWanted = !Changed || bNewContours;
 		for (int32 c = 0; c < 4; c++)
 		{
 			if (!Pack.Keys[c]) continue;
@@ -1082,10 +1148,17 @@ void AOTGRuntimeCourse::PackMasks(const TCHAR* Changed)
 				}
 			}
 		}
+		if (FCString::Strcmp(Pack.Name, TEXT("Masks_A")) == 0)
+		{
+			MaskPixels.Add(TEXT("rough_mow"), RoughMowingDistance(Pic, LandCm));
+			bNewContours = true;
+		}
 		if (UTexture2D* T = otg::MakeTexture(Pic, otg::ETexKind::Data, this))
 		{
 			Textures.Add(Pack.Name, T);
 			if (GroundMat) GroundMat->SetTextureParameterValue(Pack.Name, T);
+			if (Changed)
+				for (UMaterialInstanceDynamic* M : Turf.TurfMats) if (M) M->SetTextureParameterValue(Pack.Name, T);
 		}
 	}
 }

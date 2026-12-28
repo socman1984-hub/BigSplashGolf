@@ -44,12 +44,12 @@ namespace
 	// The masks the materials read four to a texture, a mask a channel - red, green, blue, alpha in this
 	// order (AOTGRuntimeCourse::PackMasks makes them; build_course.py MASK_PACKS reads them: keep the two
 	// the same). A shader binds 64 textures at most and the ground's was past it with a texture a mask
-	// (0.43.0's grey checkerboard): these seven take two. The other four - water, rough, native, stream,
+	// (0.43.0's grey checkerboard): seven masks and a derived mowing distance take two. The other four - water, rough, native, stream,
 	// redrawn as the rough is painted and the ponds shaped - stay a texture each, Mask_<key>
 	struct FMaskPack { const TCHAR* Name; const TCHAR* Keys[4]; };
 	const FMaskPack MaskPacks[] = {
 		{ TEXT("Masks_A"), { TEXT("fairway"), TEXT("green"), TEXT("tee"), TEXT("bunker") } },
-		{ TEXT("Masks_B"), { TEXT("path"), TEXT("fringe"), TEXT("road"), nullptr } } };
+		{ TEXT("Masks_B"), { TEXT("path"), TEXT("fringe"), TEXT("road"), TEXT("rough_mow") } } };
 	inline bool IsPackedMask(const TCHAR* Key)
 	{
 		for (const FMaskPack& P : MaskPacks)

@@ -131,9 +131,7 @@ def bake(slot, seed, size=BASE_SIZE):
         patches = patches * .12
         clumps = clumps * (.48 if slot == "fescue" else .8)
     vigour = 1 + relief*(0.16*clumps + 0.10*patches)
-    if slot == "tee":
-        # Thin, recovering areas of turf where players stand.
-        vigour -= np.clip((field(rng, 33, size) + clumps*0.28 - 1.35)*0.25, 0, 0.42)
+    # Keep wear out of the repeating tee tile. OTGAmenities places it at the markers.
     high, light, dry_leaf = blades(seed, length, width, density, crown, taper, scatter,
                                    dry, lay, np.clip(vigour, 0.46, 1.4))
 

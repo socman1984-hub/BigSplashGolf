@@ -406,7 +406,11 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 	const float Its = StandIn.IsValidIndex(KindI) ? StandIn[KindI] : 1.f;
 	const bool bTiled = !K.IsGolfTurf() && (K.bMown || K.BandM > 0 || K.TileCm > 0);
 	const double Tile = K.TileCm > 0 ? K.TileCm : 20.0;
-	const float Jit = bTiled ? 0.f : K.Jitter;
+	const bool bFill = K.Name == TEXT("rough@fill");
+	const bool bStockRough = (bFill || K.Name == TEXT("rough")) && K.TurfMod.IsEmpty() && K.CanSpread() && K.Masks.Contains(TEXT("rough"));
+	const float Jit = bTiled ? 0.f : (bStockRough ? FMath::Min(K.Jitter, .48f) : K.Jitter);
+	const double Centre = bFill ? 0.0 : 0.5;
+	const double OffsetCm = FMath::Min(22.0, S) * 1.4;
 	// Greensward's mats: a whole tile where all of it's in; one on an edge split in quarters, and
 	// those again (to 12.5 cm), the last kept where their middle is in, a little oversized so they
 	// overlap and cut a little shorter - the deep rough meets the rough without 50 cm steps
@@ -511,8 +515,16 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 	for (int32 b = 0; b < Per; b++)
 		for (int32 a = 0; a < Per; a++)
 		{
-			const double X = CX * Cell * 100.0 + (a + 0.5 + (R.FRand() - 0.5) * Jit) * S;
-			const double Y = CY * Cell * 100.0 + (b + 0.5 + (R.FRand() - 0.5) * Jit) * S;
+			double X = CX * Cell * 100.0 + (a + Centre + (R.FRand() - 0.5) * Jit) * S;
+			double Y = CY * Cell * 100.0 + (b + Centre + (R.FRand() - 0.5) * Jit) * S;
+			if (bStockRough)
+			{
+				// Two shears break up straight rows without bunching the patches.
+				// Use course coordinates so tall and short blades follow the same
+				// bends across streaming cells. Sample masks at the final position.
+				X += OffsetCm * (Noise(Y * .01, 0., .47, 881) - .5);
+				Y += OffsetCm * (Noise(X * .01, 0., .53, 293) - .5);
+			}
 			const float Keep = R.FRand();
 			if (X < 0 || Y < 0 || X > Land || Y > Land) continue;
 			const float P = Chance(K, X, Y);
@@ -617,7 +629,12 @@ void otg::FGrass::Update(const FVector& Camera)
 			ISM->SetMobility(EComponentMobility::Movable);
 			ISM->InstanceStartCullDistance = int32(K.DrawFrom * 100);
 			ISM->InstanceEndCullDistance = int32(K.DrawTo * 100);
-			ISM->MinDrawDistance = K.MinDrawM * 100;
+			// The component spans a whole cell. Cull each distant rough patch
+			// independently, including when the camera is inside that cell.
+			if (K.Name == TEXT("rough_far"))
+				ISM->InstanceMinDrawDistance = FMath::RoundToInt(K.MinDrawM * 100);
+			else
+				ISM->MinDrawDistance = K.MinDrawM * 100;
 			ISM->SetupAttachment(O->GetRootComponent());
 			ISM->RegisterComponent();
 			ISM->AddInstances(Job.Value[v], false, true);

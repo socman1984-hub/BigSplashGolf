@@ -354,11 +354,14 @@ FLinearColor otg::FGrassKind::TintFor(const FLinearColor& Ref) const
 void otg::FGrass::SetColours(const TArray<FGrassKind>& Kinds)
 {
 	for (FGrassKind& K : KindList)
-		if (const FGrassKind* N = Kinds.FindByPredicate([&](const FGrassKind& X) { return X.Name == K.Name; }))
+	{
+		const FString Source = K.Name == TEXT("rough@fill") ? K.BaseName() : K.Name;
+		if (const FGrassKind* N = Kinds.FindByPredicate([&](const FGrassKind& X) { return X.Name == Source; }))
 		{
 			K.Hue = N->Hue; K.Sat = N->Sat; K.Bright = N->Bright;
 			K.BladeWidth = N->BladeWidth;   // (drawn by the material: nothing grown again)
 		}
+	}
 }
 
 namespace

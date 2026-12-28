@@ -303,13 +303,21 @@ void FOTGRoundScene::ApplyUds()
 	const double Foggy = FMath::Sqrt(Round->Weather.Haze());
 	// Let the middle distance keep its colour in fair weather. Always start
 	// from the blueprint default so changing holes cannot compound the gain.
-	const double DefaultUdsDensity = GetNum(S->GetClass()->GetDefaultObject(), TEXT("BaseFogDensity"));
+	UObject* Defaults = S->GetClass()->GetDefaultObject();
+	const double DefaultUdsDensity = GetNum(Defaults, TEXT("BaseFogDensity"));
 	const double WeatherFog = FMath::Clamp(FMath::Max3(Foggy, double(Over), Mm > .05 ? 1. : 0.), 0., 1.);
-	const double LowSun=1.-FMath::SmoothStep(5.,29.,double(At(Hour).SunElevation));
+	const FMeridianCelestialState C = At(Hour);
+	const auto Light = otg::lighting::DaylightAt(C.SunElevation, Dim, Round->Weather.Haze(), Mm > .05);
+	const double LowSun=1.-FMath::SmoothStep(5.,29.,double(C.SunElevation));
+	// Reduce the white veil in clear daylight while keeping the warm haze at a low sun.
+	const double Mie = GetNum(Defaults, TEXT("MieScatteringScaleMultiplier"));
+	if (Mie > 0.)
+		SetNum(S, TEXT("MieScatteringScaleMultiplier"), Mie * (1. - .48 * Light.Amount * (1. - LowSun)));
 	if (DefaultUdsDensity > 0.)
 	{
 		const double Valley=1.+LowSun*(Hour<12. ? .17 : .09);
-		SetNum(S, TEXT("BaseFogDensity"), DefaultUdsDensity * FMath::Lerp(CVarUdsClearFog.GetValueOnGameThread()*Valley, 1., WeatherFog));
+		const double ClearDensity = CVarUdsClearFog.GetValueOnGameThread() * Valley * (1. - .10 * Light.Amount);
+		SetNum(S, TEXT("BaseFogDensity"), DefaultUdsDensity * FMath::Lerp(ClearDensity, 1., WeatherFog));
 	}
 	double Mps = 0, FromDeg = 0;
 	Round->HoleWind(Mps, FromDeg);
@@ -338,12 +346,16 @@ void FOTGRoundScene::ApplyUds()
 	if (Drift>0.) SetNum(S,TEXT("CloudSpeed"),Drift*FMath::Clamp(1.24+.17*Mps,1.24,3.));
 
 	// ---- the light: the look's strengths on the level's (UDS dims its sun under cloud itself)
-	SetNum(S, TEXT("SunLightIntensity"), OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * CVarUdsSun.GetValueOnGameThread());
+	SetNum(S, TEXT("SunLightIntensity"), OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * CVarUdsSun.GetValueOnGameThread() * Light.Direct);
 	// (more of it under cloud: UDS's overcast sky light is dim and blue, and under a storm the turf
 	// went navy - the sun's gone, and the light that's left needs to show the grass green)
 	const float Fill = otg::lighting::Photographic() ? 1.15f : 1.f;
-	SetNum(S, TEXT("SkyLightIntensity"), OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * CVarUdsSky.GetValueOnGameThread() * FMath::Lerp(Fill, CVarUdsCloudSky.GetValueOnGameThread(), Over));
-	if (LookVolume) LookVolume->Settings.WhiteTemp = Cv(TEXT("OTG.Look.Temp"), 6900.f) + CVarUdsCloudWarm.GetValueOnGameThread() * Over;
+	SetNum(S, TEXT("SkyLightIntensity"), OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * CVarUdsSky.GetValueOnGameThread() * Light.Fill * FMath::Lerp(Fill, CVarUdsCloudSky.GetValueOnGameThread(), Over));
+	if (LookVolume)
+	{
+		LookVolume->Settings.WhiteTemp = Cv(TEXT("OTG.Look.Temp"), 6900.f) + CVarUdsCloudWarm.GetValueOnGameThread() * Over;
+		LookVolume->Settings.LumenSkylightLeaking = Light.TreeLift;
+	}
 	const bool bDst = GetBool(S, TEXT("DaylightSavingsTime"));
 	Call(S, TEXT("Update Static Variables"));
 	if (GetBool(S, TEXT("DaylightSavingsTime")) != bDst) SetClock();   // (its summer time worked out again: the clock with it)
@@ -363,10 +375,9 @@ void FOTGRoundScene::ApplyUds()
 	{
 		Daylight = Sun;
 		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
-		Sun->SetLightSourceAngle(FMath::Lerp(Cv(TEXT("OTG.Look.SunSoft"),1.45f)+.32f*float(LowSun),4.5f,Dim));
+		Sun->SetLightSourceAngle(FMath::Lerp(Light.SourceAngle + .32f*float(LowSun), 4.5f, Dim));
 		SkyNow = -1.f;
 		// (where it should be: checked when UDS has moved it, on its next ticks - UpdateUds)
-		const FMeridianCelestialState C = At(Hour);
 		UdsWant = FVector(Hour, Wrap180(C.SunAzimuth + North), C.SunElevation);
 		UdsCheckAt = 0.f;
 	}
@@ -386,8 +397,8 @@ void FOTGRoundScene::UpdateUds(float Dt)
 				if (UDirectionalLightComponent* Sun = UdsSun(Uds))
 				{
 					const FVector To = -Sun->GetForwardVector();
-					UE_LOG(LogOTGUds, Verbose, TEXT("UDS: %.2f h, %.2f s on - the sun's yaw %.1f, height %.1f (the real sun: %.1f, %.1f)"), UdsWant.X, T,
-						FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), FMath::RadiansToDegrees(FMath::Asin(To.Z)), UdsWant.Y, UdsWant.Z);
+					UE_LOG(LogOTGUds, Verbose, TEXT("UDS: %.2f h, %.2f s on - the sun's yaw %.1f, height %.1f (the real sun: %.1f, %.1f), intensity %.2f, source angle %.2f"), UdsWant.X, T,
+						FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), FMath::RadiansToDegrees(FMath::Asin(To.Z)), UdsWant.Y, UdsWant.Z, Sun->Intensity, Sun->LightSourceAngle);
 				}
 		if (UdsCheckAt > 2.5f) UdsCheckAt = -1.f;
 	}
