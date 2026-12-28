@@ -4,7 +4,8 @@
 // A shared course (.otgcourse, JSON) is what a course is made of, not what it's built into: its design
 // (<id>.course.json: holes, tees, pins, hazards, looks), its shapes, trees and edits (<id>.real.json
 // without its heights grid) and the game's own settings for it (App/OTGCourseFile.h) - a few hundred KB
-// where the built course is hundreds of MB.
+// where the built course is hundreds of MB. One built on the player's own terrain files has its heights in
+// it too, a MB or so: nobody else could download them.
 // Loading one puts the design in CourseSources with <id>.shared.json beside it and the settings in the
 // game's folder, then queues an update: the course helper downloads its map data, heights and aerial
 // photos afresh where its sharer had it, lays their shapes and edits over them (server.js runShared)
@@ -127,12 +128,14 @@ bool SOTGMainMenu::ShareCourse(const FOTGCourseInfo& Info, FString& Where, FStri
 	Why = WhyNoShare(Info);
 	if (!Why.IsEmpty()) return false;
 	UOTGHelperSubsystem* H = Helper();
-	const TSharedPtr<FJsonObject> Out = otg::coursefile::Make(FPaths::Combine(H->SourcesDir(), Info.Id), Info.ExportDir, Info.Id, Info.Name, Info.Location, Info.Holes);
+	const TSharedPtr<FJsonObject> Out = otg::coursefile::Make(FPaths::Combine(H->SourcesDir(), Info.Id), Info.ExportDir, Info.Id, Info.Name, Info.Location, Info.Holes, true);
 	if (!Out.IsValid()) { Why = TEXT("Couldn't read the course's design"); return false; }
 	Out->SetStringField(TEXT("shared"), FDateTime::UtcNow().ToIso8601());
 	IFileManager::Get().MakeDirectory(*SharedDir(), true);
 	Where = FPaths::Combine(SharedDir(), Info.Id + ShareExt);
 	if (!WriteJson(Where, Out.ToSharedRef())) { Why = TEXT("Couldn't write the file in Documents\\OpenTeeGolf\\Shared"); return false; }
+	// (Why: what's said of it when it's saved)
+	if (otg::coursefile::HasHeights(Out)) Why = TEXT(" Your own lidar heights are in it, so your friend gets the same ground.");
 	ShowFile(Where);
 	return true;
 }
@@ -199,9 +202,9 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
 			SNew(SBox).IsEnabled(NoShare.IsEmpty()).ToolTipText(FText::FromString(NoShare.IsEmpty()
-				? FString(TEXT("Save it as one small file (its design, shapes, trees and settings - not the downloads) to send to a friend. They load it with Load a shared course; their game downloads the map data, heights and photos itself."))
+				? FString(TEXT("Save it as one small file (its design, shapes, trees and settings - not the downloads) to send to a friend. They load it with Load a shared course; their game downloads the map data, heights and photos itself. If you built it with your own lidar, those heights go with it."))
 				: NoShare))
-			[Ghost(TEXT("Share this course"), [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend."), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0) : Why; Rebuild(); }, 13)]
+			[Ghost(TEXT("Share this course"), [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend.%s"), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0, *Why) : Why; Rebuild(); }, 13)]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)
 		[Ghost(TEXT("Delete…"), [this, I]() { ConfirmDelete = I.Id; CourseFileNote.Empty(); Rebuild(); }, 13)]
@@ -279,7 +282,7 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	UE_LOG(LogTemp, Display, TEXT("Shared course %s (%s): into %s%s"), *TheirId, *MapSource(*Course), *Id, bHave ? TEXT(", over the copy here") : TEXT(""));
 	// (-sharedloadtest: written, nothing downloaded)
 	if (!FParse::Param(FCommandLine::Get(), TEXT("sharedloadtest"))) H->Start([WeakH, Id](bool bOk) { if (bOk && WeakH.IsValid()) WeakH->Update(Id); });
-	Note = FString::Printf(TEXT("Loading %s: its map data, heights and photos are downloading, then it's put in the game (see the Course builder page). It shows in your courses when it's ready."), *Name);
+	Note = FString::Printf(TEXT("Loading %s: its map data%s and photos are downloading, then it's put in the game (see the Course builder page). It shows in your courses when it's ready."), *Name, otg::coursefile::HasHeights(J) ? TEXT("") : TEXT(", heights"));
 	return true;
 }
 
@@ -296,7 +299,7 @@ TSharedRef<SWidget> SOTGMainMenu::LoadSharedPanel()
 		+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Open the folder"), []() { IFileManager::Get().MakeDirectory(*SharedDir(), true); FPlatformProcess::ExploreFolder(*SharedDir()); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Close"), [this]() { bShowLoadShared = false; LoadSharedNote.Empty(); Rebuild(); }, 12)]
 	];
-	V->AddSlot().AutoHeight().Padding(0, 4, 0, 8)[Para(TEXT("A friend's .otgcourse file, saved in Documents\\OpenTeeGolf\\Shared or your Downloads folder. Your game downloads the course's map data, heights and aerial photos and builds it with their holes, shapes, trees and settings."), 12, Dim)];
+	V->AddSlot().AutoHeight().Padding(0, 4, 0, 8)[Para(TEXT("A friend's .otgcourse file, saved in Documents\\OpenTeeGolf\\Shared or your Downloads folder. Your game downloads the course's map data, heights and aerial photos and builds it with their holes, shapes, trees and settings. If they built it with their own lidar, its heights come in the file."), 12, Dim)];
 	if (!Found.Num()) V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Para(TEXT("No shared course files found there yet."), 13)];
 	for (const FString& F : Found)
 	{

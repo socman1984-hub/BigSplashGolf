@@ -25,6 +25,7 @@ import { BUILDING_TYPES, REMOVED } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
+import { isOwnTerrain, unpackHeights, gridTerrain } from './lib/sharedheights.js';
 import { listTerrainFiles, saveTerrainFile, addTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
@@ -686,7 +687,8 @@ async function updateCourse(id, log) {
   const b = cd?.GolfSimBuilder;
   if (!b?.osmType || !b?.osmId) throw new Error('This course was not made with the builder, so it has no OpenStreetMap source');
   // (a course someone shared, the game put next to it as <id>.shared.json: { course, real } - its design and its
-  // shapes, trees and edits, without the heights and photos. Built again where they had it, then theirs laid over)
+  // shapes, trees and edits, without the photos, nor the heights unless they were its sharer's own terrain. Built again where they had
+  // it, then theirs laid over)
   const sharedFile = path.join(path.dirname(f), `${id}.shared.json`);
   let shared = null;
   try { shared = JSON.parse(fs.readFileSync(sharedFile, 'utf8')); } catch { shared = null; }
@@ -696,13 +698,16 @@ async function updateCourse(id, log) {
   // (and the shapes traced from the photo or generated that the player accepted or reshaped: kept
   // unless the map now has its own there - the rest are traced again)
   let keepShapes = null;
+  // (and the ground it was shared with, when that was its sharer's own terrain)
+  let heights = null;
   try {
     const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
     keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, rocks: old.rocks, cartpath: old.features?.cartpath, parking: old.features?.parking };
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
+    heights = keptHeights(old, cd);
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
-    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null }, log);
+    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null, ...(heights ? { heights, frame: b.frame || null } : {}) }, log);
     if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.rocks?.length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
       Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [], ...(keep.rocks?.length ? { rocks: keep.rocks } : {}) });
@@ -744,17 +749,42 @@ async function updateCourse(id, log) {
   })).then((r) => ({ courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview }));
 }
 
+// The terrain a course here was shared with (null: it wasn't, or its heights were the public ones)
+function keptHeights(real, cd) {
+  return real?.source?.sharedHeights && real.grid?.heights && real.geo ? gridTerrain(real.grid, real.geo, altitudeOf(cd), real.source.elevation) : null;
+}
+// (kept in whole feet, of whole metres)
+const altitudeOf = (cd) => Math.round((+cd?.altitudeV2 || 0) * 0.3048);
+
 // A shared course: built from the map where its sharer had it (their frame), its heights and photos downloaded
 // afresh, then their course (holes, hazards, looks) and their shapes, trees and edits put over what was built
+// (built on its sharer's own terrain files: the heights are in what they shared, and used as they are)
 async function runShared(id, b, cd, shared, sharedFile, log) {
-  log('A shared course: downloading its map data, heights and photos…');
+  const theirs = shared.real && typeof shared.real === 'object' ? shared.real : {};
+  // (built on its sharer's own terrain: the ground comes with it, the very same grid)
+  let ground = null, heights = null;
+  if (theirs.heights) {
+    if (!theirs.geo) throw new Error("the shared heights can't be read: ask for the file again");
+    try { ground = { grid: unpackHeights(theirs.heights), geo: theirs.geo }; } catch (err) { throw new Error(`${err.message}: ask for the file again`); }
+    heights = gridTerrain(ground.grid, ground.geo, altitudeOf(shared.course || cd), theirs.source?.elevation || 'Your own terrain file (shared)');
+  } else if (isOwnTerrain(theirs)) {
+    // (the same, but without them - from the online backup, or an older version: those here already, if any)
+    try {
+      const old = JSON.parse(fs.readFileSync(realFile(courseFile(id)), 'utf8'));
+      heights = keptHeights(old, shared.course || cd);
+      if (heights) ground = { grid: old.grid, geo: old.geo };
+    } catch { /* none here */ }
+  }
+  if (heights) heights.first = true;
+  log(`A shared course: downloading its map data${heights ? '' : ', heights'} and photos…`);
   return withForeground(() => withFreshOsm(async () => {
-    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, area: b.area || null, farKm: b.farKm || null, frame: b.frame || null }, log);
+    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, area: b.area || null, farKm: b.farKm || null, frame: b.frame || null, heights }, log);
     const rf = realFile(r.dataFile), built = JSON.parse(fs.readFileSync(rf, 'utf8'));
-    const theirs = shared.real && typeof shared.real === 'object' ? shared.real : {};
-    // (the heights, as downloaded here; everything else theirs)
-    const { grid: _g, geo: _geo, generated: _gen, version: _v, ...keep } = theirs;
-    fs.writeFileSync(rf, JSON.stringify({ ...built, ...keep, grid: built.grid, geo: built.geo }));
+    // (the heights, as downloaded here unless they came with it, and said to be from there; everything else theirs)
+    const { grid: _g, geo: _geo, generated: _gen, version: _v, heights: _h, source, ...keep } = theirs;
+    const { sharedHeights: _s, ...from } = { ...built.source, ...source };
+    fs.writeFileSync(rf, JSON.stringify({ ...built, ...keep, grid: built.grid, geo: built.geo, ...ground,
+      source: heights ? { ...from, elevation: heights.source, sharedHeights: true } : { ...from, elevation: built.source.elevation } }));
     if (shared.course && typeof shared.course === 'object') {
       const now = readCourseData(r.dataFile);
       fs.writeFileSync(r.dataFile, JSON.stringify({ ...shared.course, GolfSimBuilder: { ...(shared.course.GolfSimBuilder || {}), ...(now.GolfSimBuilder || {}), frame: b.frame || now.GolfSimBuilder?.frame } }, null, 1));

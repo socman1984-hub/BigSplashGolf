@@ -186,7 +186,10 @@ Left / Right change it. Off the felt or in the pond costs a stroke and you play 
 you were; a hole ends at 6 strokes. Tab shows the scorecard.
 
 Settings > Courses folder shows where the game looks, opens it, and can point it somewhere else.
-To share a course, copy its folder into someone else's Courses folder.
+To share a course, find it in the Course library (on the Play page) and press Share this course.
+It saves a small file to send, which your friend opens with Load shared in their Course library. If you
+built the course with your own lidar, its heights are in the file. Or copy the course's folder into
+their Courses folder.
 
 Big Splash Golf is free software. The game is under the Mozilla Public License 2.0
 (LICENSE-OpenTeeGolf.txt) and the course helper under the GNU GPL v3 (Helper/LICENSE). Their source

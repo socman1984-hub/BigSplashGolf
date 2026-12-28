@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
+#include "Misc/Base64.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -21,6 +22,64 @@ namespace
 		FString Text;
 		FJsonSerializer::Serialize(J, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
 		return Text;
+	}
+
+	// Were its heights the player's own? (lib/sharedheights.js isOwnTerrain)
+	bool CourseFileOwnTerrain(const FJsonObject& Real)
+	{
+		const TSharedPtr<FJsonObject>* Source = nullptr;
+		FString From;
+		return Real.TryGetObjectField(TEXT("source"), Source) && (*Source)->TryGetStringField(TEXT("elevation"), From) && From.StartsWith(TEXT("Your own terrain file"));
+	}
+
+	// The .real.json's grid packed small, as lib/sharedheights.js says and reads. Null: the grid isn't right
+	TSharedPtr<FJsonObject> CourseFileHeights(const FJsonObject& Real)
+	{
+		const TSharedPtr<FJsonObject>* Grid = nullptr;
+		FString Text;
+		int32 Nx = 0, Nz = 0;
+		TArray<uint8> Raw;
+		if (!Real.TryGetObjectField(TEXT("grid"), Grid) || !(*Grid)->TryGetNumberField(TEXT("nx"), Nx) || !(*Grid)->TryGetNumberField(TEXT("nz"), Nz)
+			|| !(*Grid)->TryGetStringField(TEXT("heights"), Text) || !FBase64::Decode(Text, Raw)) return nullptr;
+		const int64 Many = int64(Nx) * Nz;
+		if (Nx < 2 || Nz < 2 || Many > 40000000 || Raw.Num() != Many * 4) return nullptr;
+		const int32 N = int32(Many);
+		TArray<int32> Q;
+		Q.SetNumUninitialized(N);
+		for (int32 K = 0; K < N; ++K)
+		{
+			float H;
+			FMemory::Memcpy(&H, Raw.GetData() + K * 4, 4);
+			if (!FMath::IsFinite(H) || FMath::Abs(H) > 20000.f) return nullptr;
+			Q[K] = int32(FMath::RoundToDouble(double(H) * 1000.0));
+		}
+		TArray<uint8> Planes;
+		Planes.SetNumUninitialized(N * 4);
+		for (int32 K = 0; K < N; ++K)
+		{
+			const bool bWest = K % Nx > 0, bNorth = K >= Nx;
+			const int32 Guess = bWest && bNorth ? Q[K - 1] + Q[K - Nx] - Q[K - Nx - 1] : bWest ? Q[K - 1] : bNorth ? Q[K - Nx] : 0;
+			const int32 E = Q[K] - Guess;
+			const uint32 Z = (uint32(E) << 1) ^ uint32(E >> 31);
+			for (int32 C = 0; C < 4; ++C) Planes[C * N + K] = uint8(Z >> (8 * C));
+		}
+		int32 Size = FCompression::CompressMemoryBound(NAME_Zlib, Planes.Num());
+		TArray<uint8> Packed;
+		Packed.SetNumUninitialized(Size);
+		if (!FCompression::CompressMemory(NAME_Zlib, Packed.GetData(), Size, Planes.GetData(), Planes.Num(), COMPRESS_BiasSize)) return nullptr;
+		Packed.SetNum(Size);
+		const TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+		Out->SetNumberField(TEXT("v"), 1);
+		for (const TCHAR* F : { TEXT("minX"), TEXT("minZ"), TEXT("cell") })
+		{
+			double V = 0;
+			if (!(*Grid)->TryGetNumberField(F, V)) return nullptr;
+			Out->SetNumberField(F, V);
+		}
+		Out->SetNumberField(TEXT("nx"), Nx);
+		Out->SetNumberField(TEXT("nz"), Nz);
+		Out->SetStringField(TEXT("data"), FBase64::Encode(Packed));
+		return Out;
 	}
 }
 
@@ -60,7 +119,7 @@ bool otg::coursefile::CanTravel(const FString& Key)
 	return (Key.StartsWith(TEXT("way/")) || Key.StartsWith(TEXT("relation/"))) && Key.Len() < 60;
 }
 
-TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name, const FString& Location, int32 Holes)
+TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name, const FString& Location, int32 Holes, bool bOwnHeights)
 {
 	const TSharedPtr<FJsonObject> Course = Read(FPaths::Combine(Src, Id + TEXT(".course.json")));
 	if (!Course.IsValid()) return nullptr;
@@ -77,10 +136,16 @@ TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString&
 	Out->SetStringField(TEXT("location"), L);
 	Out->SetNumberField(TEXT("holes"), Holes);
 	Out->SetObjectField(TEXT("course"), Course);
-	// (its shapes, trees and edits - not its heights, downloaded again where it's loaded)
+	// (its shapes, trees and edits - not its heights, downloaded again where it's loaded, unless they're the player's own)
 	const FString RealFile = FPaths::Combine(Src, Id + TEXT(".real.json"));
 	if (const TSharedPtr<FJsonObject> Real = Read(RealFile))
 	{
+		if (bOwnHeights && CourseFileOwnTerrain(*Real))
+		{
+			const TSharedPtr<FJsonObject> Heights = CourseFileHeights(*Real);
+			if (!Heights.IsValid()) return nullptr;
+			Real->SetObjectField(TEXT("heights"), Heights);
+		}
 		for (const TCHAR* K : { TEXT("grid"), TEXT("generated") }) Real->RemoveField(K);
 		Out->SetObjectField(TEXT("real"), Real);
 	}
@@ -95,6 +160,12 @@ TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString&
 		}
 	Out->SetObjectField(TEXT("files"), Files);
 	return Out;
+}
+
+bool otg::coursefile::HasHeights(const TSharedPtr<FJsonObject>& File)
+{
+	const TSharedPtr<FJsonObject>* Real = nullptr;
+	return File.IsValid() && File->TryGetObjectField(TEXT("real"), Real) && (*Real)->HasField(TEXT("heights"));
 }
 
 otg::coursefile::FLook otg::coursefile::Look(const FString& Sources, const FString& Games, const TSet<FString>& Busy, const TArray<FHere>& Had)

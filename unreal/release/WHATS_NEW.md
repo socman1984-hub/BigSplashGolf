@@ -7,6 +7,9 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 (about the game itself). Keep a title to a few words and the rest to two or three short sentences. The game
 and GitHub put them in order by label. The newest version should have a title on every line.
 
+## 0.46.2 - not out yet
+- [Improved] **Your own lidar goes with a shared course.** If you built a course with your own lidar heights, Share this course now puts them in the file, so your friend gets the same ground as you. You both need this version. Share it again if you sent one before.
+
 ## 0.46.1 - 28 December 2026
 - [New] **New menus.** The main menu has a new look: flick through your courses by photo, mark favorites, then press Quick play or Set up round. In a round, Esc opens a matching menu, and Finish hole shows the score it will record first. If you prefer the old look, press Classic menus on the Play page, or change Menu style in Settings > Game > Display.
 - [New] **The caddie can aim for you.** Turn on Shot auto-aim in Settings > Help while you play, or in the round's menu. If your driver goes 220 yards and drifts right, the map's yellow aim ring sits left of the fairway's middle at 220, and a teal dot shows where the ball should land. It aims again when you change club. Move the aim yourself and it leaves it alone.

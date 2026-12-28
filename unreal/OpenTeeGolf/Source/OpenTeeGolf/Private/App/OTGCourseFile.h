@@ -3,6 +3,8 @@
 // its heights) and the game's own settings for it (trees, ground, rough, water, grass...). Shared with a
 // friend (SOTGMainMenuCourseFiles.cpp), or kept in the online backup (OTGOnlineBackup.h); another PC builds
 // the course from it, downloading its map data, heights and photos again.
+// A course built on the player's own terrain files is shared with its heights, which nobody else could download
+// (0.5 to 1.5 MB, packed). The backup leaves them out: an item there can't be that big.
 //
 // Nothing here touches the game's objects: the backup calls it away from the game thread.
 
@@ -23,8 +25,11 @@ namespace otg::coursefile
 	FString MapSource(const TSharedPtr<FJsonObject>& Course, FString* OutId = nullptr);
 
 	// The file's contents, from a course's folder in the sources and its folder in the game. Null: it can't be read.
-	// (Name and the rest are the design's own where they're left empty)
-	TSharedPtr<FJsonObject> Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name = FString(), const FString& Location = FString(), int32 Holes = 0);
+	// (Name and the rest are the design's own where they're left empty. bOwnHeights: with the heights when they're
+	// the player's own, or came with the course from a friend whose own they were)
+	TSharedPtr<FJsonObject> Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name = FString(), const FString& Location = FString(), int32 Holes = 0, bool bOwnHeights = false);
+	// (such a file's: they're in it)
+	bool HasHeights(const TSharedPtr<FJsonObject>& File);
 
 	// ---- for the backup
 	struct FHere

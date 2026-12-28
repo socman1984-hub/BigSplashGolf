@@ -65,7 +65,8 @@ but for a bag. A round also has a `result` (see `src/check.js`): the
 course, tees, format, scores, and whether it had gimmes, auto-putt or club boost.
 A round's data is its file's name (2 bytes of its length, then UTF-8) and the file.
 A course's is what it's made of, as in a shared `.otgcourse` file (its design,
-shapes, trees and settings, not its heights or photos), zipped: 4 bytes of its full length, then zlib.
+shapes, trees and settings, not its photos or heights - nor the heights of a course built on the player's own
+lidar, which a shared file has but which are too big for an item here), zipped: 4 bytes of its full length, then zlib.
 
 ## How the game should sync
 
