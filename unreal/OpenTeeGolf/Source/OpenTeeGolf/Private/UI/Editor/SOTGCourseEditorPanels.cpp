@@ -154,6 +154,8 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 			+ SVerticalBox::Slot().AutoHeight()[Text(bDirty ? TEXT("● unsaved changes") : TEXT("Course editor"), 11, bDirty ? Gold : Soft)]
 		]
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Message]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 12, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Turn photos of a clubhouse, barn or sign into a 3D model on this course, with Claude and Blender. Opens the guide; the editor stays open behind it.")))
+			[Button(TEXT("Build from photos"), [this]() { if (OnPhotosGuide) OnPhotosGuide(); }, 12)]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Undo"), [this]() { Undo(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Hole"), [this]() { FitHole(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Course"), [this]() { FitAll(); }, 12)]

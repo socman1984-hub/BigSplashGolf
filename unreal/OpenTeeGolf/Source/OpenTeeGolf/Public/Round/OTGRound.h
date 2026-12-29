@@ -169,6 +169,7 @@ public:
 	void DesignHover(const FVector& Origin, const FVector& Dir, bool bDown, bool bShift, float Dt);
 	bool DesignWheel(int32 Dir, bool bCtrl);
 	bool DesignUndo(bool bRedo);
+	class SOTGCourseDesigner* Designer() const;
 	class SOTGGroundDesigner* GroundDesigner() const;
 	// The designer's Deep rough tab: surface cells painted in the course data - the ball's surfaces those
 	// again, and the lie under a ball waiting to be hit read again (the hover, wheel and undo above go to
@@ -200,6 +201,7 @@ public:
 	double RoundSeconds() const { return RoundTime; }   // (these three: testing, -sticktest)
 	double AimHeading() const { return Heading; }
 	const FString& ClubNow() const { return Club; }
+	void LeaveForPhotosGuide();   // (the course designer's button: to the menu's How to on building from photos)
 	void QuitToMenu();
 
 	// ---- the round's menu (OTGRoundMenu.cpp): the hole, settings, the launch monitor

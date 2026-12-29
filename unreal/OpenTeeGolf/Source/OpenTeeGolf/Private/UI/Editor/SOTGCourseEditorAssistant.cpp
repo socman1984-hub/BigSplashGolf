@@ -525,7 +525,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		const FString Name = bLoaded ? Src.Name : Id;
 		TSharedRef<SVerticalBox> Ph = SNew(SVerticalBox);
 		Ph->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Claude can turn photos of a real clubhouse, barn or sign into a 3D model and put it on this course. It needs Blender, which is free, connected to Claude as well as the game: the guide shows how."))];
-		Ph->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Open the guide"), []() { FPlatformProcess::LaunchURL(TEXT("https://bigsplashgolf.com/course-guide.html#photos"), nullptr, nullptr); }, 12)];
+		Ph->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Open the guide"), [this]() { if (OnPhotosGuide) OnPhotosGuide(); else FPlatformProcess::LaunchURL(TEXT("https://bigsplashgolf.com/course-guide.html#photos"), nullptr, nullptr); }, 12)];
 		Ph->AddSlot().AutoHeight()[Note(TEXT("What it is, and where it stands:"))];
 		Ph->AddSlot().AutoHeight().Padding(0, 2, 0, 6)
 		[

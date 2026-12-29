@@ -37,6 +37,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
+#include "UI/Designer/SOTGCourseDesigner.h"
 #include "UI/Designer/SOTGGroundDesigner.h"
 #include "UI/Hud/SOTGRange.h"
 #include "HAL/IConsoleManager.h"
@@ -235,6 +236,13 @@ namespace
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges|ground|rough|water|flyover|structures: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : A[0] == TEXT("rough") ? 6 : A[0] == TEXT("water") ? 7 : A[0] == TEXT("flyover") ? 8 : A[0] == TEXT("structures") ? 9 : -1);
+	}));
+	// (testing: the designer's Build from photos button, the designer open first; "go": and its yes)
+	FAutoConsoleCommandWithWorldAndArgs PhotosGuideCmd(TEXT("OTG.Round.PhotosGuide"), TEXT("OTG.Round.PhotosGuide [stay|go]: the course designer's Build from photos button; stay or go: its answers"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		AOTGRound* R = RoundIn(W);
+		if (!R) return;
+		if (A.Num() && A[0] == TEXT("go")) R->LeaveForPhotosGuide();
+		else if (R->Designer()) R->Designer()->AskPhotosGuide(!A.Num());
 	}));
 	// (testing the ground tab - the designer open on it first, OTG.Round.GrassDesigner ground: course metres x z)
 	FAutoConsoleCommandWithWorldAndArgs GroundToolCmd(TEXT("OTG.Ground.Tool"), TEXT("OTG.Ground.Tool raise|lower|smooth|flatten|set|ramp|mound|hollow|roll|putback: (testing) the ground tab's tool"),

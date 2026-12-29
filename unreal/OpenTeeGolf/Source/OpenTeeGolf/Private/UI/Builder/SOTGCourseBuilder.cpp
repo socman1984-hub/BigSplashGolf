@@ -153,6 +153,14 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 							}, 12)]
 						], FMargin(12, 8), Solid)
 				]
+				// photos of a real building made into a model on a course: the How to page's lesson on it
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+				[
+					Box(SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Photos of a real building"), 13, Soft)]
+						+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).ToolTipText(FText::FromString(TEXT("How to turn photos of a clubhouse, barn or sign into a 3D model on your course, with Claude and Blender")))
+							[Button(TEXT("Build from photos"), [this]() { if (OnPhotosGuide) OnPhotosGuide(); }, 12)]], FMargin(12, 8), Solid)
+				]
 				// the player's own heights (GeoTIFF): SOTGCourseBuilderTerrain.cpp
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[SAssignNew(TerrainBox, SBox)]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)

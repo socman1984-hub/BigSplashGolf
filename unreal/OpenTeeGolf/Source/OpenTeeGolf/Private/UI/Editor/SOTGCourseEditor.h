@@ -42,6 +42,7 @@ public:
 	// are drawn once unmeasured, piled on each other)
 	EActiveTimerReturnType Pulse(double Time, float Dt);
 	TFunction<void(bool bExported)> OnClose;
+	TFunction<void()> OnPhotosGuide;   // (the menu's How to on building from photos; the editor stays open behind it)
 
 	// ---- the course and what's picked (the canvas reads and changes them)
 	FString Id;
