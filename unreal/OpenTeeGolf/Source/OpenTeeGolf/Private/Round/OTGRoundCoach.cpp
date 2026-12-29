@@ -39,14 +39,15 @@ namespace
 	bool IsWedge(const FString& C) { return C == TEXT("PW") || C == TEXT("AW") || C == TEXT("GW") || C == TEXT("SW") || C == TEXT("LW"); }
 	FString Signed1(double V) { return FString::Printf(TEXT("%.1f"), V); }
 
-	// A clip's pictures, how much each changes from the one before (0-1): each brought down to 64 x 48
-	// grey first (the camera's noise averaged away)
-	TArray<double> MotionOf(const FOTGSwingClip& C)
+	// Some of a clip's pictures (Frames), how much each changes from the one before (0-1): each brought
+	// down to 64 x 48 grey first (the camera's noise averaged away)
+	TArray<double> MotionOf(const FOTGSwingClip& C, const TArray<int32>& Frames)
 	{
 		TArray<double> M;
 		TArray<uint8> Prev;
-		for (const TArray<uint8>& J : C.Jpegs)
+		for (int32 F : Frames)
 		{
+			const TArray<uint8>& J = C.Jpegs[F];
 			TArray64<uint8> Px;
 			int32 W = 0, H = 0;
 			if (!UOTGLaunchMonitorSubsystem::DecodePicture(J, Px, W, H)) { M.Add(M.Num() ? M.Last() : 0); continue; }
@@ -75,6 +76,22 @@ namespace
 		}
 		return M;
 	}
+}
+
+FTempo otg::coach::ReadSwing(const FOTGSwingClip& Clip)
+{
+	// (a fast camera's pictures thinned to about 30 a second: between two only 1/180 s apart nothing much
+	// moves, and TempoOf's levels are for a webcam's)
+	const int32 N = FMath::Min(Clip.Jpegs.Num(), Clip.Times.Num());
+	const bool bFast = Clip.Fps() > 45;
+	TArray<int32> Frames;
+	TArray<double> Times;
+	for (int32 i = 0; i < N; i++)
+		if (!bFast || !Times.Num() || Clip.Times[i] >= Times[0] + Times.Num() / 30.0) { Frames.Add(i); Times.Add(Clip.Times[i]); }
+	FTempo T = TempoOf(Times, MotionOf(Clip, Frames), Clip.ShotT);
+	// (its pictures, by their places in the clip)
+	for (int32* F : { &T.AddressFrame, &T.TopFrame, &T.ImpactFrame, &T.FinishFrame }) if (Frames.IsValidIndex(*F)) *F = Frames[*F];
+	return T;
 }
 
 // ------------------------------------------------------------------ the player
@@ -790,8 +807,7 @@ void FOTGRoundCoach::ReadClip()
 	TWeakObjectPtr<AOTGRound> Weak(R);
 	Async(EAsyncExecution::ThreadPool, [Weak, Clip]() {
 		const double T0 = FPlatformTime::Seconds();
-		const TArray<double> Motion = MotionOf(*Clip);
-		const FTempo Tempo = TempoOf(Clip->Times, Motion, Clip->ShotT);
+		const FTempo Tempo = ReadSwing(*Clip);
 		TSharedPtr<FLook> L = MakeShared<FLook>();
 		L->Tempo = Tempo;
 		L->Club = Clip->Club;

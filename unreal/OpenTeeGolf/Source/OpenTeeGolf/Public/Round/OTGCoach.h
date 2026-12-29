@@ -31,6 +31,8 @@
 
 #include "CoreMinimal.h"
 
+struct FOTGSwingClip;
+
 namespace otg::coach
 {
 	// One shot on the range, as the coach is given it (mph, degrees, rpm, yards; + right)
@@ -164,4 +166,7 @@ namespace otg::coach
 	};
 	// Motion: each picture's change from the last (0-1), by its time; ShotT: when the shot came in
 	OPENTEEGOLF_API FTempo TempoOf(const TArray<double>& Times, const TArray<double>& Motion, double ShotT);
+	// A swing camera's clip read whole (OTGRoundCoach.cpp): its pictures decoded, so not on the game thread,
+	// with the ImageWrapper module loaded before. Impact is there (above 0) once found, even if not bOk
+	OPENTEEGOLF_API FTempo ReadSwing(const FOTGSwingClip& Clip);
 }

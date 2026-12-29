@@ -61,6 +61,16 @@ something, it's No; one shot with it makes it Yes. Test shots don't count. It's 
 front what it has to work out for itself and which drills it can't grade, and the Play page and the first
 putt of a round say how to putt when it can't see putts.
 
+## The swing camera
+
+A webcam (`OTGWebcam`, any launch monitor) or the Mevo+'s own camera, kept running while the swing replay is
+on, with each shot's swing cut from it as an `FOTGSwingClip`. The webcam's fastest format up to 1280 x 720
+is used and every picture kept. A camera that sends JPEGs has them stored as they come, so 180 a second
+costs little. Clips from a fast camera are tens of MB: they're copied off the game thread.
+
+To test without a camera: `-swingfile=<video.avi>` (Motion JPEG) stands in for one, and
+`OTG.LM.TestSwingClip 180` makes up a clip at that many pictures a second.
+
 ## Main classes
 
 | Class | What it does |

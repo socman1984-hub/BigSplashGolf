@@ -111,7 +111,7 @@ public:
 	// One of a clip's pictures, decoded (BGRA, 8 bits a channel)
 	static bool DecodePicture(const TArray<uint8>& Jpeg, TArray64<uint8>& OutBgra, int32& OutW, int32& OutH);
 	// (testing: a made-up clip - a club swinging past a ball - as if the camera had caught it)
-	void MakeTestSwingClip();
+	void MakeTestSwingClip(double Fps = 30);
 	// A shot as if from the launch monitor (no device needed)
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") void InjectShot(double SpeedMph, double VLA, double HLA, double TotalSpin, double SpinAxis);
 
@@ -155,6 +155,7 @@ private:
 	FString WebcamRunning;
 	TSharedPtr<const FOTGSwingClip> SwingClip;
 	double ClipShotAt = 0, ClipDue = 0;
+	void Caught(const TSharedRef<FOTGSwingClip>& C, const TArray<double>& At, double ShotAt, const FString& Club);   // (a clip's pictures in: made the newest)
 	int32 ClipSerial = 0;
 	TSharedPtr<FOTGLMOutbox> OcOut;
 	// (shared pointers: they're only declared here)

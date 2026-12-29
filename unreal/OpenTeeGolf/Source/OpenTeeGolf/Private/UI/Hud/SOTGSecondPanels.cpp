@@ -2,6 +2,11 @@
 
 #include "UI/Hud/SOTGSecondPanels.h"
 
+#include "Async/Async.h"
+#include "IImageWrapperModule.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Modules/ModuleManager.h"
+#include "Round/OTGCoach.h"
 #include "Round/OTGHistory.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "UI/OTGUi.h"
@@ -18,6 +23,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -335,12 +341,33 @@ struct FOTGSecondPanels::FSwing
 	TArray<TSharedPtr<const FOTGSwingClip>> Clips;   // (the newest last; five kept)
 	int32 Index = -1, LastSerial = 0, FrameShown = -1;
 	double T = 0;
-	bool bPlay = true, bSlow = false;
+	bool bPlay = true;
+	FString Speed = TEXT("impact");   // (full, impact, 4, 8; saved)
+	double Drawn = 0;                 // (when a picture was last put up)
+	TMap<int32, double> Impacts;      // (where the club meets the ball in each clip, by its serial, once found)
 	TSharedPtr<FSlateBrush> Brush = MakeShared<FSlateBrush>();
 	TStrongObjectPtr<UTexture2D> Tex;
 	TSharedPtr<STextBlock> Words, Info;
 	TSharedPtr<SBox> Picture;
 	const FOTGSwingClip* Clip() const { return Clips.IsValidIndex(Index) ? Clips[Index].Get() : nullptr; }
+	double ImpactT() const
+	{
+		const FOTGSwingClip* C = Clip();
+		if (!C) return 0;
+		const double* Found = Impacts.Find(C->Serial);
+		return Found ? *Found : FMath::Max(0.0, C->ShotT - 0.6);   // (not found: a launch monitor's usual wait before the shot comes in)
+	}
+	// How fast it plays at a moment: "impact" slows for the downswing and just after, as much as the camera's
+	// pictures a second fill (180: a sixth of the speed, 30: half)
+	double Rate(double At) const
+	{
+		const FOTGSwingClip* C = Clip();
+		if (!C || Speed == TEXT("full")) return 1;
+		if (Speed == TEXT("4")) return 0.25;
+		if (Speed == TEXT("8")) return 0.125;
+		const double D = At - ImpactT();
+		return D < -0.35 || D > 0.2 ? 1.0 : FMath::Clamp(30.0 / FMath::Max(1.0, C->Fps()), 0.125, 0.5);
+	}
 	int32 FrameAt(double At) const
 	{
 		const FOTGSwingClip* C = Clip();
@@ -900,6 +927,7 @@ void FOTGSecondPanels::BuildSwing()
 {
 	FSwing& W = *Swing;
 	TWeakPtr<FSwing> SW = Swing;
+	if (FString S; GConfig && GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("SwingReplaySpeed"), S, GGameUserSettingsIni) && (S == TEXT("full") || S == TEXT("impact") || S == TEXT("4") || S == TEXT("8"))) W.Speed = S;
 	auto Step = [SW](int32 By) {
 		if (TSharedPtr<FSwing> X = SW.Pin()) if (const FOTGSwingClip* C = X->Clip())
 		{
@@ -922,7 +950,8 @@ void FOTGSecondPanels::BuildSwing()
 			[
 				SNew(SOverlay)
 				+ SOverlay::Slot()[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0, 0, 0, 0.6f))]
-				+ SOverlay::Slot()[SNew(SImage).Image(W.Brush.Get()).Visibility_Lambda([SW]() { const TSharedPtr<FSwing> X = SW.Pin(); return X && X->FrameShown >= 0 ? EVisibility::HitTestInvisible : EVisibility::Hidden; })]
+				// (whole and in its own shape: a webcam's is wide, one turned on its side tall)
+				+ SOverlay::Slot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SImage).Image(W.Brush.Get()).Visibility_Lambda([SW]() { const TSharedPtr<FSwing> X = SW.Pin(); return X && X->FrameShown >= 0 ? EVisibility::HitTestInvisible : EVisibility::Hidden; })]]
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(24)
 				[
 					SAssignNew(W.Words, STextBlock).Font(Font(13)).ColorAndOpacity(Soft).WrapTextAt(420).Justification(ETextJustify::Center)
@@ -935,14 +964,22 @@ void FOTGSecondPanels::BuildSwing()
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("Play / pause"), [SW]() { if (TSharedPtr<FSwing> X = SW.Pin()) { if (const FOTGSwingClip* C = X->Clip()) { if (!X->bPlay && X->T >= C->Length() - 0.01) X->T = 0; X->bPlay = !X->bPlay; } } }, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("Frame -"), [Step]() { Step(-1); }, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("Frame +"), [Step]() { Step(1); }, 12)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("Impact"), [SW]() { if (TSharedPtr<FSwing> X = SW.Pin()) if (const FOTGSwingClip* C = X->Clip()) { X->bPlay = false; X->T = FMath::Max(0.0, C->ShotT - 0.6); X->Show(X->FrameAt(X->T)); } }, 12)]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[Check(TEXT("Slow motion"), false, [SW](bool b) { if (TSharedPtr<FSwing> X = SW.Pin()) X->bSlow = b; }, 12)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("Impact"), [SW]() { if (TSharedPtr<FSwing> X = SW.Pin()) if (const FOTGSwingClip* C = X->Clip()) { X->bPlay = false; X->T = FMath::Clamp(X->ImpactT(), 0.0, C->Length()); X->Show(X->FrameAt(X->T)); } }, 12)]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 5, 0, 0)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("Earlier swing"), [SW]() { if (TSharedPtr<FSwing> X = SW.Pin()) if (X->Index > 0) { X->Index--; X->T = 0; X->bPlay = true; X->FrameShown = -1; } }, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Later swing"), [SW]() { if (TSharedPtr<FSwing> X = SW.Pin()) if (X->Index + 1 < X->Clips.Num()) { X->Index++; X->T = 0; X->bPlay = true; X->FrameShown = -1; } }, 12)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(7, 0, 0, 0)
+			[
+				Dropdown({ TEXT("full"), TEXT("impact"), TEXT("4"), TEXT("8") }, W.Speed,
+					[](const FString& V) { return FString(V == TEXT("full") ? TEXT("Full speed") : V == TEXT("4") ? TEXT("1/4 speed") : V == TEXT("8") ? TEXT("1/8 speed") : TEXT("Slow at impact")); },
+					[SW](const FString& V) {
+						if (TSharedPtr<FSwing> X = SW.Pin()) X->Speed = V;
+						if (GConfig) { GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("SwingReplaySpeed"), *V, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); }
+					}, 12)
+			]
 		], 510));
 }
 
@@ -956,7 +993,24 @@ void FOTGSecondPanels::TickSwing(float Dt)
 		{
 			W.LastSerial = C->Serial;
 			W.Clips.Add(C);
-			if (W.Clips.Num() > 5) W.Clips.RemoveAt(0);
+			// (five kept, fewer when a fast camera's are big: 300 MB of them at most)
+			int64 Bytes = 0;
+			for (const TSharedPtr<const FOTGSwingClip>& K : W.Clips) Bytes += K->Bytes();
+			while (W.Clips.Num() > 5 || (W.Clips.Num() > 1 && Bytes > 300ll * 1024 * 1024))
+			{
+				Bytes -= W.Clips[0]->Bytes();
+				W.Impacts.Remove(W.Clips[0]->Serial);
+				W.Clips.RemoveAt(0);
+			}
+			// (where impact is, found from the pictures off the game thread)
+			FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+			Async(EAsyncExecution::ThreadPool, [SW = TWeakPtr<FSwing>(Swing), C]() {
+				const double At = otg::coach::ReadSwing(*C).Impact;
+				AsyncTask(ENamedThreads::GameThread, [SW, C, At]() {
+					UE_LOG(LogOTGSecondPanels, Display, TEXT("Swing replay: impact %s"), At > 0 ? *FString::Printf(TEXT("%.2f s into the clip, the shot in at %.2f s"), At, C->ShotT) : TEXT("not found"));
+					if (const TSharedPtr<FSwing> X = SW.Pin(); X && At > 0) X->Impacts.Add(C->Serial, At);
+				});
+			});
 			W.Index = W.Clips.Num() - 1;
 			W.T = 0;
 			W.bPlay = true;
@@ -970,13 +1024,22 @@ void FOTGSecondPanels::TickSwing(float Dt)
 		W.Words->SetText(FText::FromString(Say));
 		W.Words->SetVisibility(C ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	}
-	if (W.Info) W.Info->SetText(FText::FromString(C ? FString::Printf(TEXT("%s  ·  swing %d of %d%s"), *otg::history::ClubName(C->Club), W.Index + 1, W.Clips.Num(), W.bSlow ? TEXT("  ·  ¼ speed") : TEXT("")) : FString()));
+	if (W.Info)
+	{
+		const double Rate = W.Rate(W.T);
+		W.Info->SetText(FText::FromString(C ? FString::Printf(TEXT("%s  ·  swing %d of %d  ·  %.0f fps%s"), *otg::history::ClubName(C->Club), W.Index + 1, W.Clips.Num(), C->Fps(),
+			Rate < 1 ? *FString::Printf(TEXT("  ·  1/%.0f speed"), 1 / Rate) : TEXT("")) : FString()));
+	}
 	if (!C || !C->Times.Num()) return;
 	if (W.bPlay)
 	{
-		W.T += Dt * (W.bSlow ? 0.25 : 1.0);
+		W.T += Dt * W.Rate(W.T);
 		// (played through, then a moment's pause, then again)
 		if (W.T > C->Length() + 1.0) W.T = 0;
 	}
+	// (while it plays, about 30 pictures a second drawn: each is decoded here, and a fast camera's are many)
+	const double Now = FPlatformTime::Seconds();
+	if (W.bPlay && W.FrameShown >= 0 && Now - W.Drawn < 1.0 / 32) return;
+	W.Drawn = Now;
 	W.Show(W.FrameAt(FMath::Min(W.T, C->Length())));
 }

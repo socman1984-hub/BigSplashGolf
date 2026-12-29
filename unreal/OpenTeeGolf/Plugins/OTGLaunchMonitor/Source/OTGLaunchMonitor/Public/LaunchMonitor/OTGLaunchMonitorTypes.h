@@ -153,4 +153,6 @@ struct FOTGSwingClip
 	int32 Serial = 0;        // (each clip a new one)
 	FString Club;            // (the club the player had in hand)
 	double Length() const { return Times.Num() ? Times.Last() : 0; }
+	double Fps() const { return Length() > 0 ? (Times.Num() - 1) / Length() : 0; }   // (pictures a second: 30 from most webcams, 180 and more from fast ones)
+	int64 Bytes() const { int64 N = 0; for (const TArray<uint8>& J : Jpegs) N += J.Num(); return N; }
 };

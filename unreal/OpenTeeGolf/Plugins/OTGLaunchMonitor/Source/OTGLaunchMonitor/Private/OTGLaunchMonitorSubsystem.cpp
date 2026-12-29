@@ -10,6 +10,7 @@
 #include "HAL/PlatformTime.h"
 #include "Devices/OTGLMDevice.h"
 #include "LaunchMonitor/OTGWebcam.h"
+#include "Async/Async.h"
 #include "LaunchMonitor/OTGOpenConnect.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -92,8 +93,8 @@ namespace
 		const TArray<FString> Ids = S->SwingCameras(L);
 		for (int32 i = 0; i < Ids.Num(); i++) UE_LOG(LogOTGLM, Display, TEXT("Swing camera %s: %s%s"), *Ids[i], *L[i], Ids[i] == S->GetSwingSource() ? TEXT(" (chosen)") : TEXT(""));
 	}));
-	FAutoConsoleCommandWithWorldAndArgs TestClipCmd(TEXT("OTG.LM.TestSwingClip"), TEXT("OTG.LM.TestSwingClip: a made-up swing clip, as if the camera had caught one"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->MakeTestSwingClip();
+	FAutoConsoleCommandWithWorldAndArgs TestClipCmd(TEXT("OTG.LM.TestSwingClip"), TEXT("OTG.LM.TestSwingClip [pictures a second]: a made-up swing clip, as if the camera had caught one"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->MakeTestSwingClip(A.Num() ? FMath::Clamp(FCString::Atod(*A[0]), 10.0, 260.0) : 30.0);
 	}));
 	FAutoConsoleCommandWithWorldAndArgs LiveViewCmd(TEXT("OTG.LM.LiveView"), TEXT("OTG.LM.LiveView 1|0: the launch monitor camera's live view on or off (Mevo+ directly)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->SetLiveView(!A.Num() || A[0] != TEXT("0"));
@@ -444,15 +445,15 @@ bool UOTGLaunchMonitorSubsystem::DecodePicture(const TArray<uint8>& Jpeg, TArray
 	return OutW > 0 && OutH > 0 && OutBgra.Num() >= int64(OutW) * OutH * 4;
 }
 
-void UOTGLaunchMonitorSubsystem::MakeTestSwingClip()
+void UOTGLaunchMonitorSubsystem::MakeTestSwingClip(double Fps)
 {
-	// (a mat, a ball and a club head swinging through it and the ball leaving, 30 pictures a second)
+	// (a mat, a ball and a club head swinging through it and the ball leaving)
 	IImageWrapperModule& Images = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
 	TSharedRef<FOTGSwingClip> C = MakeShared<FOTGSwingClip>();
-	const int32 W = 320, H = 240, N = 120;
+	const int32 W = 320, H = 240, N = FMath::RoundToInt(4 * Fps);
 	for (int32 f = 0; f < N; f++)
 	{
-		const double T = f / 30.0;
+		const double T = f / Fps;
 		TArray<FColor> Px;
 		Px.Init(FColor(40, 52, 44), W * H);
 		for (int32 y = 170; y < H; y++) for (int32 x = 0; x < W; x++) Px[y * W + x] = FColor(30, 110, 45);
@@ -544,6 +545,17 @@ void UOTGLaunchMonitorSubsystem::Compose()
 	}
 }
 
+void UOTGLaunchMonitorSubsystem::Caught(const TSharedRef<FOTGSwingClip>& C, const TArray<double>& At, double ShotAt, const FString& Club)
+{
+	if (At.Num() < 2) return;
+	for (double A : At) C->Times.Add(A - At[0]);
+	C->ShotT = ShotAt - At[0];
+	C->Club = Club;
+	C->Serial = ++ClipSerial;
+	SwingClip = C;
+	UE_LOG(LogOTGLM, Display, TEXT("Swing replay: %d pictures, %.1f s (%.0f a second, %.1f MB)"), C->Jpegs.Num(), C->Length(), C->Fps(), C->Bytes() / 1048576.0);
+}
+
 bool UOTGLaunchMonitorSubsystem::Tick(float)
 {
 	const double Now = FPlatformTime::Seconds();
@@ -568,18 +580,25 @@ bool UOTGLaunchMonitorSubsystem::Tick(float)
 	if (ClipDue && Now >= ClipDue)
 	{
 		ClipDue = 0;
-		TSharedRef<FOTGSwingClip> C = MakeShared<FOTGSwingClip>();
-		TArray<double> At;
-		if (UseOwnCamera()) Device().Recent(ClipShotAt - 3.5, Now, C->Jpegs, At);
-		else if (Webcam) Webcam->Recent(ClipShotAt - 3.5, Now, C->Jpegs, At);
-		if (At.Num() >= 2)
+		if (UseOwnCamera())
 		{
-			for (double A : At) C->Times.Add(A - At[0]);
-			C->ShotT = ClipShotAt - At[0];
-			C->Club = Player->Club;
-			C->Serial = ++ClipSerial;
-			SwingClip = C;
-			UE_LOG(LogOTGLM, Display, TEXT("Swing replay: %d pictures, %.1f s"), C->Jpegs.Num(), C->Length());
+			TSharedRef<FOTGSwingClip> C = MakeShared<FOTGSwingClip>();
+			TArray<double> At;
+			Device().Recent(ClipShotAt - 3.5, Now, C->Jpegs, At);
+			Caught(C, At, ClipShotAt, Player->Club);
+		}
+		else if (Webcam)
+		{
+			// (a fast camera's clip is tens of MB: copied off the game thread, the ball's in the air)
+			TWeakObjectPtr<UOTGLaunchMonitorSubsystem> Weak(this);
+			Async(EAsyncExecution::ThreadPool, [Weak, Cam = Webcam, From = ClipShotAt - 3.5, Now, ShotAt = ClipShotAt, Club = Player->Club]() {
+				TSharedRef<FOTGSwingClip> C = MakeShared<FOTGSwingClip>();
+				TArray<double> At;
+				Cam->Recent(From, Now, C->Jpegs, At);
+				AsyncTask(ENamedThreads::GameThread, [Weak, C, At = MoveTemp(At), ShotAt, Club]() {
+					if (UOTGLaunchMonitorSubsystem* S = Weak.Get()) S->Caught(C, At, ShotAt, Club);
+				});
+			});
 		}
 	}
 	Compose();
