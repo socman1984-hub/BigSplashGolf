@@ -330,6 +330,21 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The host's mods in an online game (UOTGNetSubsystem): "get" them with the course, "ask" first, or "never"
+	inline FString HostMods()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("HostMods"), S, GGameUserSettingsIni);
+		FParse::Value(FCommandLine::Get(), TEXT("netmods="), S);   // (testing)
+		return S == TEXT("ask") || S == TEXT("never") ? S : FString(TEXT("get"));
+	}
+	inline void SetHostMods(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("HostMods"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// The caddie (FOTGRoundCaddie): the club for each shot from the player's own distances, shown in the
 	// HUD and picked for them; off, the club whose typical carry reaches, as before
 	inline bool Caddie()

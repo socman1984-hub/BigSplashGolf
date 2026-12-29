@@ -12,6 +12,9 @@
 // and puts it in the game.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGModPack.h"
+#include "App/OTGMods.h"
+#include "Async/Async.h"
 #include "App/OTGHelperSubsystem.h"
 #include "App/OTGCourseFile.h"
 #include "App/OTGNetSubsystem.h"
@@ -98,7 +101,7 @@ namespace
 	// (a file just written, shown in its folder - not in the tests, whose Explorer windows would pile up)
 	void ShowFile(const FString& F)
 	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("coursefilestest")) || FParse::Param(FCommandLine::Get(), TEXT("historytest"))) return;
+		if (FParse::Param(FCommandLine::Get(), TEXT("coursefilestest")) || FParse::Param(FCommandLine::Get(), TEXT("historytest")) || FCString::Stristr(FCommandLine::Get(), TEXT("-modziptest="))) return;
 		FPlatformProcess::ExploreFolder(*F);
 	}
 	FString Megabytes(int64 Bytes) { return Bytes >= 1024 * 1024 * 1024 ? FString::Printf(TEXT("%.1f GB"), Bytes / (1024.0 * 1024 * 1024)) : FString::Printf(TEXT("%.0f MB"), Bytes / (1024.0 * 1024)); }
@@ -140,6 +143,129 @@ bool SOTGMainMenu::ShareCourse(const FOTGCourseInfo& Info, FString& Where, FStri
 	return true;
 }
 
+void SOTGMainMenu::SaveModZip()
+{
+	TArray<otg::modpack::FOwn> Which = otg::modpack::Owns();
+	if (!ModZipPick.IsEmpty()) Which.RemoveAll([this](const otg::modpack::FOwn& M) { return M.Id != ModZipPick; });
+	const FString To = FPaths::Combine(SharedDir(), ModZipPick.IsEmpty() ? FString(TEXT("My mods.zip")) : ModZipPick + TEXT(" (mod).zip"));
+	bModZipping = true;
+	ModZipNote = TEXT("Saving the zip...");
+	Rebuild();
+	TWeakPtr<SOTGMainMenu> Me = SharedThis(this);
+	Async(EAsyncExecution::ThreadPool, [Me, Which, To]() {
+		FString Why;
+		const bool bOk = otg::modpack::Zip(Which, To, Why);
+		AsyncTask(ENamedThreads::GameThread, [Me, To, Why, bOk]() {
+			const TSharedPtr<SOTGMainMenu> M = Me.Pin();
+			if (!M) return;
+			M->bModZipping = false;
+			M->ModZipNote = bOk ? FString::Printf(TEXT("Saved %s (%.1f MB) in Documents\\OpenTeeGolf\\Shared. Send it to a friend: they add it under Add-ons > Mods."), *FPaths::GetCleanFilename(To), IFileManager::Get().FileSize(*To) / 1048576.0) : Why;
+			UE_LOG(LogTemp, Display, TEXT("Mod zip: %s"), *M->ModZipNote);
+			if (bOk) ShowFile(To);
+			if (M->Page == EPage::Backup || M->Page == EPage::Mods) M->Rebuild();
+		});
+	});
+}
+
+TArray<FString> SOTGMainMenu::ModZipsFound() const
+{
+	TArray<FString> All, Out;
+	FString Test;
+	for (const FString& Dir : { SharedDir(), TestSharedDir(Test) ? FString() : DownloadsDir() })
+	{
+		TArray<FString> Names;
+		if (!Dir.IsEmpty()) IFileManager::Get().FindFiles(Names, *FPaths::Combine(Dir, TEXT("*.zip")), true, false);
+		for (const FString& N : Names) All.AddUnique(FPaths::Combine(Dir, N));
+	}
+	All.Sort([](const FString& A, const FString& B) { return IFileManager::Get().GetTimeStamp(*A) > IFileManager::Get().GetTimeStamp(*B); });
+	// (only its list is read; and not every zip a full Downloads folder has)
+	for (int32 i = 0; i < All.Num() && i < 50 && Out.Num() < 12; i++)
+	{
+		TArray<otg::modpack::FZipFile> In;
+		int32 Skipped = 0;
+		FString Why;
+		if (otg::modpack::LookInZip(All[i], In, Skipped, Why)) Out.Add(All[i]);
+	}
+	return Out;
+}
+
+void SOTGMainMenu::OpenModZip(uint8 Clash)
+{
+	bModZipping = true;
+	ModZipClash.Reset();
+	ModZipNote = TEXT("Opening the zip...");
+	Rebuild();
+	TWeakPtr<SOTGMainMenu> Me = SharedThis(this);
+	Async(EAsyncExecution::ThreadPool, [Me, File = ModZipFile, To = otg::mods::Folder(), Own = otg::modpack::Owns(), How = otg::modpack::EClash(Clash)]() {
+		const otg::modpack::FOpened O = otg::modpack::OpenZip(File, To, Own, How);
+		AsyncTask(ENamedThreads::GameThread, [Me, O]() {
+			otg::mods::Scan();
+			const TSharedPtr<SOTGMainMenu> M = Me.Pin();
+			if (!M) return;
+			M->bModZipping = false;
+			M->ModZipClash = O.Clash;
+			TArray<FString> Say;
+			if (O.Added.Num()) Say.Add(FString::Printf(TEXT("Added %s. Changes show the next time you start a round."), *FString::Join(O.Added, TEXT(", "))));
+			if (O.Same.Num() && !O.Clash.Num()) Say.Add(FString::Printf(TEXT("You already have %s, just the same."), *FString::Join(O.Same, TEXT(", "))));
+			if (O.LeftOut.Num() && !O.Clash.Num()) Say.Add(FString::Printf(TEXT("%d %s left out (%s)."), O.LeftOut.Num(), O.LeftOut.Num() == 1 ? TEXT("file was") : TEXT("files were"), *O.LeftOut[0]));
+			if (!O.Why.IsEmpty()) Say.Add(O.Why);
+			if (O.Clash.Num()) Say.Add(FString::Printf(TEXT("You have a different %s already. Replace moves yours to a folder named Mods replaced, beside your mods folder. Keep both adds the new one under another name, so a course made with it won't find it."), *FString::Join(O.Clash, TEXT(", "))));
+			M->ModZipNote = FString::Join(Say, TEXT(" "));
+			UE_LOG(LogTemp, Display, TEXT("Mod zip: %s"), *M->ModZipNote);
+			if (M->Page == EPage::Backup || M->Page == EPage::Mods) M->Rebuild();
+		});
+	});
+}
+
+// Saving a zip of the player's mods, opening one from someone else, and how that went
+TSharedRef<SWidget> SOTGMainMenu::ModZip()
+{
+	const TArray<otg::modpack::FOwn> Own = otg::modpack::Owns();
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	auto Row = [&](const TSharedRef<SWidget>& A, const TSharedRef<SWidget>& B) {
+		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(360)[A]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).IsEnabled(!bModZipping)[B]]
+		];
+	};
+	if (Own.Num())
+	{
+		if (!Own.ContainsByPredicate([&](const otg::modpack::FOwn& M) { return M.Id == ModZipPick; })) ModZipPick = Own.Num() == 1 ? Own[0].Id : FString();
+		TArray<FString> Ids;
+		if (Own.Num() > 1) Ids.Add(FString());
+		for (const otg::modpack::FOwn& M : Own) Ids.Add(M.Id);
+		auto Name = [](const FString& Id) {
+			const otg::mods::FMod* M = otg::mods::All().FindByPredicate([&](const otg::mods::FMod& X) { return X.Id == Id; });
+			return M ? M->Name : FString(TEXT("All of my mods"));
+		};
+		V->AddSlot().AutoHeight()[Para(TEXT("Save your mods as a zip to send to a friend. It stays on this PC until you send it. Only share pictures and models you made or are allowed to pass on."), 14)];
+		Row(otg::ui::Dropdown(Ids, ModZipPick, Name, [this](const FString& Id) { ModZipPick = Id; }, 14), Button(TEXT("Save as a zip"), [this]() { SaveModZip(); }, 14));
+	}
+	const TArray<FString> Zips = ModZipsFound();
+	V->AddSlot().AutoHeight().Padding(0, Own.Num() ? 18 : 0, 0, 0)
+		[Para(Zips.Num() ? TEXT("Got a zip from someone? Pick it and add its mods to yours. Only the pictures and models the game can use are taken from it.")
+			: TEXT("Got a zip from someone? Put it in your Downloads folder, or in Documents\\OpenTeeGolf\\Shared, and open this page again."), 14)];
+	if (Zips.Num())
+	{
+		if (!Zips.Contains(ModZipFile)) { ModZipFile = Zips[0]; ModZipClash.Reset(); }
+		const bool bNet = Net() && Net()->InSession();
+		Row(otg::ui::Dropdown(Zips, ModZipFile, [](const FString& F) { return FPaths::GetCleanFilename(F); }, [this](const FString& F) { ModZipFile = F; if (ModZipClash.Num()) { ModZipClash.Reset(); ModZipNote.Reset(); Rebuild(); } }, 14),
+			SNew(SBox).IsEnabled(!bNet)[Button(TEXT("Add its mods"), [this]() { OpenModZip(uint8(otg::modpack::EClash::Ask)); }, 14)]);
+	}
+	if (!ModZipNote.IsEmpty()) V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(ModZipNote, 13, Gold)];
+	if (ModZipClash.Num() && !bModZipping)
+		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Replace mine"), [this]() { OpenModZip(uint8(otg::modpack::EClash::Replace)); }, 14)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Keep both"), [this]() { OpenModZip(uint8(otg::modpack::EClash::Both)); }, 14)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Cancel"), [this]() { ModZipClash.Reset(); ModZipNote.Reset(); Rebuild(); }, 14)]
+		];
+	return V;
+}
+
 // The course gone from this computer: the game's copy and what it was built from (a course pack's
 // folder isn't the game's to delete)
 bool SOTGMainMenu::DeleteCourse(const FOTGCourseInfo& Info, FString& Why)
@@ -150,6 +276,8 @@ bool SOTGMainMenu::DeleteCourse(const FOTGCourseInfo& Info, FString& Why)
 	bool bOk = IFileManager::Get().DeleteDirectory(*Info.ExportDir, false, true);
 	if (H && H->HasSource(Info.Id)) bOk &= IFileManager::Get().DeleteDirectory(*FPaths::Combine(H->SourcesDir(), Info.Id), false, true);
 	otg::backup::Changed();   // (a copy online stays there, now to be built again)
+	// (and the mods that came with it from its host)
+	if (const FString Mods = otg::mods::ReceivedFor(Info.Id); IFileManager::Get().DirectoryExists(*Mods)) bOk &= IFileManager::Get().DeleteDirectory(*Mods, false, true);
 	if (!bOk) Why = TEXT("Some of its files couldn't be deleted (open in another program?)");
 	return bOk;
 }
@@ -196,6 +324,8 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 		return V;
 	}
 	const FString NoShare = WhyNoShare(I);
+	const bool bHome = bModern && Page == EPage::Play && PlayView == EPlayView::Home;
+	auto ShareButton = [bHome](const TCHAR* Label, TFunction<void()> Do, int32 Size) -> TSharedRef<SWidget> { return bHome ? StaticCastSharedRef<SWidget>(Button(Label, Do, 14)) : StaticCastSharedRef<SWidget>(Ghost(Label, Do, Size)); };
 	V->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
@@ -204,7 +334,7 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 			SNew(SBox).IsEnabled(NoShare.IsEmpty()).ToolTipText(FText::FromString(NoShare.IsEmpty()
 				? FString(TEXT("Save it as one small file (its design, shapes, trees and settings - not the downloads) to send to a friend. They load it with Load a shared course; their game downloads the map data, heights and photos itself. If you built it with your own lidar, those heights go with it."))
 				: NoShare))
-			[Ghost(TEXT("Share this course"), [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend.%s"), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0, *Why) : Why; Rebuild(); }, 13)]
+			[ShareButton(TEXT("Share this course"), [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend.%s"), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0, *Why) : Why; Rebuild(); }, 13)]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)
 		[Ghost(TEXT("Delete…"), [this, I]() { ConfirmDelete = I.Id; CourseFileNote.Empty(); Rebuild(); }, 13)]

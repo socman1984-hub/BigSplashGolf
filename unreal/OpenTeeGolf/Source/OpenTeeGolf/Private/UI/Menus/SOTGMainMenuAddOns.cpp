@@ -108,11 +108,22 @@ TSharedRef<SWidget> SOTGMainMenu::ModsPage()
 			SetTick([Id = M.Id]() { return otg::mods::On(Id); }, [this, bShared, Id = M.Id](bool b) { otg::mods::Set(Id, b); if (bShared) Rebuild(); }), Does.Num() + Adds.Num() + Trees.Num() + Grass.Num() + Blades.Num() > 0);
 	}
 	if (!otg::mods::All().Num()) C.Wide(Para(TEXT("No mods yet. Put a mod's folder in the mods folder, or start your own: it makes one with a ball and a flag you can paint over, and a list of what else you can change."), 13, Soft));
+	// (what came from the hosts of online games: kept until deleted, so nothing is downloaded twice)
+	const FString From = otg::mods::ReceivedFolder();
+	int64 Bytes = 0;
+	IFileManager::Get().IterateDirectoryStatRecursively(*From, [&](const TCHAR*, const FFileStatData& S) { if (!S.bIsDirectory) Bytes += S.FileSize; return true; });
+	if (Bytes > 0)
+		C.Add(TEXT("From other players"), FString::Printf(TEXT("Mods that came with the courses of online games you joined: %.1f MB. Only those courses use them. Delete them and they're downloaded again if you join a game that needs them."), Bytes / 1048576.0),
+			Button(TEXT("Delete"), [this, From]() { IFileManager::Get().DeleteDirectory(*From, false, true); Rebuild(); }, 13), !(Net() && Net()->InSession()));
 	C.Wide(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Open the mods folder"), []() { const FString F = otg::mods::Folder(); IFileManager::Get().MakeDirectory(*F, true); FPlatformProcess::ExploreFolder(*F); }, 13)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Start a mod of your own"), [this]() { const FString D = otg::mods::MakeStarter(); if (!D.IsEmpty()) FPlatformProcess::ExploreFolder(*D); Rebuild(); }, 13)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Look again"), [this]() { Rebuild(); }, 13)]);
-	return SetPage(SetHeader(TEXT("Mods"), TEXT("Your own pictures on the ball, the flag, the grass and the sand, and your own buildings, objects, trees and tall grass to put on a course: press R in a round, then Structures, Trees or Grass. A mod's blades for the mown grass show on every course. Changes show the next time you start a round or the range.")), { C.Make(TEXT("Your mods")) });
+	TArray<TSharedRef<SWidget>> Cards = { C.Make(TEXT("Your mods")) };
+	FSetCard Z;
+	Z.Wide(ModZip());
+	Cards.Add(Z.Make(TEXT("Share mods")));
+	return SetPage(SetHeader(TEXT("Mods"), TEXT("Your own pictures on the ball, the flag, the grass and the sand, and your own buildings, objects, trees and tall grass to put on a course: press R in a round, then Structures, Trees or Grass. A mod's blades for the mown grass show on every course. Changes show the next time you start a round or the range.")), Cards);
 }
 
 TSharedRef<SWidget> SOTGMainMenu::AddOnsPage()

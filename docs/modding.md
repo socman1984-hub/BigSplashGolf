@@ -216,8 +216,30 @@ grass as the game's own.
 
 ## Share it
 
-Zip the folder and send it. Only share pictures and models you made or are allowed to pass on: many
+On the Mods page, under **Share mods**, pick a mod (or all of them) and press **Save as a zip**.
+It saves the zip in Documents/OpenTeeGolf/Shared for you to send. The Online backup page has the same button.
+
+To open a zip someone sent you, leave it in Downloads or put it in Documents/OpenTeeGolf/Shared, pick it under
+**Share mods** and press **Add its mods**. A zip made by hand works too. Only `mod.json`, pictures and models
+the game can use are taken from it. If you have a different mod of the same name, the game asks what to do:
+**Replace mine** moves yours to a folder beside the mods folder, **Mods replaced**, so nothing is lost.
+
+Only share pictures and models you made or are allowed to pass on: many
 models on the web don't allow it. If you share a course with your models on it, send the mod too.
+
+When you host an online game you don't need to send anything: the players who join get what they're missing
+from your game, and see the course as you do. What goes is:
+
+- the buildings, objects, trees and tall grass that are on the course you're hosting (not the rest of the mod)
+- your pictures of the flag, the grass and the sand, your ball for anyone without one of their own, and your
+  blades on the mown grass, from the mods that are ticked
+- those mods' `mod.json`
+
+A mod can't send anything else: only `mod.json`, PNG and JPEG pictures and `.glb` models are accepted, up to
+500 files and 500 MB together, 200 MB for one model and 64 MB for one picture. Each player's own mods stay as
+they are. The host's are kept in a folder beside theirs, **Mods received**, one for each course, and the Mods page
+can delete them. After the online game that course keeps the host's models, but not their pictures. Under Join a
+game on the Online page, **The host's mods** sets whether to get them, be asked each time, or play without them.
 
 ## If it doesn't show
 

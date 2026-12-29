@@ -1,6 +1,7 @@
 // See OTGMods.h.
 
 #include "App/OTGMods.h"
+#include "App/OTGCourseSync.h"
 
 #include "Course/OTGTextures.h"
 #include "Glb/OTGGlbModel.h"
@@ -35,6 +36,27 @@ namespace
 	bool bScanned = false;
 	TArray<otg::mods::FMod> Mods;
 	TSet<FString> Off;
+	// (the ones that came with the course being played, and whether they're before the player's own)
+	TArray<otg::mods::FMod> Sent;
+	bool bSentFirst = false;
+
+	// What Get finds first, in the mods as they're used now: the player's that are on, and the host's
+	template <typename FGet> auto First(FGet Get, bool bSentAhead) -> decltype(Get(Mods[0]))
+	{
+		if (bSentAhead) for (const otg::mods::FMod& M : Sent) if (auto* X = Get(M)) return X;
+		for (const otg::mods::FMod& M : otg::mods::All()) if (otg::mods::On(M.Id)) if (auto* X = Get(M)) return X;
+		if (!bSentAhead) for (const otg::mods::FMod& M : Sent) if (auto* X = Get(M)) return X;
+		return nullptr;
+	}
+	// (a tree's or a grass's models are all from one mod)
+	TArray<const otg::mods::FThing*> Clump(bool otg::mods::FThing::* Kind, const FString& Name)
+	{
+		auto Has = [&](const otg::mods::FThing& T) { return T.*Kind && T.Tree == Name && T.Problem.IsEmpty(); };
+		TArray<const otg::mods::FThing*> L;
+		if (const otg::mods::FMod* M = First([&](const otg::mods::FMod& X) -> const otg::mods::FMod* { return X.Things.ContainsByPredicate(Has) ? &X : nullptr; }, bSentFirst))
+			for (const otg::mods::FThing& T : M->Things) if (Has(T)) L.Add(&T);
+		return L;
+	}
 
 	// (each picture made once while anything draws it: the ground asks again whenever its look changes)
 	struct FMade { TWeakObjectPtr<UTexture2D> T; FLinearColor Mean = FLinearColor::White; FDateTime Stamp; bool bBad = false; };
@@ -44,13 +66,6 @@ namespace
 	{
 		FString O = S.Replace(TEXT("\r"), TEXT(" ")).Replace(TEXT("\n"), TEXT(" ")).TrimStartAndEnd();
 		return O.Len() > Max ? O.Left(Max) + TEXT("...") : O;
-	}
-
-	bool IsPart(const FString& Key)
-	{
-		for (const otg::mods::FPart& P : otg::mods::Parts())
-			if (Key == P.Key || (P.bGround && Key == FString(P.Key) + Bumps)) return true;
-		return false;
 	}
 
 	// (a picture by its first bytes, and not one that failed to open earlier: nothing else read, the menu asks often)
@@ -262,7 +277,7 @@ namespace
 			const FString Ext = FPaths::GetExtension(F).ToLower();
 			if (Ext != TEXT("png") && Ext != TEXT("jpg") && Ext != TEXT("jpeg")) continue;
 			const FString Key = FPaths::GetBaseFilename(F).ToLower();
-			if (!IsPart(Key)) M.Unused.Add(F);
+			if (!otg::mods::IsPart(Key)) M.Unused.Add(F);
 			else if (!LooksRight(FPaths::Combine(M.Dir, F))) M.Bad.Add(F);
 			else if (!M.Files.Contains(Key)) M.Files.Add(Key, FPaths::Combine(M.Dir, F));
 		}
@@ -314,6 +329,13 @@ const TArray<otg::mods::FPart>& otg::mods::Parts()
 	return L;
 }
 
+bool otg::mods::IsPart(const FString& Key)
+{
+	for (const FPart& P : Parts())
+		if (Key == P.Key || (P.bGround && Key == FString(P.Key) + Bumps)) return true;
+	return false;
+}
+
 FString otg::mods::Folder()
 {
 	FString Dir;
@@ -321,23 +343,13 @@ FString otg::mods::Folder()
 	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Mods"));
 }
 
-void otg::mods::Scan()
+namespace
 {
-	bScanned = true;
-	Mods.Reset();
-	Off.Reset();
-	if (FParse::Param(FCommandLine::Get(), TEXT("nomods"))) return;
-	TArray<FString> L;
-	if (GConfig) GConfig->GetArray(Section, TEXT("Off"), L, GGameUserSettingsIni);
-	Off.Append(L);
-	TArray<FString> Dirs;
-	IFileManager::Get().FindFiles(Dirs, *FPaths::Combine(Folder(), TEXT("*")), false, true);
-	Dirs.Sort();
-	for (const FString& D : Dirs)
+	otg::mods::FMod ReadMod(const FString& Root, const FString& D)
 	{
-		FMod M;
+		otg::mods::FMod M;
 		M.Id = M.Name = D;
-		M.Dir = FPaths::Combine(Folder(), D);
+		M.Dir = FPaths::Combine(Root, D);
 		ReadFolder(M);
 		// (unzipped into a folder of its own name inside another: the inner one)
 		auto Exists = [&M](const TCHAR* Sub) { return IFileManager::Get().DirectoryExists(*FPaths::Combine(M.Dir, Sub)); };
@@ -361,9 +373,60 @@ void otg::mods::Scan()
 			else UE_LOG(LogOTGMods, Warning, TEXT("%s: its mod.json can't be read"), *D);
 		}
 		ReadThings(M, O);
+		return M;
+	}
+	TArray<FString> FoldersIn(const FString& Root)
+	{
+		TArray<FString> Dirs;
+		IFileManager::Get().FindFiles(Dirs, *FPaths::Combine(Root, TEXT("*")), false, true);
+		Dirs.Sort();
+		return Dirs;
+	}
+}
+
+void otg::mods::Scan()
+{
+	bScanned = true;
+	Mods.Reset();
+	Off.Reset();
+	Sent.Reset();
+	bSentFirst = false;
+	if (FParse::Param(FCommandLine::Get(), TEXT("nomods"))) return;
+	TArray<FString> L;
+	if (GConfig) GConfig->GetArray(Section, TEXT("Off"), L, GGameUserSettingsIni);
+	Off.Append(L);
+	for (const FString& D : FoldersIn(Folder()))
+	{
+		FMod M = ReadMod(Folder(), D);
 		UE_LOG(LogOTGMods, Display, TEXT("Mod %s: %d picture(s), %d model(s)%s"), *D, M.Files.Num(), M.Things.Num(), Off.Contains(D) ? TEXT(", off") : TEXT(""));
 		Mods.Add(MoveTemp(M));
 	}
+}
+
+FString otg::mods::ReceivedFolder()
+{
+	FString F = Folder();
+	while (F.RemoveFromEnd(TEXT("/")) || F.RemoveFromEnd(TEXT("\\"))) {}
+	return F + TEXT(" received");
+}
+const TArray<otg::mods::FMod>& otg::mods::Received() { return Sent; }
+
+FString otg::mods::ReceivedFor(const FString& CourseId)
+{
+	// (the course's id is its host's word: made a plain name, and told apart from others it could be the same as)
+	const FTCHARToUTF8 U(*CourseId);
+	return FPaths::Combine(ReceivedFolder(), otg::sync::SafeName(CourseId).Left(60) + FString::Printf(TEXT("_%08x"), FCrc::MemCrc32(U.Get(), U.Length())));
+}
+
+void otg::mods::OnCourse(const FString& CourseId, bool bHost)
+{
+	All();
+	Sent.Reset();
+	bSentFirst = bHost;
+	if (CourseId.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("nomods"))) return;
+	const FString Root = ReceivedFor(CourseId);
+	for (const FString& D : FoldersIn(Root)) Sent.Add(ReadMod(Root, D));
+	if (Sent.Num()) UE_LOG(LogOTGMods, Display, TEXT("%d mod(s) from this course's host, %s"), Sent.Num(), bHost ? TEXT("used first") : TEXT("for what the player's own don't have"));
 }
 
 const TArray<otg::mods::FMod>& otg::mods::All()
@@ -389,9 +452,14 @@ void otg::mods::Set(const FString& Id, bool b)
 
 const otg::mods::FMod* otg::mods::Has(const FString& Key)
 {
-	for (const FMod& M : All())
-		if (M.Files.Contains(Key) && On(M.Id)) return &M;
-	return nullptr;
+	// (the host's pictures only in their round, and the ball is each player's own)
+	if (!bSentFirst) { for (const FMod& M : All()) if (M.Files.Contains(Key) && On(M.Id)) return &M; return nullptr; }
+	auto In = [](const FString& K) { return [K](const FMod& M) { return M.Files.Contains(K) ? &M : nullptr; }; };
+	const FMod* M = First(In(Key), Key != TEXT("ball"));
+	// (bumps go with their picture: not the player's under the host's)
+	if (FString Base = Key; M && Base.RemoveFromEnd(Bumps))
+		if (const FMod* P = First(In(Base), true); P && Sent.ContainsByPredicate([P](const FMod& X) { return &X == P; }) && !Sent.ContainsByPredicate([M](const FMod& X) { return &X == M; })) return nullptr;
+	return M;
 }
 
 UTexture2D* otg::mods::Picture(const FString& Key, FLinearColor* Mean)
@@ -450,10 +518,7 @@ TArray<FString> otg::mods::TreeTypes()
 
 TArray<const otg::mods::FThing*> otg::mods::TreesOf(const FString& Tree)
 {
-	TArray<const FThing*> L;
-	if (IsTree(Tree))
-		for (const FMod& M : All()) if (On(M.Id)) for (const FThing& T : M.Things) if (T.bTree && T.Tree == Tree && T.Problem.IsEmpty()) L.Add(&T);
-	return L;
+	return IsTree(Tree) ? Clump(&FThing::bTree, Tree) : TArray<const FThing*>();
 }
 
 TArray<FString> otg::mods::GrassTypes()
@@ -465,16 +530,14 @@ TArray<FString> otg::mods::GrassTypes()
 
 TArray<const otg::mods::FThing*> otg::mods::GrassOf(const FString& Grass)
 {
-	TArray<const FThing*> L;
-	if (IsGrass(Grass))
-		for (const FMod& M : All()) if (On(M.Id)) for (const FThing& T : M.Things) if (T.bGrass && T.Tree == Grass && T.Problem.IsEmpty()) L.Add(&T);
-	return L;
+	return IsGrass(Grass) ? Clump(&FThing::bGrass, Grass) : TArray<const FThing*>();
 }
 
 const otg::mods::FThing* otg::mods::Turf(const FString& Cut)
 {
-	for (const FMod& M : All())
-		if (On(M.Id)) for (const FThing& T : M.Things) if (T.bTurf && T.Problem.IsEmpty() && T.Type.EndsWith(TEXT("/turf/") + Cut, ESearchCase::CaseSensitive)) return &T;
+	auto Get = [&](const FMod& M) { return M.Things.FindByPredicate([&](const FThing& T) { return T.bTurf && T.Problem.IsEmpty() && T.Type.EndsWith(TEXT("/turf/") + Cut, ESearchCase::CaseSensitive); }); };
+	if (bSentFirst) return First(Get, true);
+	for (const FMod& M : All()) if (On(M.Id)) if (const FThing* T = Get(M)) return T;
 	return nullptr;
 }
 
@@ -487,9 +550,7 @@ bool otg::mods::IsThing(const FString& Type) { return Type.StartsWith(ThingMark,
 const otg::mods::FThing* otg::mods::Thing(const FString& Type)
 {
 	if (!IsThing(Type)) return nullptr;
-	for (const FMod& M : All())
-		if (On(M.Id)) for (const FThing& T : M.Things) if (T.Type == Type && T.Problem.IsEmpty()) return &T;
-	return nullptr;
+	return First([&](const FMod& M) { return M.Things.FindByPredicate([&](const FThing& T) { return T.Type == Type && T.Problem.IsEmpty(); }); }, bSentFirst);
 }
 
 FString otg::mods::ThingName(const FString& Type)

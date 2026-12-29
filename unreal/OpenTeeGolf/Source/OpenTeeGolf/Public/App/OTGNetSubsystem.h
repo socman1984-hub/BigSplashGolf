@@ -6,6 +6,12 @@
 //    (OTGCourseSync.h). A missing course is downloaded from the host - only the files that aren't
 //    here already (the tree models are the same in every course). A different version of it: the
 //    player chooses - overwrite theirs, or keep theirs and save the host's beside it as a copy.
+//  - The host's mods go with it (OTGModPack.h): the models the course has on it, and their pictures of the
+//    flag, the grass and the sand, and mown blades, which are on every course. Only the files a player
+//    hasn't got, wherever they are here, once their game has the course. The player can turn them down
+//    (Settings on the Online page), and one that can't be had or isn't right is done without: the round goes on.
+//    They're kept apart from the player's own, which are never changed. A game from before this passes over
+//    what's said about them.
 //  - Nobody changes a course while they're in an online game (the editors are shut).
 //  - Club boost (Settings > Club boost) is for playing on your own: someone in the game with it on is
 //    shown to everyone else, and each of them accepts it or leaves (the host turning it down sends the
@@ -28,6 +34,7 @@
 #include "Misc/SecureHash.h"
 #include "Round/OTGPlayers.h"
 #include "App/OTGCourseSync.h"   // (Private/App: this module's own)
+#include "App/OTGModPack.h"
 #include "App/OTGPortOpen.h"
 #include "OTGNetSubsystem.generated.h"
 
@@ -49,6 +56,8 @@ struct FOTGNetPlayer
 	bool bHost = false;
 	float Boost = 0;          // (their club boost, percent: 0 off)
 	bool bBoostOk = false;    // (they've accepted the others' club boost)
+	FString Mods;             // (the host's mods: getting, choosing, has, some, without; empty: there are none)
+	float ModsProgress = 0;
 };
 
 enum class EOTGNetRole : uint8 { None, Host, Client };
@@ -115,6 +124,18 @@ public:
 	int64 DownloadTotal() const { return DlTotal; }
 	int64 DownloadDone() const { return DlDone; }
 
+	// ---- the host's mods
+	bool NeedsModsChoice() const { return ModState == EMods::Asking && CourseReady() && !bRoundOn; }
+	bool IsGettingMods() const { return ModState == EMods::Getting && !bRoundOn; }
+	void ChooseMods(bool bGet);          // (no: also while they're on their way)
+	int64 ModsTotal() const { return ModTotal; }
+	int64 ModsDone() const { return ModGot; }
+	FString ModsNote() const { return ModNote; }     // (why some or all of them aren't here)
+	int32 ModsSent() const { return ModFiles.Num(); }        // (the host: how many files go with the course)
+	int64 ModsSentBytes() const { return otg::modpack::BytesOf(ModFiles); }
+	int32 ModsLeftOut() const { return ModLeftOut; }
+	bool PlaysHostsMods() const { return NetRole == EOTGNetRole::Client && bRoundOn && (ModState == EMods::Done || ModState == EMods::Some); }
+
 	// ---- club boost: someone else has it on and this computer hasn't accepted it yet
 	bool NeedsBoostChoice() const;
 	TArray<FOTGNetPlayer> Boosted() const;   // (the others in the game with club boost on)
@@ -150,6 +171,11 @@ private:
 		int32 WantAt = 0;
 		TUniquePtr<FArchive> Reader;
 		int64 ReadAt = 0;
+		// (and of the host's mods, after those)
+		TArray<int32> WantMods;
+		int32 WantModAt = 0;
+		TUniquePtr<FArchive> ModReader;
+		int64 ModReadAt = 0;
 	};
 	enum class ESync : uint8 { Idle, Checking, Choosing, Preparing, Downloading, Done, Failed };
 
@@ -169,6 +195,7 @@ private:
 	void HandleJson(FPeer& P, const TSharedRef<FJsonObject>& Msg);
 	void HandleChunk(const uint8* Data, int32 N);
 	bool FillChunks(FPeer& P);   // (the host: the next of the files a player asked for)
+	bool FillModChunks(FPeer& P);
 	void Connected(FSocket* S, const FString& Why);
 	void DropPeer(FPeer& P, const FString& Why);
 
@@ -186,6 +213,15 @@ private:
 	void CourseDone(const FString& Id);
 	void CourseFailed(const FString& Why);
 	void LocalStatus(const FString& State, float Progress);
+
+	// the host's mods here
+	enum class EMods : uint8 { None, Checking, Asking, Getting, Placing, Done, Some, Without };
+	void ReadMods(const TSharedRef<FJsonObject>& Msg);
+	void ModsTick();
+	void PlaceMods();
+	void HandleModChunk(const uint8* Data, int32 N);
+	void ModsOver(EMods State, const FString& Note);
+	FString ModStatus(float& Progress) const;
 
 	EOTGNetRole NetRole = EOTGNetRole::None;
 	FTSTicker::FDelegateHandle TickHandle;
@@ -232,4 +268,20 @@ private:
 	TUniquePtr<FArchive> DlWriter;
 	TUniquePtr<class FSHA1> DlSha;
 	double StatusSentAt = 0;
+
+	// the host's mods: their files (the host: and where each is here)
+	TArray<otg::modpack::FFile> ModFiles;
+	TArray<FString> ModFrom;
+	int32 ModLeftOut = 0;
+	TFuture<otg::modpack::FPacked> HostMods;
+	EMods ModState = EMods::None;
+	TFuture<otg::modpack::FPlan> ModPlanTask;
+	otg::modpack::FPlan ModPlan;
+	struct FModPlaced { bool bOk = false; TArray<FString> Bad; };
+	TFuture<FModPlaced> ModPlaceTask;
+	otg::modpack::FIncoming ModFile;
+	int32 ModAt = 0;
+	int64 ModTotal = 0, ModGot = 0;
+	double ModHeardAt = 0;
+	FString ModNote;
 };

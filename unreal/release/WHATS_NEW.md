@@ -8,6 +8,9 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 and GitHub put them in order by label. The newest version should have a title on every line.
 
 ## 0.46.2 - not out yet
+- [New] **Your mods go with an online game.** When you host, players who join now also get the models you placed on the course, and your flag, grass and sand pictures, so they see it as you do. They only download what they don't have, and their own mods don't change. To be asked first or play without them, set The host's mods under Join a game on the Online page.
+- [New] **Swap mods with friends.** Go to Add-ons > Mods and press Save as a zip to save one mod or all of them in a file to send. Your friend opens it there with Add its mods, and the game asks before replacing a mod of the same name. The Online backup page has it too.
+- [Improved] **Edit and share from the Play page.** In the new menus, Edit this course, Share this course and Load a shared course are now under the course's name on the Play page. Before, you had to open the Course library to find them.
 - [New] **More for launch monitor apps.** An app that sends your shots to the game can now ask where your ball, the pin and your aim are, the slope you're standing on, and where each shot finished. If you make one, the guide is at https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/connectors.md
 - [New] **Your AI assistant can place your models.** If you use an AI assistant with your courses, it can now put up the buildings and objects from your mods folder, turn and size them, and take them down again. Load the course again to see them.
 - [Improved] **Your own lidar goes with a shared course.** If you built a course with your own lidar heights, Share this course now puts them in the file, so your friend gets the same ground as you. You both need this version. Share it again if you sent one before.

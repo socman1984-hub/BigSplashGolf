@@ -397,6 +397,13 @@ void SOTGMainMenu::Construct(const FArguments&)
 	if (FParse::Param(FCommandLine::Get(), TEXT("settingstest")) || FParse::Param(FCommandLine::Get(), TEXT("menutest")))
 	{
 		const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("menutest"));
+		// (-modziptest=save|open|replace|both: a zip of all the mods in -shareddir=<folder>, or the newest there opened)
+		if (FString Do; FParse::Value(FCommandLine::Get(), TEXT("modziptest="), Do))
+			RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Do](double, float) {
+				if (Do == TEXT("save")) SaveModZip();
+				else if (const TArray<FString> Zips = ModZipsFound(); Zips.Num()) { ModZipFile = Zips[0]; OpenModZip(Do == TEXT("replace") ? 1 : Do == TEXT("both") ? 2 : 0); }
+				return EActiveTimerReturnType::Stop;
+			}));
 		RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, bAll](double, float) {
 			// (-menutestwait=<n>: n more 1.5 s steps before the first, for the course list's pictures to load)
 			static int32 Wait = 0;
@@ -404,7 +411,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (!GEngine) return EActiveTimerReturnType::Continue;
 			const TArray<TFunction<void()>> Views = bAll
 				? TArray<TFunction<void()>>{ [this]() { GoToPage(EPage::Play); }, [this]() { GoToPage(EPage::Online); }, [this]() { GoToPage(EPage::Practice); }, [this]() { GoToPage(EPage::Shots); },
-					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Clubs); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); }, [this]() { GoToPage(EPage::AddOns); }, [this]() { GoToPage(EPage::Build); } }
+					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Clubs); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); }, [this]() { GoToPage(EPage::AddOns); }, [this]() { GoToPage(EPage::Build); }, [this]() { GoToPage(EPage::Mods); }, [this]() { GoToPage(EPage::Backup); } }
 				: TArray<TFunction<void()>>{ [this]() { SettingsCat = 0; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 1; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 2; GoToPage(EPage::Settings); },
 					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 5; GoToPage(EPage::Settings); },
 					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); }, [this]() { GoToPage(EPage::Commentary); },
@@ -853,6 +860,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		// joining an online game with a different version of its course: overwrite yours, or keep it
 		+ SOverlay::Slot()[CourseChoiceWindow()]
 		+ SOverlay::Slot()[BoostChoiceWindow()]
+		+ SOverlay::Slot()[ModsChoiceWindow()]
 		// starting a round on a course whose traced or generated shapes haven't been looked over
 		+ SOverlay::Slot()[ReviewFirstWindow()]
 		// starting a round with the scenery missing: download it, or play the course bare
@@ -1370,6 +1378,7 @@ TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 {
 	if (!Info || Info->ExportDir.IsEmpty()) return SNullWidget::NullWidget;
 	const bool bEditor = otg::addons::On(TEXT("editor"));
+	const bool bHome = bModern && Page == EPage::Play && PlayView == EPlayView::Home;   // (there it's a button, and says so when the add-on is off)
 	if (Net() && Net()->InSession()) return !bEditor ? SNullWidget::NullWidget : Para(TEXT("Editing is off while you're in an online game"), 12, Dim);
 	UGameInstance* G = GameInstance();
 	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
@@ -1380,8 +1389,9 @@ TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 		// its trees, grass and looks are kept)
 		const bool bQueued = H->ActiveFor(Id) != nullptr;
 		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[bEditor ? StaticCastSharedRef<SWidget>(Ghost(TEXT("Edit this course"), [this, Id]() { OpenEditor(Id); }, 13)) : SNullWidget::NullWidget]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(bEditor ? 8 : 0, 0, 0, 0).VAlign(VAlign_Center)
+			+ SHorizontalBox::Slot().AutoWidth()[bHome ? StaticCastSharedRef<SWidget>(Button(TEXT("Edit this course"), [this, Id, bEditor]() { if (bEditor) OpenEditor(Id); else AskForAddOn(TEXT("editor")); }, 14))
+				: bEditor ? StaticCastSharedRef<SWidget>(Ghost(TEXT("Edit this course"), [this, Id]() { OpenEditor(Id); }, 13)) : SNullWidget::NullWidget]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(bEditor || bHome ? 8 : 0, 0, 0, 0).VAlign(VAlign_Center)
 			[
 				bQueued ? StaticCastSharedRef<SWidget>(Para(TEXT("Updating (see the Course builder)"), 12, Dim))
 					: StaticCastSharedRef<SWidget>(SNew(SBox).ToolTipText(FText::FromString(TEXT("Fetch its OpenStreetMap data, heights and photos again, then put it in the game again. Your trees, grass and looks are kept.")))

@@ -2,10 +2,11 @@
 // at this computer, hosting a game (the Play page's course and round, taking turns or everyone at
 // once) or joining one by the host's address, and then the game's lobby - everyone in it, whether
 // they have the course yet, and the host's Start. And the window that asks a joining player what to
-// do when their version of the course isn't the host's.
+// do when their version of the course isn't the host's, and the one that asks if they want the host's mods.
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGNetSubsystem.h"
+#include "App/OTGPrefs.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -69,7 +70,7 @@ void SOTGMainMenu::SaveOnline() const
 // -netport=<port> on that port),
 // -netstart=<players> starts the round once that many have the course; -netjoin=<address> joins,
 // -netchoose=copy|overwrite|leave answers the different-version window; -netboost=<percent> has club boost
-// on, -netteam=B goes on that team of a scramble, -netboostchoice=accept|decline answers the others' club boost; the round: -netbot)
+// on, -netmods=get|ask|never the host's mods, -netmodschoice=get|without answers their window; -netteam=B goes on that team of a scramble, -netboostchoice=accept|decline answers the others' club boost; the round: -netbot)
 void SOTGMainMenu::OnlineTest()
 {
 	const TCHAR* Cmd = FCommandLine::Get();
@@ -78,7 +79,8 @@ void SOTGMainMenu::OnlineTest()
 	FParse::Value(Cmd, TEXT("netname="), Name);
 	FParse::Value(Cmd, TEXT("netjoin="), Join);
 	FParse::Value(Cmd, TEXT("netchoose="), Choose);
-	FString BoostChoice, Team;
+	FString BoostChoice, Team, ModsChoice;
+	FParse::Value(Cmd, TEXT("netmodschoice="), ModsChoice);
 	FParse::Value(Cmd, TEXT("netteam="), Team);
 	FParse::Value(Cmd, TEXT("netboostchoice="), BoostChoice);
 	FParse::Value(Cmd, TEXT("netcourse="), CourseArg);
@@ -108,7 +110,7 @@ void SOTGMainMenu::OnlineTest()
 	int32 ShotPlayers = 2;
 	FParse::Value(Cmd, TEXT("netshotplayers="), ShotPlayers);
 	TSharedRef<double> ShotAt = MakeShared<double>(0);
-	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, BoostChoice, Team, StartAt, ShotName, ShotPlayers, ShotAt](double, float) {
+	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, BoostChoice, ModsChoice, Team, StartAt, ShotName, ShotPlayers, ShotAt](double, float) {
 		UOTGNetSubsystem* X = Net();
 		if (!X) return EActiveTimerReturnType::Stop;
 		if (!Team.IsEmpty()) X->SetTeam(X->LocalId(), Team);
@@ -120,6 +122,7 @@ void SOTGMainMenu::OnlineTest()
 		if (X->NeedsCourseChoice() && !Choose.IsEmpty())
 			X->ChooseCourse(Choose == TEXT("overwrite") ? EOTGCourseChoice::Overwrite : Choose == TEXT("leave") ? EOTGCourseChoice::Leave : EOTGCourseChoice::Copy);
 		if (X->NeedsBoostChoice() && !X->NeedsCourseChoice() && !BoostChoice.IsEmpty()) { X->ChooseBoost(BoostChoice == TEXT("accept")); Rebuild(); }
+		if (X->NeedsModsChoice() && !X->NeedsBoostChoice() && !ModsChoice.IsEmpty()) X->ChooseMods(ModsChoice == TEXT("get"));
 		FString Why;
 		if (StartAt > 0 && X->IsHost() && X->Players().Num() >= StartAt && X->CanStart(Why)) { X->StartRound(); return EActiveTimerReturnType::Stop; }
 		return X->InSession() ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
@@ -235,6 +238,12 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 			[
 				Hint(TEXT("Players on your network type the first address on their Online page. Over the internet they type the game code, or the second address."))
 			];
+			if (N->ModsSent() || N->ModsLeftOut())
+				Head->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+				[
+					Hint((N->ModsSent() ? FString::Printf(TEXT("Your mods go with the course: the models on it, and your pictures and grass (%.1f MB). Players only download what they don't have."), N->ModsSentBytes() / 1048576.0) : FString())
+						+ (N->ModsLeftOut() ? FString::Printf(TEXT(" %d %s too big to send: the others play without."), N->ModsLeftOut(), N->ModsLeftOut() == 1 ? TEXT("file is") : TEXT("files are")) : FString()))
+				];
 		}
 		Col->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Card(Head, FMargin(24, 18))];
 
@@ -254,7 +263,17 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 			FString State;
 			FLinearColor C = Soft;
 			if (!P.bConnected) { State = TEXT("Left"); C = Dim; }
-			else if (P.Course == TEXT("ready")) { State = TEXT("Has the course"); C = Accent; }
+			else if (P.Course == TEXT("ready"))
+			{
+				// (then the host's mods)
+				if (P.Mods == TEXT("getting")) State = FString::Printf(TEXT("Getting the mods  %d%%"), FMath::RoundToInt(P.ModsProgress * 100));
+				else if (P.Mods == TEXT("choosing")) State = TEXT("Choosing about the mods");
+				else
+				{
+					State = P.Mods == TEXT("has") ? TEXT("Has the course and mods") : P.Mods == TEXT("some") ? TEXT("Has the course, some mods missing") : P.Mods == TEXT("without") ? TEXT("Has the course, no mods") : TEXT("Has the course");
+					C = Accent;
+				}
+			}
 			else if (P.Course == TEXT("downloading")) State = FString::Printf(TEXT("Getting the course  %d%%"), FMath::RoundToInt(P.Progress * 100));
 			else if (P.Course == TEXT("choosing")) State = TEXT("Has a different version: choosing what to do");
 			else if (P.Course == TEXT("failed")) { State = TEXT("Couldn't get the course"); C = Warn; }
@@ -301,6 +320,35 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 				]
 			]
 		];
+		// (and of the host's mods, or why they aren't all here)
+		Rows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SVerticalBox).Visibility_Lambda([this]() { UOTGNetSubsystem* X = Net(); return X && X->IsGettingMods() ? EVisibility::Visible : EVisibility::Collapsed; })
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() {
+						UOTGNetSubsystem* X = Net();
+						if (!X) return FText::GetEmpty();
+						return FText::FromString(FString::Printf(TEXT("Downloading the host's mods: %.1f of %.1f MB. They're kept apart from yours."), X->ModsDone() / 1048576.0, X->ModsTotal() / 1048576.0));
+					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16, 0, 0, 0)
+				[Ghost(TEXT("Play without them"), [this]() { if (UOTGNetSubsystem* X = Net()) X->ChooseMods(false); Rebuild(); }, 12)]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SBox).HeightOverride(8)
+				[
+					SNew(SProgressBar).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))
+					.Percent_Lambda([this]() { UOTGNetSubsystem* X = Net(); return TOptional<float>(X && X->ModsTotal() > 0 ? float(double(X->ModsDone()) / X->ModsTotal()) : 0.f); })
+				]
+			]
+		];
+		if (!bHost && !N->ModsNote().IsEmpty())
+			Rows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Para(FString::Printf(TEXT("The host's mods aren't all here: %s. You can still play: the game's own things stand in for what's missing."), *N->ModsNote()), 13, Gold)];
 		Col->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Section(FString::Printf(TEXT("Players (%d)"), N->Players().Num()), Rows)];
 
 		// the host's Start; leaving
@@ -370,7 +418,7 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Ghost(TEXT("Change"), [this]() { Page = EPage::Play; Rebuild(); }, 12)]
 	];
 	if (bCanHost) HostRows->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(RoundLine(Setup), 13)];
-	HostRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Hint(TEXT("The tees, pins, holes, weather and game are the Play page's. Anyone who hasn't got the course gets it from you, only the files they don't have."))];
+	HostRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Hint(TEXT("The tees, pins, holes, weather and game are the Play page's. Anyone who hasn't got the course gets it from you, only the files they don't have, with the mods you use on it."))];
 	HostRows->AddSlot().AutoHeight().Padding(0, 16, 0, 0)[Caps(TEXT("How you play"), 10)];
 	// (a scramble has only the one way)
 	const bool bScramble = FOTGGame::FormatOf(Setup.Format).Shared == TEXT("scramble");
@@ -451,6 +499,20 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 	[
 		Hint(TEXT("If you have the course already the game checks it's the same as the host's. If yours is different, it asks before changing anything."))
 	];
+	JoinRows->AddSlot().AutoHeight().Padding(0, 16, 0, 0)[Caps(TEXT("The host's mods"), 10)];
+	JoinRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)
+	[
+		SNew(SBox).WidthOverride(260)
+		[
+			Dropdown({ TEXT("get"), TEXT("ask"), TEXT("never") }, otg::prefs::HostMods(),
+				[](const FString& V) { return FString(V == TEXT("ask") ? TEXT("Ask me each time") : V == TEXT("never") ? TEXT("Play without them") : TEXT("Get them with the course")); },
+				[this](const FString& V) { otg::prefs::SetHostMods(V); Rebuild(); }, 14)
+		]
+	];
+	JoinRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+	[
+		Hint(TEXT("The buildings, trees and pictures the host added, so you see the course as they do. They're kept apart from your own mods, which don't change."))
+	];
 
 	Col->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Section(TEXT("Playing at this computer"), WhoRows)];
 	Col->AddSlot().AutoHeight()
@@ -495,6 +557,44 @@ TSharedRef<SWidget> SOTGMainMenu::CourseChoiceWindow()
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Leave the game"), [Choose]() { Choose(EOTGCourseChoice::Leave); }, 14)]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Overwrite mine"), [Choose]() { Choose(EOTGCourseChoice::Overwrite); }, 14)]
 						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Keep mine, save theirs as a copy"), [Choose]() { Choose(EOTGCourseChoice::Copy); }, 14, true)]
+					]
+					, FMargin(28, 24))
+			]
+		];
+}
+
+// ------------------------------------------------------------------ the host's mods: get them?
+
+TSharedRef<SWidget> SOTGMainMenu::ModsChoiceWindow()
+{
+	auto Choose = [this](bool bGet) { if (UOTGNetSubsystem* X = Net()) X->ChooseMods(bGet); Rebuild(); };
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f))
+		.Visibility_Lambda([this]() { UOTGNetSubsystem* X = Net(); return X && X->NeedsModsChoice() && !X->NeedsBoostChoice() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(760)
+			[
+				Card(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("The host's mods"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text_Lambda([this]() {
+							UOTGNetSubsystem* X = Net();
+							return FText::FromString(X ? FString::Printf(TEXT("%s plays this course with mods"), *X->HostName()) : FString());
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() {
+							UOTGNetSubsystem* X = Net();
+							return FText::FromString(X ? FString::Printf(TEXT("Get them (%.1f MB) to see the course as they do. They're kept apart from your own mods. Without them you can still play: the game's own things stand in for what's missing."), X->ModsTotal() / 1048576.0) : FString());
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Play without them"), [Choose]() { Choose(false); }, 14)]
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Get them"), [Choose]() { Choose(true); }, 14, true)]
 					]
 					, FMargin(28, 24))
 			]

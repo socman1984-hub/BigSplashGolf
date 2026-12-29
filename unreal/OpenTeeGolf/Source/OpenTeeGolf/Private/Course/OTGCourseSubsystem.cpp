@@ -6,6 +6,8 @@
 #include "Round/OTGRange.h"
 #include "Round/OTGMiniGolf.h"
 #include "App/OTGCourseSync.h"
+#include "App/OTGMods.h"
+#include "App/OTGNetSubsystem.h"
 #include "World/OTGCourseDefaults.h"
 
 #include "Engine/AssetManager.h"
@@ -403,6 +405,9 @@ bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 		return false;
 	}
 	Current = D;
+	// (the host's mods, if this is their course: OTGMods.h)
+	const UOTGNetSubsystem* Net = GetGameInstance()->GetSubsystem<UOTGNetSubsystem>();
+	otg::mods::OnCourse(Id, Net && Net->PlaysHostsMods() && Net->LocalCourseId() == Id);
 	UE_LOG(LogOTGCourses, Display, TEXT("Opening %s (%s; its data read in %.2f s)"), *D->CourseName, *D->Level.ToSoftObjectPath().ToString(), FPlatformTime::Seconds() - T0);
 	UGameplayStatics::OpenLevelBySoftObjectPtr(GetGameInstance(), D->Level);
 	return true;

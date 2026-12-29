@@ -3,6 +3,7 @@
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGMods.h"
 #include "App/OTGNetSubsystem.h"
 #include "App/OTGOnlineBackup.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -163,6 +164,13 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 	// (goes when the testing is over, with the add-on's own words in OTGAddOns.cpp and the privacy page's)
 	Cards.Add(Card(Para(TEXT("Still being tested. We may wipe everything that's online at any time as we test, so don't count on it as your only copy. What's on your PC is never touched by that."), 15, Gold)));
 
+	// (mods aren't backed up online: a zip of them, if there are any, or one that came to open)
+	auto Mods = [this, &Cards]() {
+		if (!otg::mods::All().Num() && !ModZipsFound().Num()) return;
+		FSetCard M;
+		M.Wide(ModZip());
+		Cards.Add(M.Make(TEXT("Your mods"), TEXT("Mods aren't in the online backup.")));
+	};
 	if (!B->IsSetUp())
 	{
 		FSetCard C;
@@ -175,6 +183,7 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 		J.Wide(Para(TEXT("Type in the sync code from your other PC. Its players and rounds come here, and the ones here go there. Its courses are listed for you to build."), 14));
 		J.Wide(CodeBox());
 		Cards.Add(J.Make(TEXT("Already backing up on another PC?")));
+		Mods();
 		return SetPage(SetHeader(TEXT("Online backup"), About), Cards);
 	}
 
@@ -217,6 +226,7 @@ TSharedRef<SWidget> SOTGMainMenu::BackupPage()
 		if (!B->Asks().Num()) BackupCourses(Cards, *B);
 	}
 
+	Mods();
 	FSetCard D;
 	if (!B->IsWrongCode()) D.Add(TEXT("Download my data"), TEXT("Everything in your online backup, in a new folder in Documents."), Do(TEXT("Download"), [](UOTGOnlineBackup& X) { X.Download(); }));
 	if (BackupConfirm == 2)

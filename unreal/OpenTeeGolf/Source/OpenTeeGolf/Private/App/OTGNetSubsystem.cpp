@@ -2,6 +2,7 @@
 
 #include "App/OTGNetSubsystem.h"
 #include "App/OTGCourseSync.h"
+#include "App/OTGMods.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "App/OTGPrefs.h"
 
@@ -33,9 +34,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGNet, Log, All);
 
 namespace
 {
-	constexpr uint8 KindJson = 1, KindChunk = 2;
+	constexpr uint8 KindJson = 1, KindChunk = 2, KindModChunk = 3;   // (a kind a game doesn't know is passed over)
 	constexpr uint32 MaxFrame = 32u << 20;
 	constexpr int64 ChunkBytes = 256 << 10;
+	constexpr double ModPatience = 45;   // (seconds with nothing from the host: the round goes on without their mods)
+	FCriticalSection ModFolders;         // (one task at a time in the folders for the hosts' mods)
 
 	FString GameVersion() { return GetDefault<UGeneralProjectSettings>()->ProjectVersion; }
 	ISocketSubsystem* Sockets() { return ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM); }
@@ -175,6 +178,9 @@ bool UOTGNetSubsystem::Host(const FOTGRoundSetup& InSetup, bool bInTogether, con
 	Files.Reset();
 	const FString Dir = HostCourseDir;
 	HostManifest = Async(EAsyncExecution::ThreadPool, [Dir]() { return otg::sync::Manifest(Dir); });
+	// (and the mods that go with it)
+	otg::mods::OnCourse(Info.Id, false);
+	HostMods = Async(EAsyncExecution::ThreadPool, [Dir, Offers = otg::modpack::OffersForRound()]() { return otg::modpack::Pack(Offers, otg::modpack::TypesOn(Dir)); });
 	StatusLine = TEXT("Getting the course ready to share");
 	UE_LOG(LogOTGNet, Display, TEXT("Hosting %s (%s) on port %d, %s"), *HostCourseName, *HostCourseDir, HostPort, bTogether ? TEXT("everyone playing at once") : TEXT("taking turns"));
 	FindPublicAddress();
@@ -367,6 +373,17 @@ void UOTGNetSubsystem::Leave(const FString& Why)
 		if (Files.IsValidIndex(DlQueue.IsValidIndex(DlAt) ? DlQueue[DlAt] : -1)) IFileManager::Get().Delete(*(FPaths::Combine(Target, Files[DlQueue[DlAt]].Path) + TEXT(".otgpart")), false, true, true);
 	}
 	DlSha.Reset();
+	ModFile.Drop();
+	ModFiles.Reset();
+	ModFrom.Reset();
+	ModPlan = otg::modpack::FPlan();
+	HostMods = TFuture<otg::modpack::FPacked>();
+	ModPlanTask = TFuture<otg::modpack::FPlan>();
+	ModPlaceTask = TFuture<FModPlaced>();
+	ModState = EMods::None;
+	ModNote.Reset();
+	ModLeftOut = ModAt = 0;
+	ModTotal = ModGot = 0;
 	const bool bWasOn = NetRole != EOTGNetRole::None;
 	NetRole = EOTGNetRole::None;
 	Generation++;
@@ -412,9 +429,14 @@ bool UOTGNetSubsystem::Tick(float Dt)
 	if (IsHost())
 	{
 		// the course's files counted: the players who said hello meanwhile welcomed
-		if (!bManifestReady && HostManifest.IsValid() && HostManifest.IsReady())
+		if (!bManifestReady && HostManifest.IsValid() && HostManifest.IsReady() && HostMods.IsValid() && HostMods.IsReady())
 		{
 			Files = HostManifest.Get();
+			const otg::modpack::FPacked Packed = HostMods.Get();
+			ModFiles = Packed.Files;
+			ModFrom = Packed.From;
+			ModLeftOut = Packed.LeftOut;
+			UE_LOG(LogOTGNet, Display, TEXT("Mods to share with it: %d files, %.1f MB (%d left out)"), ModFiles.Num(), otg::modpack::BytesOf(ModFiles) / 1048576.0, ModLeftOut);
 			bManifestReady = true;
 			int64 Bytes = 0;
 			for (const otg::sync::FFile& F : Files) Bytes += F.Size;
@@ -502,6 +524,7 @@ bool UOTGNetSubsystem::Tick(float Dt)
 	}
 	if (SyncState == ESync::Downloading && FPlatformTime::Seconds() - StatusSentAt > 0.5)
 		LocalStatus(TEXT("downloading"), DlTotal > 0 ? float(double(DlDone) / DlTotal) : 0.f);
+	if (!IsHost()) ModsTick();
 	return true;
 }
 
@@ -612,13 +635,37 @@ bool UOTGNetSubsystem::FillChunks(FPeer& P)
 		}
 		return true;
 	}
-	return false;
+	return FillModChunks(P);
+}
+
+// (a frame: which file, where in it, and the bytes. From -1: it can't be read here any more)
+bool UOTGNetSubsystem::FillModChunks(FPeer& P)
+{
+	if (P.WantModAt >= P.WantMods.Num()) return false;
+	const int32 Idx = P.WantMods[P.WantModAt];
+	const int64 Size = ModFiles[Idx].Size;
+	if (!P.ModReader) { P.ModReader.Reset(IFileManager::Get().CreateFileReader(*ModFrom[Idx], FILEREAD_Silent)); P.ModReadAt = 0; }
+	const int64 N = FMath::Min(Size - P.ModReadAt, ChunkBytes);
+	TArray<uint8> B;
+	B.SetNumZeroed(int32(N));
+	bool bOk = P.ModReader && P.ModReader->TotalSize() == Size;   // (changed since it was looked at: not what was promised)
+	if (bOk) { P.ModReader->Serialize(B.GetData(), N); bOk = !P.ModReader->IsError(); }
+	if (!bOk) { UE_LOG(LogOTGNet, Warning, TEXT("Couldn't read %s to send"), *ModFrom[Idx]); B.Reset(); }
+	PutU32(P.Out, uint32(1 + 4 + 8 + B.Num()));
+	P.Out.Add(KindModChunk);
+	PutU32(P.Out, uint32(Idx));
+	PutI64(P.Out, bOk ? P.ModReadAt : -1);
+	P.Out.Append(B);
+	P.ModReadAt += N;
+	if (!bOk || P.ModReadAt >= Size) { P.ModReader.Reset(); P.WantModAt++; }
+	return true;
 }
 
 void UOTGNetSubsystem::Handle(FPeer& P, const uint8* Data, int32 N)
 {
 	if (N < 1) return;
 	if (Data[0] == KindChunk) return HandleChunk(Data + 1, N - 1);
+	if (Data[0] == KindModChunk) return HandleModChunk(Data + 1, N - 1);
 	if (Data[0] != KindJson) return;
 	const FUTF8ToTCHAR C(reinterpret_cast<const ANSICHAR*>(Data + 1), N - 1);
 	const FString Text(C.Length(), C.Get());
@@ -675,6 +722,10 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 			{
 				Pl->Course = M->GetStringField(TEXT("course"));
 				Pl->Progress = float(M->GetNumberField(TEXT("progress")));
+				double Got = 0;
+				M->TryGetStringField(TEXT("mods"), Pl->Mods);
+				M->TryGetNumberField(TEXT("modsProgress"), Got);
+				Pl->ModsProgress = float(Got);
 				SendAll(PlayersJson());
 				Changed();
 			}
@@ -700,6 +751,18 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 			for (const TSharedPtr<FJsonValue>& V : M->GetArrayField(TEXT("files"))) P.Want.Add(int32(V->AsNumber()));
 			P.WantAt = 0;
 			P.Reader.Reset();
+		}
+		else if (T == TEXT("wantMods") && P.Player && bManifestReady)
+		{
+			// (none: they've turned the rest down)
+			const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+			TSet<int32> Want;
+			if (M->TryGetArrayField(TEXT("files"), L))
+				for (const TSharedPtr<FJsonValue>& V : *L)
+					if (double I = -1; V.IsValid() && V->TryGetNumber(I) && I >= 0 && I < ModFiles.Num()) Want.Add(int32(I));
+			P.WantMods = Want.Array();
+			P.WantModAt = 0;
+			P.ModReader.Reset();
 		}
 		else if (T == TEXT("g") && P.Player)
 		{
@@ -734,6 +797,7 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 			Files.Add(F);
 		}
 		ReadPlayers(M);
+		ReadMods(M);
 		bWelcomed = true;
 		StatusLine = FString::Printf(TEXT("In %s's game"), *HostName());
 		UE_LOG(LogOTGNet, Display, TEXT("Joined %s's game: %s, %d files"), *HostName(), *HostCourseName, Files.Num());
@@ -801,6 +865,8 @@ TSharedRef<FJsonObject> UOTGNetSubsystem::PlayersJson() const
 		O->SetNumberField(TEXT("boost"), P.Boost);
 		O->SetBoolField(TEXT("boostOk"), P.bBoostOk);
 		O->SetStringField(TEXT("team"), P.Team);
+		O->SetStringField(TEXT("mods"), P.Mods);
+		O->SetNumberField(TEXT("modsProgress"), P.ModsProgress);
 		L.Add(MakeShared<FJsonValueObject>(O));
 	}
 	M->SetArrayField(TEXT("players"), L);
@@ -832,6 +898,10 @@ void UOTGNetSubsystem::ReadPlayers(const TSharedPtr<FJsonObject>& M)
 		O->TryGetNumberField(TEXT("boost"), Boost);
 		P.Boost = float(Boost);
 		O->TryGetBoolField(TEXT("boostOk"), P.bBoostOk);
+		double Got = 0;
+		O->TryGetStringField(TEXT("mods"), P.Mods);
+		O->TryGetNumberField(TEXT("modsProgress"), Got);
+		P.ModsProgress = float(Got);
 		FString Team;
 		P.Team = O->TryGetStringField(TEXT("team"), Team) && Team == TEXT("B") ? TEXT("B") : TEXT("A");
 		Out.Add(P);
@@ -860,16 +930,21 @@ TSharedRef<FJsonObject> UOTGNetSubsystem::Welcome(int32 Id) const
 		L.Add(MakeShared<FJsonValueObject>(O));
 	}
 	M->SetArrayField(TEXT("files"), L);
+	if (ModFiles.Num()) M->SetArrayField(TEXT("mods"), otg::modpack::ToJson(ModFiles));
 	return M;
 }
 
 void UOTGNetSubsystem::LocalStatus(const FString& State, float Progress)
 {
 	StatusSentAt = FPlatformTime::Seconds();
+	float ModsAt = 0;
+	const FString Mods = ModStatus(ModsAt);
 	if (FOTGNetPlayer* P = PlayerList.FindByPredicate([&](const FOTGNetPlayer& X) { return X.Id == LocalPlayerId; }))
 	{
 		P->Course = State;
 		P->Progress = Progress;
+		P->Mods = Mods;
+		P->ModsProgress = ModsAt;
 	}
 	if (IsHost()) SendAll(PlayersJson());
 	else if (Peers.Num())
@@ -877,6 +952,8 @@ void UOTGNetSubsystem::LocalStatus(const FString& State, float Progress)
 		TSharedRef<FJsonObject> M = Msg(TEXT("status"));
 		M->SetStringField(TEXT("course"), State);
 		M->SetNumberField(TEXT("progress"), Progress);
+		M->SetStringField(TEXT("mods"), Mods);
+		M->SetNumberField(TEXT("modsProgress"), ModsAt);
 		Send(*Peers[0], M);
 	}
 	Changed();
@@ -915,6 +992,7 @@ bool UOTGNetSubsystem::CanStart(FString& Why) const
 		if (!P.bConnected) continue;
 		N++;
 		if (P.Course != TEXT("ready")) { Why = FString::Printf(TEXT("Waiting for %s to get the course"), *P.Name); return false; }
+		if (P.Mods == TEXT("getting") || P.Mods == TEXT("choosing")) { Why = FString::Printf(TEXT("Waiting for %s to get your mods"), *P.Name); return false; }
 		const bool bOthersBoosted = PlayerList.ContainsByPredicate([&](const FOTGNetPlayer& X) { return X.bConnected && X.Id != P.Id && X.Boost > 0; });
 		if (bOthersBoosted && !P.bBoostOk) { Why = FString::Printf(TEXT("Waiting for %s to accept club boost"), *P.Name); return false; }
 	}
@@ -976,6 +1054,7 @@ void UOTGNetSubsystem::BeginRound(int32 Seed)
 {
 	UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>();
 	if (!CS || LocalCourse.IsEmpty()) return;
+	if (ModState == EMods::Checking || ModState == EMods::Asking || ModState == EMods::Getting || ModState == EMods::Placing) ModsOver(EMods::Without, TEXT("the round started first"));
 	bRoundOn = true;
 	GameIn.Reset();
 	UE_LOG(LogOTGNet, Display, TEXT("The round starts: %s, %d players"), *LocalCourse, PlayerList.Num());
@@ -1166,4 +1245,145 @@ void UOTGNetSubsystem::CourseFailed(const FString& Why)
 	SyncState = ESync::Failed;
 	ErrorLine = TEXT("Couldn't get the course: ") + Why;
 	LocalStatus(TEXT("failed"), 0);
+}
+
+// ------------------------------------------------------------------ the host's mods here
+
+void UOTGNetSubsystem::ReadMods(const TSharedRef<FJsonObject>& M)
+{
+	ModFiles.Reset();
+	ModState = EMods::None;
+	ModNote.Reset();
+	const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+	if (!M->TryGetArrayField(TEXT("mods"), L) || !L->Num() || FParse::Param(FCommandLine::Get(), TEXT("nomods"))) return;
+	FString Why;
+	if (otg::prefs::HostMods() == TEXT("never")) ModsOver(EMods::Without, TEXT("you have them turned off"));
+	else if (!otg::modpack::FromJson(*L, ModFiles, Why)) ModsOver(EMods::Without, Why);
+	else ModState = EMods::Checking;
+}
+
+FString UOTGNetSubsystem::ModStatus(float& Progress) const
+{
+	Progress = ModState == EMods::Getting && ModTotal > 0 ? float(double(ModGot) / ModTotal) : 0.f;
+	switch (ModState)
+	{
+	case EMods::Checking: case EMods::Getting: case EMods::Placing: return TEXT("getting");
+	case EMods::Asking: return TEXT("choosing");
+	case EMods::Done: return TEXT("has");
+	case EMods::Some: return TEXT("some");
+	case EMods::Without: return TEXT("without");
+	default: return FString();
+	}
+}
+
+// Over with: here, or going without. Either way the round can start
+void UOTGNetSubsystem::ModsOver(EMods State, const FString& Note)
+{
+	UE_LOG(LogOTGNet, Display, TEXT("The host's mods: %s%s%s"), State == EMods::Done ? TEXT("here") : State == EMods::Some ? TEXT("some are here") : TEXT("going without"), Note.IsEmpty() ? TEXT("") : TEXT(" - "), *Note);
+	if (ModState == EMods::Getting && Peers.Num())
+	{
+		TSharedRef<FJsonObject> W = Msg(TEXT("wantMods"));   // (no more of them)
+		W->SetArrayField(TEXT("files"), {});
+		Send(*Peers[0], W);
+	}
+	ModFile.Drop();
+	ModState = State;
+	ModNote = Note;
+	if (SyncState == ESync::Done) LocalStatus(TEXT("ready"), 1);
+	Changed();
+}
+
+void UOTGNetSubsystem::ChooseMods(bool bGet)
+{
+	if (IsHost() || (ModState != EMods::Asking && ModState != EMods::Getting)) return;
+	if (!bGet) return ModsOver(EMods::Without, TEXT("you chose to play without them"));
+	if (ModState == EMods::Getting) return;
+	ModState = EMods::Getting;
+	ModAt = 0;
+	ModGot = 0;
+	ModHeardAt = FPlatformTime::Seconds();
+	TSharedRef<FJsonObject> W = Msg(TEXT("wantMods"));
+	TArray<TSharedPtr<FJsonValue>> L;
+	for (int32 I : ModPlan.Download) L.Add(MakeShared<FJsonValueNumber>(I));
+	W->SetArrayField(TEXT("files"), L);
+	if (Peers.Num()) Send(*Peers[0], W);
+	LocalStatus(TEXT("ready"), 1);
+}
+
+void UOTGNetSubsystem::ModsTick()
+{
+	// (once the course is here: its folder's name is theirs too)
+	if (SyncState != ESync::Done || bRoundOn) return;
+	const FString To = otg::mods::ReceivedFor(LocalCourse);
+	if (ModState == EMods::Checking && !ModPlanTask.IsValid())
+		ModPlanTask = Async(EAsyncExecution::ThreadPool, [To, Want = ModFiles, Own = otg::modpack::Owns(), Look = TArray<FString>{ otg::mods::Folder(), otg::mods::ReceivedFolder() }]() {
+			FScopeLock Lock(&ModFolders);
+			return otg::modpack::MakePlan(To, Want, Own, Look);
+		});
+	if (ModState == EMods::Checking && ModPlanTask.IsReady())
+	{
+		ModPlan = ModPlanTask.Get();
+		ModPlanTask = TFuture<otg::modpack::FPlan>();
+		ModTotal = ModPlan.Bytes;
+		UE_LOG(LogOTGNet, Display, TEXT("The host's mods: %d files, %d of the player's own mods the same, %d kept, %d copied, %d to download (%.1f MB)"), ModFiles.Num(), ModPlan.Own.Num(), ModPlan.Kept, ModPlan.Copies.Num(), ModPlan.Download.Num(), ModTotal / 1048576.0);
+		if (!ModPlan.Download.Num()) PlaceMods();
+		else
+		{
+			ModState = EMods::Asking;
+			if (otg::prefs::HostMods() == TEXT("get")) ChooseMods(true);
+			else LocalStatus(TEXT("ready"), 1);
+		}
+	}
+	if (ModState == EMods::Getting)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now - ModHeardAt > ModPatience) return ModsOver(EMods::Without, TEXT("the host's computer stopped sending them"));
+		if (Now - StatusSentAt > 0.5) LocalStatus(TEXT("ready"), 1);
+	}
+	if (ModState == EMods::Placing && ModPlaceTask.IsValid() && ModPlaceTask.IsReady())
+	{
+		const FModPlaced R = ModPlaceTask.Get();
+		ModPlaceTask = TFuture<FModPlaced>();
+		if (!R.bOk) return ModsOver(EMods::Some, TEXT("some couldn't be written: is the disk full?"));
+		if (!R.Bad.Num()) return ModsOver(EMods::Done, FString());
+		ModsOver(EMods::Some, FString::Printf(TEXT("%d %s left out (%s)"), R.Bad.Num(), R.Bad.Num() == 1 ? TEXT("file was") : TEXT("files were"), *R.Bad[0]));
+	}
+}
+
+void UOTGNetSubsystem::PlaceMods()
+{
+	ModState = EMods::Placing;
+	LocalStatus(TEXT("ready"), 1);
+	const FString To = otg::mods::ReceivedFor(LocalCourse);
+	ModPlaceTask = Async(EAsyncExecution::ThreadPool, [To, Want = ModFiles, Plan = ModPlan]() {
+		FScopeLock Lock(&ModFolders);
+		FModPlaced R;
+		R.bOk = otg::modpack::Place(To, Want, Plan, To + TEXT(".part"), R.Bad);
+		// (what was on its way: all in place now)
+		IFileManager::Get().DeleteDirectory(*(To + TEXT(".part")), false, true);
+		return R;
+	});
+}
+
+void UOTGNetSubsystem::HandleModChunk(const uint8* Data, int32 N)
+{
+	if (IsHost() || ModState != EMods::Getting) return;   // (turned down: what was still coming)
+	FString Why = TEXT("the host sent something this game can't read");
+	if (N < 12 || !ModPlan.Download.IsValidIndex(ModAt)) return ModsOver(EMods::Without, Why);
+	const int32 Idx = int32(GetU32(Data));
+	const int64 Offset = GetI64(Data + 4);
+	if (Idx != ModPlan.Download[ModAt]) return ModsOver(EMods::Without, Why);
+	const otg::modpack::FFile& F = ModFiles[Idx];
+	ModHeardAt = FPlatformTime::Seconds();
+	bool bNext = false;
+	if (Offset < 0) { ModFile.Drop(); bNext = true; }   // (gone from the host's computer: done without)
+	else
+	{
+		if (Offset == 0 && !ModFile.Open(FPaths::Combine(otg::mods::ReceivedFor(LocalCourse) + TEXT(".part"), F.Path), F, Why)) return ModsOver(EMods::Without, Why);
+		if (!ModFile.Add(Offset, Data + 12, N - 12, Why)) return ModsOver(EMods::Without, Why);
+		ModGot += N - 12;
+		// (a damaged one is left out when they're put in place)
+		if (ModFile.IsWhole()) { if (!ModFile.Finish(Why)) UE_LOG(LogOTGNet, Warning, TEXT("The host's mods: %s"), *Why); bNext = true; }
+	}
+	if (bNext && ++ModAt >= ModPlan.Download.Num()) PlaceMods();
 }

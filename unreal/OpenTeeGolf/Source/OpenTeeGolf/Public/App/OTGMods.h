@@ -6,6 +6,10 @@
 //
 // Two that replace the same thing: the first in the list (by folder name) has it.
 //
+// A host's mods come with their course in an online game (OTGModPack.h), into a folder of their own beside this
+// one, "Mods received". In their round theirs are used first - but not their ball, if the player has one - and
+// after it, on that course, only for the models on it that the player's own mods don't have: OnCourse.
+//
 // What's turned off is kept in GameUserSettings.ini ([OpenTeeGolf.Mods] Off), so one just put in the
 // folder is on. Testing: -modsdir=<folder> (another folder), -nomods (none).
 //
@@ -74,6 +78,7 @@ namespace otg::mods
 	};
 
 	OPENTEEGOLF_API const TArray<FPart>& Parts();
+	OPENTEEGOLF_API bool IsPart(const FString& Key);   // (one of theirs, or its bumps)
 	OPENTEEGOLF_API FString Folder();
 	// The mods there; Scan looks in the folder again
 	OPENTEEGOLF_API const TArray<FMod>& All();
@@ -104,6 +109,13 @@ namespace otg::mods
 	OPENTEEGOLF_API bool IsThing(const FString& Type);
 	// Its name, from the type alone when its mod isn't here
 	OPENTEEGOLF_API FString ThingName(const FString& Type);
+	// Where the mods that came with a course from its host are: all of them, and one course's
+	OPENTEEGOLF_API FString ReceivedFolder();
+	OPENTEEGOLF_API FString ReceivedFor(const FString& CourseId);
+	// A course is about to be played. bHost: in the host's round, so theirs come first. (Scan forgets it)
+	OPENTEEGOLF_API void OnCourse(const FString& CourseId, bool bHost);
+	// (those that came with it)
+	OPENTEEGOLF_API const TArray<FMod>& Received();
 	// A small mod to start from, a ball and a flag to paint over, written as a new folder. Its folder, or
 	// empty if it couldn't be written
 	OPENTEEGOLF_API FString MakeStarter();

@@ -72,6 +72,15 @@ private:
 	void BackupCourses(TArray<TSharedRef<SWidget>>& Cards, UOTGOnlineBackup& B);
 	FString BackupCourse;         // (asking, 4 replace the one here, 5 the one online, 6 delete it online: which course)
 	FString BackupCourseNote;     // (what Build did)
+	// The player's mods saved as a zip, to send to others: on this page and the Mods page (SOTGMainMenuCourseFiles.cpp)
+	TSharedRef<SWidget> ModZip();
+	FString ModZipPick, ModZipNote;   // (which one, by its folder; empty: all)
+	bool bModZipping = false;
+	void SaveModZip();
+	TArray<FString> ModZipsFound() const;     // (in Shared and Downloads, the newest first)
+	void OpenModZip(uint8 Clash);             // (otg::modpack::EClash)
+	FString ModZipFile;                       // (the one picked)
+	TArray<FString> ModZipClash;              // (its mods that aren't the player's of the same name: what to do?)
 	TSharedPtr<class SScrollBox> BackupScroll;
 	// The add-ons' walkthrough (SOTGMainMenuAddOnTour.cpp): a window over the menu, one add-on at a time -
 	// all of them for a new player, the ones added since for anyone else, all again from the Add-ons page
@@ -204,6 +213,7 @@ private:
 	// Online: hosting (the Play page's course and round) or joining, then the game's lobby
 	TSharedRef<SWidget> OnlinePage();
 	TSharedRef<SWidget> CourseChoiceWindow();   // (joining with a different version of the host's course)
+	TSharedRef<SWidget> ModsChoiceWindow();     // (the host plays with mods: get them or play without)
 	TSharedRef<SWidget> BoostChoiceWindow();    // (someone else in the online game has club boost on: accept or leave)
 	// A course built in the game with shapes the map left out - traced from the aerial photo or
 	// generated - that haven't been looked over in the editor yet can't be played until they are:

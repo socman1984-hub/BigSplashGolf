@@ -1,5 +1,6 @@
 // Modern views share the existing setup, course browser, game modes and launch checks.
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGNetSubsystem.h"
 #include "UI/Menus/SOTGMenuStyle.h"
 #include "App/OTGAddOns.h"
 
@@ -304,6 +305,16 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,7)[Title(Name,76,123)]
 		+ SVerticalBox::Slot().AutoHeight()[Text(Stats,17,Ink,"Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,32,0,0)[Buttons];
+	// Editing the course, sharing it, and what others have shared
+	auto Tools = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8,8));
+	if (ConfirmDelete != Id) Tools->AddSlot()[EditLink(&Info)];
+	Tools->AddSlot()[CourseFileRow(&Info)];
+	if (ConfirmDelete != Id && !(Net() && Net()->InSession()))
+	{
+		Tools->AddSlot()[Button(TEXT("Load a shared course"),[this]() { bShowLoadShared = true; OpenPlay(EPlayView::Library); },14)];
+		if (PageOn(EPage::Mods)) Tools->AddSlot()[Button(TEXT("Mods"),[this]() { GoToPage(EPage::Mods); },14)];
+	}
+	Hero->AddSlot().AutoHeight().Padding(0,16,0,0)[Tools];
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(24,0)[UnfinishedCard()]
 		+ SVerticalBox::Slot().FillHeight(1).Padding(24,10)
