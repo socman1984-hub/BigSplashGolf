@@ -822,7 +822,15 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			// (-editortestrocks: the assistant's rocks put in the game's design as Save does, nothing else saved)
 			if (FParse::Param(FCommandLine::Get(), TEXT("editortestrocks"))) UE_LOG(LogTemp, Display, TEXT("editortest: rocks put in the game: %d (level corner %.1f, %.1f)"), PutRocksInGame(), LevelX0, LevelZ1);
 			if (FParse::Param(FCommandLine::Get(), TEXT("editortestcopy")))
-				for (int32 W = 0; W < 5; W++) UE_LOG(LogTemp, Display, TEXT("editortest: copy %d: %s"), W, Helper() ? *Helper()->AssistantSetupText(W, Src.Name) : TEXT("(no helper)"));
+			{
+				const FString Barn = TEXT("the red barn: left of the 7th green");
+				for (int32 W = 0; W < 5; W++) UE_LOG(LogTemp, Display, TEXT("editortest: copy %d: %s"), W, Helper() ? *Helper()->AssistantSetupText(W, Src.Name, Barn) : TEXT("(no helper)"));
+				UE_LOG(LogTemp, Display, TEXT("editortest: photos: %s"), *UOTGHelperSubsystem::AssistantPhotosCopied(Src.Name, Barn));
+				// (each thing listed leads back to its own folder; and long names alike at the start are told apart)
+				const FString Long = FString::ChrN(90, TEXT('a')), LongDir = UOTGHelperSubsystem::AssistantPhotosDir(Src.Name, Long);
+				for (const FString& Th : UOTGHelperSubsystem::AssistantPhotoThings(Src.Name)) UE_LOG(LogTemp, Display, TEXT("editortest: thing: %s, same folder %d"), *Th, FPaths::GetCleanFilename(UOTGHelperSubsystem::AssistantPhotosDir(Src.Name, Th)) == Th);
+				UE_LOG(LogTemp, Display, TEXT("editortest: long names: apart %d, same folder %d"), LongDir != UOTGHelperSubsystem::AssistantPhotosDir(Src.Name, Long + TEXT("b")), LongDir == UOTGHelperSubsystem::AssistantPhotosDir(Src.Name, FPaths::GetCleanFilename(LongDir)));
+			}
 			Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 2)
 		{

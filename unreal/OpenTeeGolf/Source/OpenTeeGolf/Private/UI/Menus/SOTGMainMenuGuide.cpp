@@ -123,8 +123,8 @@ namespace
 				{ TEXT("Connect Claude to the game"), TEXT("Skip this if you did it in the last lesson. For Claude Code, press Copy the command, paste it in PowerShell and press Enter. For Claude Desktop, press Copy the settings, open Settings, Developer, Edit Config, paste them into that file, save it and restart the app. If the file already has an mcpServers part, put the openteegolf entry inside it."), EHowToScreen::Assistant, 0, EHowToDo::Connect },
 				{ TEXT("Connect Claude to Blender"), TEXT("In Claude Desktop, open Customize, then Connectors, find Blender and add it. Next, press Open Blender's page and drag its install link into the Blender window: once to add Blender Lab's extensions, and again to install the add-on. In Blender, Edit > Preferences > Add-ons > MCP should say its server is running. For Claude Code, press Copy the set-up request and paste it to Claude Code: it does its side and tells you what to do in Blender."), EHowToScreen::Assistant, 0, EHowToDo::ConnectBlender },
 				{ TEXT("Keep your own work safe"), TEXT("Claude works in Blender by running code there. Blender warns that nothing stops that code from deleting your files or sending them somewhere. Save your other Blender work and close it, open a new file, and read what Claude asks to do before you allow it. Blender has to stay open while Claude works."), EHowToScreen::Assistant, 1 },
-				{ TEXT("Gather your photos"), TEXT("Get the front, each side you can, and one from further back that shows what's around it. A person, a door or a golf cart in the picture helps with the size. Use photos you took or are allowed to use, saved as JPEG or PNG (iPhones often save HEIC, so convert those). For Claude Code, press Open the photos folder and put them there. For Claude Desktop, attach them to your message instead."), EHowToScreen::Assistant, 1, EHowToDo::Photos },
-				{ TEXT("Ask for it"), TEXT("Pick the course and type what it is and where it stands, such as: the red barn left of the 7th green. Press Copy the request, paste it to Claude and send it. The request has the sizes, folders and steps the game needs."), EHowToScreen::Assistant, 1, EHowToDo::CopyPhotoAsk },
+				{ TEXT("Gather your photos"), TEXT("Get the front, each side you can, and one from further back that shows what's around it. A person, a door or a golf cart in the picture helps with the size. Use photos you took or are allowed to use, saved as JPEG or PNG (iPhones often save HEIC, so convert those). For Claude Code, type what it is and press Open its photos folder: each thing has a folder of its own, so Claude never mixes up two buildings. Put the photos there. For Claude Desktop, attach them to your message instead."), EHowToScreen::Assistant, 1, EHowToDo::Photos },
+				{ TEXT("Ask for it"), TEXT("Check the course, what it is and where it stands. Keep the words you used for its photos folder. Press Copy the request, paste it to Claude and send it. The request has the sizes, folders and steps the game needs."), EHowToScreen::Assistant, 1, EHowToDo::CopyPhotoAsk },
 				{ TEXT("Check where it goes"), TEXT("Before it builds anything, Claude marks where it thinks the thing stands. The little map here shows the spot from above, with an outline as big as the real thing and an arrow for its front. If it's right, press That's right. If not, press Move it and click the right place, or turn it. Then tell Claude you've checked it. Claude shows you the model before it goes on the course, so tell it what's wrong with that too."), EHowToScreen::Assistant, 1, EHowToDo::CheckSpot },
 				{ TEXT("See it on the course"), TEXT("Start a round, or load the course again if you were playing: the model is there, with nothing to rebuild. If it's in the wrong place, press R, open Structures, choose Pick one and click it to move it, turn it or take it out, then press Save for this course. If it looks wrong, take a screenshot and paste it to Claude with what to change."), EHowToScreen::Play, 4, EHowToDo::Round },
 				{ TEXT("Use it again, or share it"), TEXT("The model is now a mod of yours, in a folder named after the course. You can put it on any course from the Structures tab, or send it to a friend: Add-ons, Mods, Save as a zip. Check that you're happy to share what's in it."), EHowToScreen::Round, 0 },
@@ -208,18 +208,25 @@ void SOTGMainMenu::GuideDo(int32 What)
 		Start();
 		break;
 	case EHowToDo::Photos:
-		if (const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == GuideCourse; })) UOTGHelperSubsystem::OpenAssistantPhotos(I->Name);
+		if (const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == GuideCourse; }))
+		{
+			// (a folder for each thing: it needs a name)
+			if (GuideThing.TrimStartAndEnd().IsEmpty()) GuideNote = TEXT("Type what it is first: its photos get a folder of their own.");
+			else { GuideNote.Reset(); UOTGHelperSubsystem::OpenAssistantPhotos(I->Name, GuideThing); }
+			Rebuild();
+		}
 		break;
 	case EHowToDo::CopyCommand: case EHowToDo::CopySettings: case EHowToDo::CopyAsk: case EHowToDo::CopyBlender: case EHowToDo::CopyPhotoAsk:
 	{
 		UGameInstance* G = GameInstance();
 		const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == GuideCourse; });
+		if (EHowToDo(What) == EHowToDo::CopyPhotoAsk && GuideThing.TrimStartAndEnd().IsEmpty()) { GuideNote = TEXT("Type what it is first."); Rebuild(); break; }
 		const FString T = AssistantText(G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr, EHowToDo(What), I ? I->Name : FString(), GuideThing);
 		if (T.IsEmpty()) GuideNote = TEXT("This copy of the game has no assistant tools: update the game.");
 		else
 		{
 			FPlatformApplicationMisc::ClipboardCopy(*T);
-			GuideNote = EHowToDo(What) == EHowToDo::CopyCommand ? TEXT("Copied. Paste it in a terminal and press Enter.") : EHowToDo(What) == EHowToDo::CopySettings ? TEXT("Copied. Paste it into the app's config file.") : EHowToDo(What) == EHowToDo::CopyBlender ? TEXT("Copied. Paste it to Claude Code and send it.") : EHowToDo(What) == EHowToDo::CopyPhotoAsk ? TEXT("Copied. Paste it to Claude with your photos and send it. Blender has to be open.") : TEXT("Copied. Paste it to your assistant.");
+			GuideNote = EHowToDo(What) == EHowToDo::CopyCommand ? TEXT("Copied. Paste it in a terminal and press Enter.") : EHowToDo(What) == EHowToDo::CopySettings ? TEXT("Copied. Paste it into the app's config file.") : EHowToDo(What) == EHowToDo::CopyBlender ? TEXT("Copied. Paste it to Claude Code and send it.") : EHowToDo(What) == EHowToDo::CopyPhotoAsk ? UOTGHelperSubsystem::AssistantPhotosCopied(I ? I->Name : FString(), GuideThing) : TEXT("Copied. Paste it to your assistant.");
 		}
 		Rebuild();
 		break;
@@ -334,7 +341,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 				const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == Id; });
 				return I ? I->Name : Id;
 			};
-			if (Now.Do == EHowToDo::CopyPhotoAsk)
+			if (Now.Do == EHowToDo::CopyPhotoAsk || Now.Do == EHowToDo::Photos)
 			{
 				Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(TEXT("What it is, and where"))];
 				Try->AddSlot().AutoHeight().Padding(0, 0, 0, 12)
@@ -343,6 +350,10 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 					.HintText(FText::FromString(TEXT("the red barn left of the 7th green")))
 					.OnTextChanged_Lambda([this](const FText& T) { GuideThing = T.ToString(); })
 				];
+				// (one that has a photos folder already, to do again)
+				if (TArray<FString> Before = UOTGHelperSubsystem::AssistantPhotoThings(NameOf(GuideCourse)); Before.Num())
+					Try->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[Dropdown(Before, FString(), [](const FString& I) { return I.IsEmpty() ? FString(TEXT("Or pick one you have photos for")) : I; },
+						[this](const FString& I) { GuideThing = I; GuideNote.Reset(); Rebuild(); }, 13)];
 			}
 			Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(bPlain ? TEXT("The course") : TEXT("Try it on"))];
 			if (Now.Do == EHowToDo::CheckSpot)
@@ -356,7 +367,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Dropdown(Ids, GuideCourse, NameOf, [this](const FString& Id) { GuideCourse = Id; Rebuild(); }, 13)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[Button(Now.Do == EHowToDo::CopyAsk ? TEXT("Copy a request") : Now.Do == EHowToDo::CopyPhotoAsk ? TEXT("Copy the request") : Now.Do == EHowToDo::Photos ? TEXT("Open the photos folder") : Now.Do == EHowToDo::Editor ? TEXT("Open it in the editor") : TEXT("Start a round on it"), [this, D = Now.Do]() { GuideDo(int32(D)); }, 14, true)]
+				[Button(Now.Do == EHowToDo::CopyAsk ? TEXT("Copy a request") : Now.Do == EHowToDo::CopyPhotoAsk ? TEXT("Copy the request") : Now.Do == EHowToDo::Photos ? TEXT("Open its photos folder") : Now.Do == EHowToDo::Editor ? TEXT("Open it in the editor") : TEXT("Start a round on it"), [this, D = Now.Do]() { GuideDo(int32(D)); }, 14, true)]
 			];
 		}
 	}

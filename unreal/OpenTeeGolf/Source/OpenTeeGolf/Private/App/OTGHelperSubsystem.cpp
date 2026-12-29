@@ -722,16 +722,50 @@ namespace
 		while (S.EndsWith(TEXT("."))) S = S.LeftChop(1).TrimEnd();
 		return S.IsEmpty() ? FString(TEXT("My course")) : S;
 	}
+
+	// (a thing's name as a folder's: at most 80 letters, a longer one cut and told apart by a number made
+	// from all of it. A folder's own name given again gives the same folder)
+	FString ThingFolderName(const FString& Thing)
+	{
+		FString S = Thing.TrimStartAndEnd();
+		if (S.Len() > 80) S = S.Left(70).TrimEnd() + FString::Printf(TEXT(" %08x"), FCrc::StrCrc32(*S.ToLower()));
+		return CourseFolderName(S);
+	}
 }
 
-FString UOTGHelperSubsystem::AssistantPhotosDir(const FString& CourseName)
+FString UOTGHelperSubsystem::AssistantPhotosDir(const FString& CourseName, const FString& Thing)
 {
-	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Course photos"), CourseFolderName(CourseName));
+	// (testing, -photosdir=<folder>: there, not in the player's Documents)
+	FString Root;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("photosdir="), Root) || Root.IsEmpty()) Root = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Course photos"));
+	const FString Course = FPaths::Combine(Root, CourseFolderName(CourseName));
+	return Thing.TrimStartAndEnd().IsEmpty() ? Course : FPaths::Combine(Course, ThingFolderName(Thing));
 }
 
-void UOTGHelperSubsystem::OpenAssistantPhotos(const FString& CourseName)
+TArray<FString> UOTGHelperSubsystem::AssistantPhotoThings(const FString& CourseName)
 {
-	const FString D = AssistantPhotosDir(CourseName);
+	TArray<FString> Out;
+	IFileManager::Get().FindFiles(Out, *FPaths::Combine(AssistantPhotosDir(CourseName), TEXT("*")), false, true);
+	Out.Sort();
+	return Out;
+}
+
+FString UOTGHelperSubsystem::AssistantPhotosCopied(const FString& CourseName, const FString& Thing)
+{
+	int32 N = 0;
+	for (const TCHAR* Ext : { TEXT("*.jpg"), TEXT("*.jpeg"), TEXT("*.png") })
+	{
+		TArray<FString> F;
+		IFileManager::Get().FindFiles(F, *FPaths::Combine(AssistantPhotosDir(CourseName, Thing), Ext), true, false);
+		N += F.Num();
+	}
+	return N ? FString::Printf(TEXT("Copied. Its folder has %d photo%s. With Blender open, paste this to Claude and send it."), N, N == 1 ? TEXT("") : TEXT("s"))
+		: FString(TEXT("Copied. Its folder has no photos yet: put them there, or attach them to your message. Then open Blender, and paste this to Claude."));
+}
+
+void UOTGHelperSubsystem::OpenAssistantPhotos(const FString& CourseName, const FString& Thing)
+{
+	const FString D = AssistantPhotosDir(CourseName, Thing);
 	IFileManager::Get().MakeDirectory(*D, true);
 	FPlatformProcess::ExploreFolder(*D);
 }
@@ -748,11 +782,11 @@ FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& Cours
 			TEXT("Use only this one, from Blender Lab. Other Blender MCP servers have similar names.");
 	if (What == 4)
 	{
-		FString Photos = AssistantPhotosDir(CourseName), Mod = FPaths::Combine(otg::mods::Folder(), CourseFolderName(CourseName));
+		FString Photos = AssistantPhotosDir(CourseName, Thing), Mod = FPaths::Combine(otg::mods::Folder(), CourseFolderName(CourseName));
 		for (FString* P : { &Photos, &Mod }) { FPaths::NormalizeFilename(*P); FPaths::CollapseRelativeDirectories(*P); }
 		const FString Course = CourseName.IsEmpty() ? FString(TEXT("my course")) : CourseName, What3D = Thing.TrimStartAndEnd().IsEmpty() ? FString(TEXT("what my photos show")) : Thing.TrimStartAndEnd();
 		return FString::Printf(TEXT("Build this in Blender from my photos and put it on %s in Big Splash Golf: %s\n\n"), *Course, *What3D)
-			+ FString::Printf(TEXT("My photos are attached to this message or in this folder: %s\nLook at them all first. If you can't see any, or don't have both the openteegolf and the blender tools, stop and tell me.\n\n"), *Photos)
+			+ FString::Printf(TEXT("My photos are attached to this message or in this folder: %s\nUse only those, and look at them all first. The folders beside it are for other things I've asked for. If you can't see any, or don't have both the openteegolf and the blender tools, stop and tell me.\n\n"), *Photos)
 			+ TEXT("1. Find it on the course with get_course and view_course_area: where its middle is, which way its front faces, and its width and depth in metres from the aerial photo. Work out its heights from the photos. If you can't tell where it goes, ask me.\n")
 			+ TEXT("2. Show me with mark_spot, tell me to check the little map in the game, and wait. When I say I've checked it, read my answer in get_course (spots) and use that place and direction.\n")
 			+ TEXT("3. Build it in Blender in a new scene, leaving anything I have open alone. Work in metres at its real size, with its middle at the origin, its base at height 0 and its front facing -Y. Keep it under 100,000 triangles and its pictures at 2048 pixels or less. Don't model trees or the ground.\n")

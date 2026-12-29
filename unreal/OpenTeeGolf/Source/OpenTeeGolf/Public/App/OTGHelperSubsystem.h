@@ -135,10 +135,15 @@ public:
 	// player's words) in Blender from their photos and put it up on CourseName.
 	// Empty (0 and 1): no assistant tools in this copy of the game
 	FString AssistantSetupText(int32 What, const FString& CourseName = FString(), const FString& Thing = FString()) const;
-	// Where the player puts their photos of a course for the assistant to build from (request 4)
-	static FString AssistantPhotosDir(const FString& CourseName);
-	// (that folder made, and opened in Explorer)
-	static void OpenAssistantPhotos(const FString& CourseName);
+	// Where the player puts their photos for the assistant to build from (request 4): a folder for each
+	// thing, inside the course's, so the photos of one are never taken for another's. Thing empty: the course's
+	static FString AssistantPhotosDir(const FString& CourseName, const FString& Thing = FString());
+	// (that thing's folder made, and opened in Explorer)
+	static void OpenAssistantPhotos(const FString& CourseName, const FString& Thing);
+	// The things of a course that have a photos folder already, by name
+	static TArray<FString> AssistantPhotoThings(const FString& CourseName);
+	// What to say once request 4 is copied: how many photos its folder has
+	static FString AssistantPhotosCopied(const FString& CourseName, const FString& Thing);
 
 	FString StatusLine() const;
 

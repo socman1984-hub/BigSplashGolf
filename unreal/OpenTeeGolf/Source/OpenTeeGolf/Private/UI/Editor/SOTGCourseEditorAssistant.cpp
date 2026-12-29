@@ -533,19 +533,28 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 			.HintText(FText::FromString(TEXT("the red barn left of the 7th green")))
 			.OnTextChanged_Lambda([this](const FText& T) { PhotoThing = T.ToString(); })
 		];
+		// (one that has a photos folder already, to do again)
+		if (TArray<FString> Before = UOTGHelperSubsystem::AssistantPhotoThings(Name); Before.Num())
+			Ph->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Dropdown(Before, FString(), [](const FString& I) { return I.IsEmpty() ? FString(TEXT("Or pick one you have photos for")) : I; },
+				[this](const FString& I) { PhotoThing = I; PhotoCopied.Reset(); Changed(); }, 12)];
 		Ph->AddSlot().AutoHeight().HAlign(HAlign_Left)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Copy the request"), [this, Name]() {
+				if (PhotoThing.TrimStartAndEnd().IsEmpty()) { PhotoCopied = TEXT("Type what it is first."); Changed(); return; }
 				UOTGHelperSubsystem* H = Helper();
 				const FString T = H ? H->AssistantSetupText(4, Name, PhotoThing) : FString();
 				if (!T.IsEmpty()) FPlatformApplicationMisc::ClipboardCopy(*T);
-				PhotoCopied = T.IsEmpty() ? TEXT("Couldn't copy it: the course helper isn't running.") : TEXT("Copied. With Blender open, paste it to Claude and send it with your photos.");
+				PhotoCopied = T.IsEmpty() ? TEXT("Couldn't copy it: the course helper isn't running.") : UOTGHelperSubsystem::AssistantPhotosCopied(Name, PhotoThing);
 				Changed();
 			}, 12, true)]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Open the photos folder"), [Name]() { UOTGHelperSubsystem::OpenAssistantPhotos(Name); }, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Open its photos folder"), [this, Name]() {
+				if (PhotoThing.TrimStartAndEnd().IsEmpty()) PhotoCopied = TEXT("Type what it is first: its photos get a folder of their own.");
+				else { PhotoCopied.Reset(); UOTGHelperSubsystem::OpenAssistantPhotos(Name, PhotoThing); }
+				Changed();
+			}, 12)]
 		];
-		Ph->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TEXT("Claude Code finds your photos in that folder. For Claude Desktop, attach them to the message. Load the course again to see the model."))];
+		Ph->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TEXT("Each thing has a photos folder of its own, and Claude Code looks only in that one. For Claude Desktop, attach them to the message. Load the course again to see the model."))];
 		if (!PhotoCopied.IsEmpty()) Ph->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(PhotoCopied, 12, FSlateColor(PhotoCopied.StartsWith(TEXT("Copied")) ? FLinearColor(0.40f, 0.86f, 0.48f, 1.f) : Warn), true, 400.f)];
 		// (where Claude thinks it goes, to check before it's built)
 		Ph->AddSlot().AutoHeight().Padding(0, 12, 0, 6)[Wrap(TEXT("Where Claude thinks it goes"), 13, FSlateColor(Ink), true, 400.f)];
