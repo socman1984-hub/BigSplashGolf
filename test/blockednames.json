@@ -1,0 +1,18 @@
+{
+ "about": "Names tried on the blocked list by test/blockednames-test.js and by the game (-blockednamestest). [name, map number or '', the map's name or '', blocked]",
+ "cases": [
+  ["Pebble Beach Golf Links", "", "", true], ["Pebble Beach 1", "", "", true], ["PebbleBeach", "", "", true], ["Pebble-Beach!", "", "", true],
+  ["P3bble Beach", "", "", true], ["Peble Beach", "", "", true], ["My Pebble Beach Course", "", "", true], ["Pébble Beach", "", "", true],
+  ["Pebble Creek", "", "", false], ["Pebble Brook Golf Club", "", "", false], ["Monterey Bluffs", "r3741806", "Pebble Beach Golf Course", false],
+  ["Us open", "r3741806", "Us open", true], ["Us Open 2", "r3741806", "Us open", true], ["Monterey Bluffs", "r3741806", "Us open", false],
+  ["TPC Sawgrass", "", "", true], ["T.P.C. Sawgrass", "", "", true], ["TPCSawgrass", "", "", true], ["tpc 1", "", "", true], ["Out P Course", "", "", false],
+  ["TPC Sawgrass", "r1783123", "TPC Sawgrass", true], ["TPC Colorado", "r11504361", "TPC Colorado", true], ["Fort Collins Fairways", "r11504361", "TPC Colorado", false],
+  ["Augusta National 2", "", "", true], ["Agusta National", "", "", true], ["Augusta Pines", "", "", false], ["The Masters", "", "", true], ["Masters Golf Club", "", "", false],
+  ["Pinehurst No. 2", "", "", true], ["Pine Hurst", "", "", true], ["Pinecrest", "", "", false], ["Harbor Town", "", "", true], ["Harbour Town Golf Links", "", "", true],
+  ["St Andrews", "", "", true], ["Saint Andrew's Links", "", "", true], ["St. Andrews Golf Club", "w68744841", "St Andrews Golf Club", false],
+  ["St Andrews Golf Club 1", "w99999999", "St Andrews Golf Club", false], ["Pebble Beach", "w68744841", "St Andrews Golf Club", true],
+  ["Old Course", "w1019045811", "Old Course", true], ["The Old Course 1", "w1019045811", "Old Course", true], ["Old Golf Links", "w1019045811", "Old Course", true],
+  ["Old Course", "w18080206", "Old Course", false], ["Old Course", "", "", false], ["Jubilee", "w68283454", "Jubilee Course", true], ["Fife Coast Course 1", "w1019045811", "Old Course", false],
+  ["PGA National Champion", "", "", true], ["Majestic Springs Golf Club", "", "", false], ["West Andrews Hills", "", "", false], ["霞ヶ関カンツリー倶楽部", "", "", false], ["", "", "", false]
+ ]
+}

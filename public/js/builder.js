@@ -191,6 +191,7 @@ async function check(r) {
         ${groups}
         <label>Grass colors<select id="b-surface"><option value="game">Game colors (even, groomed)</option><option value="photo">Aerial photo colors</option></select></label>
       </div>
+      <div id="b-rename" class="notes hidden"></div>
       <button class="primary" id="b-build">Build course</button>`;
     if ($('b-group')) {
       $('b-group').onchange = () => {
@@ -198,7 +199,20 @@ async function check(r) {
         $('b-name').value = g && g !== '*' ? `${c.name} – ${g}` : c.name;
       };
     }
-    $('b-build').onclick = () => build(c);
+    // (a name the game doesn't use: said so, with others to pick, before anything's downloaded)
+    const nameOk = async () => {
+      const q = new URLSearchParams({ name: $('b-name').value.trim(), type: c.osmType, id: c.osmId, map: c.name, location: r.location || '' });
+      const n = await api(`/api/builder/name?${q}`), box = $('b-rename');
+      box.classList.toggle('hidden', n.ok);
+      if (n.ok) return true;
+      box.innerHTML = `<p>${esc(n.why)} Pick one of these, or type your own above:</p>${n.names.map((x) => `<button type="button">${esc(x)}</button>`).join(' ')}`;
+      for (const b of box.querySelectorAll('button')) b.onclick = () => { $('b-name').value = b.textContent; box.classList.add('hidden'); };
+      return false;
+    };
+    $('b-build').onclick = async () => {
+      try { if (await nameOk()) build(c); } catch (err) { logLine(err.message, 'err'); }
+    };
+    nameOk().catch(() => {});
   } catch (err) {
     out.innerHTML = `<div class="muted">Couldn't check this course: ${esc(err.message)}</div>`;
   }

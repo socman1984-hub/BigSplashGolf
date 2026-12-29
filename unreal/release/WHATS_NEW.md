@@ -17,6 +17,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Fixed] **Connecting Claude Code.** Newer versions of Claude Code refused the command the game copied. Copy it again from How to or the course editor's AI assistant tab. The assistant also finds your courses and mods now if you keep them somewhere else, or if Documents is on OneDrive.
 - [Improved] **Your own lidar goes with a shared course.** If you built a course with your own lidar heights, Share this course now puts them in the file, so your friend gets the same ground as you. You both need this version. Share it again if you sent one before.
 - [Improved] **A new icon, and Big Splash Golf folders.** The game has its splash icon now. If you're new, your courses go in a Big Splash Golf folder in Documents. If you already play, everything stays in the folder it's in.
+- [News] **Some courses need another name.** A few famous courses don't want their names used in games. When you build one, the game asks for a different name and suggests some, or you can type your own. If you already have one, it asks the next time you play it. Only the name changes.
 - [News] **The assistant's name changed.** The command and settings the game copies for Claude now call it bigsplashgolf. If you connected Claude before, it still works and you don't need to do anything.
 
 ## 0.46.1 - 28 December 2026

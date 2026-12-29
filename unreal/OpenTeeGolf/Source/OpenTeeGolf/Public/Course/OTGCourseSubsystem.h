@@ -57,6 +57,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf")
 	bool PlayCourse(const FString& Id);
 
+	// A course can't be played under a name the game doesn't use (App/OTGBlockedNames.h): PlayCourse then
+	// leaves its id here and opens nothing, and the menu asks for another name. Everything set for the round
+	// waits: PlayRenamed plays it, or StopRenaming lets it go.
+	FString NameFirst;
+	bool NeedsName(const FString& Id, FString* Owner = nullptr) const;
+	void PlayRenamed();
+	void StopRenaming();
+
 	// Open the driving range (otg::range, OTGRange.h: written by the game the first time, then built
 	// in the template level as an exported course is); with a game, target practice on it
 	bool PlayRange(const FOTGTargetGame* Game = nullptr);

@@ -19,6 +19,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Containers/Ticker.h"
+#include "Misc/Paths.h"
 #include "OTGHelperSubsystem.generated.h"
 
 class FJsonObject;
@@ -146,6 +147,10 @@ public:
 	static FString AssistantPhotosCopied(const FString& CourseName, const FString& Thing);
 
 	FString StatusLine() const;
+
+public:
+	// The course names the game doesn't use (App/OTGBlockedNames.h)
+	FString BlockedNamesFile() const { return FPaths::Combine(HelperDir(), TEXT("lib/blocked-course-names.json")); }
 
 private:
 	bool Tick(float Dt);

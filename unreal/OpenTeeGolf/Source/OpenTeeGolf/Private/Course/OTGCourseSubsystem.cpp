@@ -6,7 +6,9 @@
 #include "Course/OTGCourseData.h"
 #include "Round/OTGRange.h"
 #include "Round/OTGMiniGolf.h"
+#include "App/OTGBlockedNames.h"
 #include "App/OTGCourseSync.h"
+#include "App/OTGHelperSubsystem.h"
 #include "App/OTGMods.h"
 #include "App/OTGNetSubsystem.h"
 #include "World/OTGCourseDefaults.h"
@@ -395,6 +397,38 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 	return LoadObject<UOTGCourseData>(nullptr, *FString::Printf(TEXT("/Game/Courses/%s/CourseData.CourseData"), *Id));
 }
 
+bool UOTGCourseSubsystem::NeedsName(const FString& Id, FString* Owner) const
+{
+	if (AOTGMiniGolf::IsId(Id)) return false;
+	// (in an online game: the host's was looked at as they hosted it)
+	const UOTGNetSubsystem* Net = GetGameInstance()->GetSubsystem<UOTGNetSubsystem>();
+	if (Net && Net->InSession()) return false;
+#if !UE_BUILD_SHIPPING
+	// (-anyname: the tests that run on such a course)
+	if (FParse::Param(FCommandLine::Get(), TEXT("anyname"))) return false;
+#endif
+	const UOTGCourseData* D = LoadCourse(Id);
+	const UOTGHelperSubsystem* H = GetGameInstance()->GetSubsystem<UOTGHelperSubsystem>();
+	return D && H && otg::names::Blocked(D->CourseName, otg::names::PlaceOf(H->SourcesDir(), Id, D->Location), Owner);
+}
+
+void UOTGCourseSubsystem::PlayRenamed()
+{
+	const FString Id = NameFirst;
+	NameFirst.Empty();
+	const TOptional<FOTGTargetGame> Game = RangeGame;   // (golf bocce on a course: PlayGameOn)
+	if (PlayCourse(Id)) RangeGame = Game;
+	else StopRenaming();
+}
+
+void UOTGCourseSubsystem::StopRenaming()
+{
+	NameFirst.Empty();
+	bHasPendingSetup = false;
+	PendingReplay.Empty();
+	RangeGame.Reset();
+}
+
 bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -404,6 +438,12 @@ bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 	{
 		UE_LOG(LogOTGCourses, Warning, TEXT("No course %s in the installed packs"), *Id);
 		return false;
+	}
+	if (NeedsName(Id))
+	{
+		UE_LOG(LogOTGCourses, Display, TEXT("%s: %s needs another name before it's played"), *Id, *D->CourseName);
+		NameFirst = Id;
+		return true;
 	}
 	Current = D;
 	// (the host's mods, if this is their course: OTGMods.h)

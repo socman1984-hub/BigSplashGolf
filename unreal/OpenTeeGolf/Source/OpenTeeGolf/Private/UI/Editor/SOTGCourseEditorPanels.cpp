@@ -8,6 +8,7 @@
 #include "Course/OTGTextures.h"
 #include "Course/OTGCourseData.h"
 #include "Course/OTGCourseSubsystem.h"
+#include "App/OTGBlockedNames.h"
 #include "App/OTGHelperSubsystem.h"
 #include "World/OTGTreeDesign.h"
 #include "Course/OTGQuickUpdate.h"
@@ -168,7 +169,17 @@ TSharedRef<SWidget> SOTGCourseEditor::CoursePanel()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Name"), SNew(SEditableTextBox).Text(FText::FromString(Src.Name)).Font(Font(13))
-		.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type) { if (T.ToString() != Src.Name) { Change(); Src.Name = T.ToString(); Changed(); } }))];
+		.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type) { if (T.ToString() == Src.Name) return;
+			// (not one the game doesn't use: said why, and put back)
+			FString Owner;
+			const otg::names::FPlace At = Helper() ? otg::names::PlaceOf(Helper()->SourcesDir(), Id, Src.Location) : otg::names::FPlace();
+			if (otg::names::Blocked(T.ToString(), At, &Owner))
+			{
+				Status = FString::Printf(TEXT("%s You could call it %s, or anything else that isn't close to theirs."), *otg::names::Said(Owner), *FString::Join(otg::names::Suggest(At), TEXT(", ")));
+				Changed();
+				return;
+			}
+			Change(); Src.Name = T.ToString(); Changed(); }))];
 	V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Location"), SNew(SEditableTextBox).Text(FText::FromString(Src.Location)).Font(Font(13))
 		.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type) { if (T.ToString() != Src.Location) { Change(); Src.Location = T.ToString(); Changed(); } }))];
 	V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Green speed (stimp)"), SNew(SBox).WidthOverride(100)[SNew(SSpinBox<double>).MinValue(6).MaxValue(14).Delta(0.5).Value(Src.Stimp)

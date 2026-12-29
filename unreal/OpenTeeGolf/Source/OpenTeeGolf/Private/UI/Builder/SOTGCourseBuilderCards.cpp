@@ -24,6 +24,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Notifications/SProgressBar.h"
@@ -270,7 +271,18 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		}
 		V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Its name in the game"), 12, Soft)];
 		V->AddSlot().AutoHeight()[SAssignNew(NameBox, SEditableTextBox).Text(FText::FromString(NameDraft)).Font(Font(14))
-			.OnTextChanged_Lambda([this](const FText& T) { NameDraft = T.ToString(); })];
+			.OnTextChanged_Lambda([this](const FText& T) { NameDraft = T.ToString(); bNameBad = NameBad(&NameOwner); })];
+		// (a name the game doesn't use: said so, with others to pick, and nothing's built until it has one)
+		bNameBad = NameBad(&NameOwner);
+		TSharedRef<SVerticalBox> Offer = SNew(SVerticalBox)
+			.Visibility_Lambda([this]() { return bNameBad ? EVisibility::Visible : EVisibility::Collapsed; })
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 4)[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).WrapTextAt(400).Text_Lambda([this]() {
+				return FText::FromString(TEXT("This course needs another name. ") + otg::names::Said(NameOwner) + TEXT(" Pick one of these, or type your own above:")); })];
+		TSharedRef<SWrapBox> Picks = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 6));
+		for (const FString& Suggestion : otg::names::Suggest(NamePlace()))
+			Picks->AddSlot()[Button(Suggestion, [this, Suggestion]() { if (NameBox.IsValid()) NameBox->SetText(FText::FromString(Suggestion)); NameDraft = Suggestion; bNameBad = NameBad(&NameOwner); }, 12)];
+		Offer->AddSlot().AutoHeight()[Picks];
+		V->AddSlot().AutoHeight()[Offer];
 		// (Build opens the box to choose what's built; there, it builds)
 		TSharedRef<SHorizontalBox> Go = SNew(SHorizontalBox);
 		if (bBusy) Go->AddSlot().AutoWidth()[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
@@ -284,7 +296,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 			Go->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(bLine ? TEXT("Add it to the queue") : TEXT("Build what's in the box"), [this]() { StartBuild(); }, 15, !bChecking)];
 			Go->AddSlot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Back"), [this]() { CloseArea(); Rebuild(); }, 12)];
 		}
-		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Go];
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[SNew(SBox).IsEnabled_Lambda([this]() { return !bNameBad; })[Go]];
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text(FText::FromString(TEXT("It downloads the map data, the ground's heights and aerial photos, builds the course, then gets it ready for the game - about 5 to 20 minutes, most of it the last step.")))];
 	}

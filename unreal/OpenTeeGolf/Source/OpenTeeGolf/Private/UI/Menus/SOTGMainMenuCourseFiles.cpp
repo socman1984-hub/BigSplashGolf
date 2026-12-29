@@ -17,6 +17,7 @@
 #include "App/OTGMods.h"
 #include "Async/Async.h"
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGBlockedNames.h"
 #include "App/OTGCourseFile.h"
 #include "App/OTGNetSubsystem.h"
 #include "App/OTGOnlineBackup.h"
@@ -131,12 +132,20 @@ bool SOTGMainMenu::ShareCourse(const FOTGCourseInfo& Info, FString& Where, FStri
 {
 	Why = WhyNoShare(Info);
 	if (!Why.IsEmpty()) return false;
+	if (UOTGCourseSubsystem* C = Courses(); C && C->NeedsName(Info.Id)) { AskName(Info.Id, false); return false; }
 	UOTGHelperSubsystem* H = Helper();
 	const TSharedPtr<FJsonObject> Out = otg::coursefile::Make(FPaths::Combine(H->SourcesDir(), Info.Id), Info.ExportDir, Info.Id, Info.Name, Info.Location, Info.Holes, true);
 	if (!Out.IsValid()) { Why = TEXT("Couldn't read the course's design"); return false; }
 	Out->SetStringField(TEXT("shared"), FDateTime::UtcNow().ToIso8601());
 	IFileManager::Get().MakeDirectory(*SharedDir(), true);
-	Where = FPaths::Combine(SharedDir(), Info.Id + ShareExt);
+	// (its folder here still has the name it was built under: one the game doesn't use doesn't go with it)
+	FString ShareId = Info.Id;
+	if (otg::names::Blocked(Info.Id.Replace(TEXT("_"), TEXT(" ")), otg::names::PlaceOf(H->SourcesDir(), Info.Id, Info.Location)))
+	{
+		ShareId = SafeId(Info.Name);
+		Out->SetStringField(TEXT("id"), ShareId);
+	}
+	Where = FPaths::Combine(SharedDir(), ShareId + ShareExt);
 	if (!WriteJson(Where, Out.ToSharedRef())) { Why = TEXT("Couldn't write the file in ") + otg::folders::Shown(TEXT("Shared")); return false; }
 	// (Why: what's said of it when it's saved)
 	if (otg::coursefile::HasHeights(Out)) Why = TEXT(" Your own lidar heights are in it, so your friend gets the same ground.");

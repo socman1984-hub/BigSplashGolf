@@ -460,6 +460,8 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 				{
 					FString Why;
 					SaveOnline();
+					// (one with a name the game doesn't use: another first, then Host again)
+					if (UOTGCourseSubsystem* C = Courses(); C && C->NeedsName(Setup.CourseId)) { HostProblem.Empty(); AskName(Setup.CourseId, false); return FReply::Handled(); }
 					HostProblem = X->Host(Setup, bOnlineTogether, OnlineMe(), OnlinePort, Why) ? FString() : Why;
 				}
 				Rebuild();

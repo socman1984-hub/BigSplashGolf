@@ -134,6 +134,8 @@ bool UOTGNetSubsystem::Host(const FOTGRoundSetup& InSetup, bool bInTogether, con
 		Why = TEXT("Pick a course on the Play page first: one built in the game or exported from the web version (not a course pack, the putt-putt or the range).");
 		return false;
 	}
+	// (the menu asks for another name first)
+	if (CS->NeedsName(Info.Id)) { Why = TEXT("This course needs another name before you host it."); return false; }
 	Listener = FTcpSocketBuilder(TEXT("OpenTeeGolf host")).AsNonBlocking().AsReusable().BoundToEndpoint(FIPv4Endpoint(FIPv4Address::Any, InPort)).Listening(8).Build();
 	if (!Listener)
 	{

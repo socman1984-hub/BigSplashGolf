@@ -85,6 +85,7 @@ void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const floa
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
 	BackupTick();
+	RenameTick();
 	// (the rows asked for their photos as they were drawn, the latest first: as many as fit in 8 ms a
 	// frame - a small cached file each, after the first time)
 	for (const double Until = FPlatformTime::Seconds() + 0.008; ThumbsWanted.Num() && FPlatformTime::Seconds() < Until;) PhotoOf(ThumbsWanted.Pop(), EPhoto::Thumb);
@@ -868,6 +869,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		+ SOverlay::Slot()[NoSceneryWindow()]
 		// starting a round with another one unfinished: carry on with that, or play the new one in its place
 		+ SOverlay::Slot()[UnfinishedWindow()]
+		// a course whose name the game doesn't use: another one first
+		+ SOverlay::Slot()[RenameWindow()]
 		// a new player's walk through the add-ons, or anyone's through the ones just added
 		+ SOverlay::Slot()[TourWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
@@ -878,6 +881,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	];
 	OnlineTest();
 	GuideTest();
+	RenameTest();
 	Rebuild();
 	TourOnStart();
 }

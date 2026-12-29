@@ -281,6 +281,17 @@ private:
 	TSharedRef<SWidget> UnfinishedCard();
 	TSharedRef<SWidget> UnfinishedWindow();
 	bool bUnfinishedAsking = false, bUnfinishedOk = false, bUnfinishedDiscard = false;
+	// A course whose name the game doesn't use (App/OTGBlockedNames.h): another asked for before it's played,
+	// shared or hosted, with some to pick from (SOTGMainMenuRename.cpp). bPlay: played once it has one
+	TSharedRef<SWidget> RenameWindow();
+	void AskName(const FString& Id, bool bPlay);
+	void RebuildRename();
+	void RenameTick();
+	void RenameTest();
+	TSharedPtr<SBox> RenameBox;
+	TSharedPtr<class SEditableTextBox> RenameText;
+	FString RenameId, RenameWhy;
+	bool bRenamePlays = false;
 	TSharedRef<SWidget> StartupWindow();   // (on start: an update offered, and downloaded, before the game)
 	TSharedRef<SWidget> DriverWindow();    // (on start: the graphics driver is out of date - App/OTGDriverCheck.h)
 	class UOTGUpdateSubsystem* Updater() const;

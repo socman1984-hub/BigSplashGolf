@@ -15,6 +15,7 @@
 #include "CoreMinimal.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
+#include "App/OTGBlockedNames.h"
 #include "UI/Builder/SOTGWorldMap.h"
 
 class SBox;
@@ -53,6 +54,8 @@ private:
 	void Search();
 	void Check();
 	void StartBuild();
+	bool NameBad(FString* Owner = nullptr) const;   // (one the game doesn't use: App/OTGBlockedNames.h)
+	otg::names::FPlace NamePlace() const;
 	// Choosing what to build: the map on the aerial photos with a box round the course - what's in it
 	// is built, a neighbouring course too - and how far the distant land reaches (Build opens it)
 	void OpenArea();
@@ -67,7 +70,8 @@ private:
 
 	TSharedPtr<SOTGWorldMap> Map;
 	TSharedPtr<SBox> Side, Lower;
-	FString NameDraft;
+	FString NameDraft, NameOwner;
+	bool bNameBad = false;
 	TSharedPtr<SEditableTextBox> SearchBox, NameBox;
 	TArray<FOTGMapCourse> Courses;        // (the world's, then what a search found)
 	TMap<int64, int32> ById;              // (osm id -> index in Courses)

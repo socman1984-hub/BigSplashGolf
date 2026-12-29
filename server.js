@@ -24,6 +24,7 @@ import { BUILDING_TYPES, REMOVED } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
+import { blockedName, renameText, suggestNames } from './lib/blockednames.js';
 import { isOwnTerrain, unpackHeights, gridTerrain } from './lib/sharedheights.js';
 import { listTerrainFiles, saveTerrainFile, addTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
@@ -1604,6 +1605,13 @@ const httpServer = http.createServer(async (req, res) => {
       const area = a.length === 4 ? { minlat: a[0], minlon: a[1], maxlat: a[2], maxlon: a[3] } : null;
       return json(res, await withForeground(() => checkCourse(url.searchParams.get('type'), id, (msg) => broadcast('check', { osmId: +id, msg }), area)));
     }
+    if (p === '/api/builder/name') {
+      // Whether a course can have this name (lib/blockednames.js): { ok, why, names: ones to offer instead }
+      const g = (k) => url.searchParams.get(k) || '';
+      const at = { osmType: g('type'), osmId: g('id') || null, mapName: g('map'), location: g('location') };
+      const bad = blockedName(g('name'), at), names = suggestNames(at);
+      return json(res, { ok: !bad, why: bad ? renameText(bad, []) : '', names });
+    }
     if (p === '/api/builder/build' && req.method === 'POST') {
       const b = await readBody(req);
       const jobId = Date.now().toString(36);
@@ -1629,6 +1637,9 @@ const httpServer = http.createServer(async (req, res) => {
       if (!f || !isEditable(f)) return json(res, { error: 'Only courses made with the builder can be edited' }, 403);
       const b = await readBody(req, 5e7);
       if (!b.course?.Holes) return json(res, { error: 'Missing course data' }, 400);
+      // (a new name: not one the game doesn't use. An old one already there doesn't stop the save: the game asks when it's played)
+      const was = readCourseData(f), bad = b.course.CourseName !== was.CourseName && blockedName(b.course.CourseName, was.GolfSimBuilder || {});
+      if (bad) return json(res, { error: renameText(bad, suggestNames({ ...(was.GolfSimBuilder || {}), location: was.Location })) }, 400);
       courseHistory.before(m[1]);
       fs.writeFileSync(f, JSON.stringify(b.course, null, 1));
       const rf = realFile(f);

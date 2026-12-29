@@ -516,10 +516,24 @@ void SOTGCourseBuilder::Check()
 	Rebuild();
 }
 
+otg::names::FPlace SOTGCourseBuilder::NamePlace() const
+{
+	if (!Courses.IsValidIndex(Picked)) return {};
+	const FOTGMapCourse& M = Courses[Picked];
+	return otg::names::PlaceOf(M.OsmType, M.OsmId, M.Name, M.Location);
+}
+
+bool SOTGCourseBuilder::NameBad(FString* Owner) const
+{
+	if (!Courses.IsValidIndex(Picked)) return false;
+	const FString Name = NameDraft.TrimStartAndEnd();
+	return otg::names::Blocked(Name.IsEmpty() ? Courses[Picked].Name : Name, NamePlace(), Owner);
+}
+
 void SOTGCourseBuilder::StartBuild()
 {
 	UOTGHelperSubsystem* H = Helper();
-	if (!H || !Courses.IsValidIndex(Picked) || H->ActiveFor(FString(), Courses[Picked].OsmId)) return;
+	if (!H || !Courses.IsValidIndex(Picked) || H->ActiveFor(FString(), Courses[Picked].OsmId) || NameBad()) return;
 	const FOTGMapCourse& M = Courses[Picked];
 	const FString Name = NameDraft.TrimStartAndEnd();
 	const FString Area = bChoosing && bAreaChanged && Map->HasArea() ? Map->GetArea().Param() : FString();
