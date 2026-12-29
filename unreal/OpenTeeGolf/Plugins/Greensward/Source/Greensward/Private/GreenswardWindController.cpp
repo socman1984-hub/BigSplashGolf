@@ -1,4 +1,4 @@
-// Copyright (c) 2026 the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
+// Copyright (c) 2026 the Big Splash Golf authors. MPL-2.0 (unreal/LICENSING.md).
 
 #include "GreenswardWindController.h"
 

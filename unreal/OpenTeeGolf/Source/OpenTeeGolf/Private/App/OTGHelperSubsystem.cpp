@@ -1,4 +1,5 @@
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGFolders.h"
 #include "App/OTGMods.h"
 #include "App/OTGOnlineBackup.h"
 
@@ -335,7 +336,7 @@ void UOTGHelperSubsystem::Launch()
 	else if (!bDev)
 	{
 		// (a release: the game's own folder may not be writable; courses' sources and downloads in Documents)
-		const FString Docs = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"));
+		const FString Docs = otg::folders::Documents();
 		FPlatformMisc::SetEnvironmentVar(TEXT("OTG_COURSES_DIR"), *FPaths::Combine(Docs, TEXT("CourseSources")));
 		FPlatformMisc::SetEnvironmentVar(TEXT("OTG_DATA_DIR"), *FPaths::Combine(Docs, TEXT("HelperData")));
 		FPlatformMisc::SetEnvironmentVar(TEXT("OTG_EXPORTS_DIR"), TEXT("-"));
@@ -695,7 +696,7 @@ FString UOTGHelperSubsystem::SourcesDir() const
 	bool bDev = false;
 	const FString Dir = HelperDir(&bDev);
 	if (bDev) return FPaths::Combine(Dir, TEXT("courses"));
-	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("CourseSources"));
+	return FPaths::Combine(otg::folders::Documents(), TEXT("CourseSources"));
 }
 
 bool UOTGHelperSubsystem::HasSource(const FString& CourseId) const
@@ -737,7 +738,7 @@ FString UOTGHelperSubsystem::AssistantPhotosDir(const FString& CourseName, const
 {
 	// (testing, -photosdir=<folder>: there, not in the player's Documents)
 	FString Root;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("photosdir="), Root) || Root.IsEmpty()) Root = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Course photos"));
+	if (!FParse::Value(FCommandLine::Get(), TEXT("photosdir="), Root) || Root.IsEmpty()) Root = FPaths::Combine(otg::folders::Documents(), TEXT("Course photos"));
 	const FString Course = FPaths::Combine(Root, CourseFolderName(CourseName));
 	return Thing.TrimStartAndEnd().IsEmpty() ? Course : FPaths::Combine(Course, ThingFolderName(Thing));
 }
@@ -786,7 +787,7 @@ FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& Cours
 		for (FString* P : { &Photos, &Mod }) { FPaths::NormalizeFilename(*P); FPaths::CollapseRelativeDirectories(*P); }
 		const FString Course = CourseName.IsEmpty() ? FString(TEXT("my course")) : CourseName, What3D = Thing.TrimStartAndEnd().IsEmpty() ? FString(TEXT("what my photos show")) : Thing.TrimStartAndEnd();
 		return FString::Printf(TEXT("Build this in Blender from my photos and put it on %s in Big Splash Golf: %s\n\n"), *Course, *What3D)
-			+ FString::Printf(TEXT("My photos are attached to this message or in this folder: %s\nUse only those, and look at them all first. The folders beside it are for other things I've asked for. If you can't see any, or don't have both the openteegolf and the blender tools, stop and tell me.\n\n"), *Photos)
+			+ FString::Printf(TEXT("My photos are attached to this message or in this folder: %s\nUse only those, and look at them all first. The folders beside it are for other things I've asked for. If you can't see any, or don't have both the Big Splash Golf and the Blender tools, stop and tell me.\n\n"), *Photos)
 			+ TEXT("1. Find it on the course with get_course and view_course_area: where its middle is, which way its front faces, and its width and depth in metres from the aerial photo. Work out its heights from the photos. If you can't tell where it goes, ask me.\n")
 			+ TEXT("2. Show me with mark_spot, tell me to check the little map in the game, and wait. When I say I've checked it, read my answer in get_course (spots) and use that place and direction.\n")
 			+ TEXT("3. Build it in Blender in a new scene, leaving anything I have open alone. Work in metres at its real size, with its middle at the origin, its base at height 0 and its front facing -Y. Keep it under 100,000 triangles and its pictures at 2048 pixels or less. Don't model trees or the ground.\n")
@@ -807,8 +808,8 @@ FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& Cours
 	if (What == 0)
 		// (the options last: --env takes every word up to the next option, the server's name too if it
 		// comes after, and PowerShell may drop a bare -- on its way to a script)
-		return FString::Printf(TEXT("claude mcp add openteegolf \"%s\" \"%s\" --transport stdio --scope user --env \"OTG_COURSES_DIR=%s\" --env \"OTG_GAME_COURSES=%s\" --env \"OTG_MODS_DIR=%s\""), *Node, *Script, *Courses, *Game, *Mods);
-	return FString::Printf(TEXT("{\n  \"mcpServers\": {\n    \"openteegolf\": {\n      \"command\": \"%s\",\n      \"args\": [\"%s\"],\n      \"env\": {\n        \"OTG_COURSES_DIR\": \"%s\",\n        \"OTG_GAME_COURSES\": \"%s\",\n        \"OTG_MODS_DIR\": \"%s\"\n      }\n    }\n  }\n}\n"), *Node, *Script, *Courses, *Game, *Mods);
+		return FString::Printf(TEXT("claude mcp add bigsplashgolf \"%s\" \"%s\" --transport stdio --scope user --env \"OTG_COURSES_DIR=%s\" --env \"OTG_GAME_COURSES=%s\" --env \"OTG_MODS_DIR=%s\""), *Node, *Script, *Courses, *Game, *Mods);
+	return FString::Printf(TEXT("{\n  \"mcpServers\": {\n    \"bigsplashgolf\": {\n      \"command\": \"%s\",\n      \"args\": [\"%s\"],\n      \"env\": {\n        \"OTG_COURSES_DIR\": \"%s\",\n        \"OTG_GAME_COURSES\": \"%s\",\n        \"OTG_MODS_DIR\": \"%s\"\n      }\n    }\n  }\n}\n"), *Node, *Script, *Courses, *Game, *Mods);
 }
 
 // Where the helper keeps its downloads and the queue (as Launch tells it)
@@ -818,7 +819,7 @@ FString UOTGHelperSubsystem::DataDir() const
 	bool bDev = false;
 	const FString Dir = HelperDir(&bDev);
 	if (bDev) return FPaths::Combine(Dir, TEXT("data"));
-	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("HelperData"));
+	return FPaths::Combine(otg::folders::Documents(), TEXT("HelperData"));
 }
 
 void UOTGHelperSubsystem::LoadSource(const FString& CourseId, TFunction<void(TSharedPtr<FJsonObject>, TSharedPtr<FJsonObject>, const FString&)> Done)

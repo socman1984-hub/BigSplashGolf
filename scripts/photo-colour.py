@@ -5,8 +5,8 @@ colour over the photo's, per channel, value / 160, 512 px over photo.jpg's area.
     python scripts/photo-colour.py <course id> [<course id> ...]
     python scripts/photo-colour.py --all
 
-Reads the export from Documents/OpenTeeGolf/Courses/<id> and the Sentinel-2 tiles the web game
-downloaded with the course (<id>/<id>.sat/s2_14_*.jpg in Documents/OpenTeeGolf/CourseSources, where the
+Reads the export from Documents/Big Splash Golf/Courses/<id> and the Sentinel-2 tiles the web game
+downloaded with the course (<id>/<id>.sat/s2_14_*.jpg in Documents/Big Splash Golf/CourseSources, where the
 game's helper builds, or the web game's courses/). A course without them is skipped.
 """
 import json
@@ -18,9 +18,11 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GAME = os.path.join(os.path.expanduser('~'), 'Documents', 'OpenTeeGolf', 'Courses')
+# (the game's folder in Documents: the old name's if it's there, as OTGFolders.h has it)
+DOCS = next((d for d in (os.path.join(os.path.expanduser('~'), 'Documents', n) for n in ('OpenTeeGolf', 'Big Splash Golf')) if os.path.isdir(d)), '')
+GAME = os.path.join(DOCS, 'Courses')
 # (where a course's downloads are: the game's helper builds in CourseSources, the web game in courses/)
-SOURCES = [os.path.join(os.path.expanduser('~'), 'Documents', 'OpenTeeGolf', 'CourseSources'), os.path.join(ROOT, 'courses')]
+SOURCES = [os.path.join(DOCS, 'CourseSources'), os.path.join(ROOT, 'courses')]
 SIDE, BLUR_M, ZOOM = 512, 30, 14
 
 

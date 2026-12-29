@@ -1,4 +1,4 @@
-// OpenTeeGolf ball physics in C++: the game's public/js/openfairway.js and public/js/physics.js,
+// Big Splash Golf ball physics in C++: the game's public/js/openfairway.js and public/js/physics.js,
 // line for line, so a shot plays the same in the Unreal game as in the web version. Plain C++17
 // with no Unreal types: the game and the parity test (unreal/tests/physics) build the same files.
 //

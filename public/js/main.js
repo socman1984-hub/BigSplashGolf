@@ -113,7 +113,7 @@ $('update-now').onclick = async () => {
   const poll = async () => {
     const v = await fetch('/api/version').then((x) => x.json()).catch(() => null);
     if (v?.version === u.latest) return location.reload();
-    if (Date.now() - t0 > 180000) { $('update-sub').textContent = 'Taking longer than expected. If the game window closed, start it again with "Start OpenTeeGolf".'; return; }
+    if (Date.now() - t0 > 180000) { $('update-sub').textContent = 'Taking longer than expected. If the game window closed, start it again with "Start Big Splash Golf".'; return; }
     setTimeout(poll, 1500);
   };
   setTimeout(poll, 3000);
@@ -745,7 +745,7 @@ $('btn-start').onclick = async () => {
 
 // From a course's card: load the course to its first tee out of sight, export it for Unreal (as
 // Ctrl+Shift+U does) and back to the menu. The server writes the export to the Unreal game's
-// courses folder (Documents\OpenTeeGolf\Courses\<id>\), and the game builds the course from it
+// courses folder (Documents\Big Splash Golf\Courses\<id>\), and the game builds the course from it
 // when it's opened: nothing to build here, no Unreal Editor needed.
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -927,7 +927,7 @@ async function exportToUnreal(c) {
   ue.el.classList.add('finished');
   ue.el.querySelector('.ue-title').textContent = `${c.name} is ready for Unreal`;
   helperReport('done', `Exported in ${mmss(Math.round((Date.now() - ue.t0) / 1000))}`, true);
-  ue.el.querySelector('.ue-now').textContent = `Exported in ${mmss(Math.round((Date.now() - ue.t0) / 1000))}. Open the Big Splash Golf Unreal game and pick it under Play (restart the game if it's already open). It's kept in Documents\\OpenTeeGolf\\Courses.`;
+  ue.el.querySelector('.ue-now').textContent = `Exported in ${mmss(Math.round((Date.now() - ue.t0) / 1000))}. Open the Big Splash Golf Unreal game and pick it under Play (restart the game if it's already open). It's kept with the game's other courses, in your Documents folder.`;
   ueButtons([['Back to the menu', ueClose, true]]);
   ueDraw();
 }

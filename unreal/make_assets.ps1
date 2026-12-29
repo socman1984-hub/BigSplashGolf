@@ -1,11 +1,11 @@
-# The OpenTeeGolf Unreal game's own assets (make_game_assets.py: the rain, and what exported courses
+# The Big Splash Golf Unreal game's own assets (make_game_assets.py: the rain, and what exported courses
 # are built with at run time - the ground and turf materials, turf patches, boulders, water, the
 # tree stand-ins and the template level L_Course), made headless in the game project.
 #
 #   powershell -ExecutionPolicy Bypass -File unreal/make_assets.ps1
 #
 # make_release.ps1 runs it first. Courses aren't built here: the game builds each one when it's
-# opened, from the folder the web version's Export to Unreal writes (Documents\OpenTeeGolf\Courses).
+# opened, from the folder the web version's Export to Unreal writes (Documents\Big Splash Golf\Courses).
 
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path

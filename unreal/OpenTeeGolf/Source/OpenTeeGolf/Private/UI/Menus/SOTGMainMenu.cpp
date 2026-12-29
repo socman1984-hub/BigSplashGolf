@@ -2,6 +2,7 @@
 // public/index.html and players-menu.js.)
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGFolders.h"
 #include "App/OTGOnlineBackup.h"
 #include "App/OTGAddOns.h"
 #include "Round/OTGShotRecord.h"
@@ -1399,7 +1400,7 @@ TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 			];
 	}
 	if (!bEditor) return SNullWidget::NullWidget;
-	return SNew(SBox).ToolTipText(FText::FromString(TEXT("The editor works from what a course was built from (its OpenStreetMap data and photos), kept in Documents\\OpenTeeGolf\\CourseSources. Courses built in the game are there; this one was made elsewhere (the web version).")))
+	return SNew(SBox).ToolTipText(FText::FromString(TEXT("The editor works from what a course was built from (its OpenStreetMap data and photos), kept in ") + otg::folders::Shown(TEXT("CourseSources")) + TEXT(". Courses built in the game are there; this one was made elsewhere (the web version).")))
 		[Para(TEXT("Made with the web version: edit it there"), 12, Dim)];
 }
 

@@ -1,6 +1,7 @@
 // See OTGBiomes.h.
 
 #include "World/OTGBiomes.h"
+#include "App/OTGFolders.h"
 
 #include "Course/OTGCourseData.h"
 
@@ -207,7 +208,7 @@ bool FOTGBiome::FromJson(const TSharedPtr<FJsonObject>& O, FOTGBiome& Out)
 
 FString OTGLibrary::Dir()
 {
-	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Library"));
+	return FPaths::Combine(otg::folders::Documents(), TEXT("Library"));
 }
 
 FString OTGLibrary::FreeName(const FString& Base, const TArray<FString>& Taken)

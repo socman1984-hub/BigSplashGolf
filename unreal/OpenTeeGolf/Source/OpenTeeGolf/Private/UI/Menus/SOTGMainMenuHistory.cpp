@@ -8,6 +8,7 @@
 // The charts are drawn here (Slate leaf widgets), as the Saved shots page's sketch.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGFolders.h"
 #include "App/OTGAddOns.h"
 #include "Round/OTGGameHistory.h"
 #include "Widgets/Layout/SWrapBox.h"
@@ -587,7 +588,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
-			SNew(SBox).IsEnabled(Shown.Num() > 0).ToolTipText(FText::FromString(TEXT("The rounds in the list, as filtered by player and course, saved in Documents\\OpenTeeGolf\\Exports")))
+			SNew(SBox).IsEnabled(Shown.Num() > 0).ToolTipText(FText::FromString(TEXT("The rounds in the list, as filtered by player and course, saved in ") + otg::folders::Shown(TEXT("Exports"))))
 			[Button(FString::Printf(TEXT("Export %d round%s"), Shown.Num(), Shown.Num() == 1 ? TEXT("") : TEXT("s")), [this, Shown]() { ExportHistory(Shown, HistoryExportKind, HistoryExportNote); Rebuild(); }, 13)]
 		]
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Para(HistoryExportNote, 12, Dim)];

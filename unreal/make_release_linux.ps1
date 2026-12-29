@@ -1,4 +1,4 @@
-# The OpenTeeGolf Unreal game as a release for Linux (x86-64): dist\OpenTeeGolf-Unreal-<version>-linux-x64.tar.gz
+# The Big Splash Golf Unreal game as a release for Linux (x86-64): dist\BigSplashGolf-Unreal-<version>-linux-x64.tar.gz
 # Unpack it anywhere and run ./OpenTeeGolf.sh. Made here on Windows by cross-compiling.
 #
 #   powershell -ExecutionPolicy Bypass -File unreal\make_release_linux.ps1
@@ -51,7 +51,7 @@ if (-not $SkipBuild) {
 }
 
 # ---- the release folder
-$name = "OpenTeeGolf-Unreal-$version-linux-x64"
+$name = "BigSplashGolf-Unreal-$version-linux-x64"
 $dist = Join-Path $Root 'dist'
 $stage = Join-Path $dist $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
@@ -59,7 +59,7 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item -Recurse (Join-Path $out 'Linux\*') $stage
 Copy-Item (Join-Path $Here 'release\README.txt'), (Join-Path $Here 'release\NOTICE.md'), (Join-Path $Here 'release\WHATS_NEW.md') $stage
 # (the game's licence, MPL 2.0; the course helper's, GPL v3, goes in Helper\ with it)
-Copy-Item (Join-Path $Here 'LICENSE') (Join-Path $stage 'LICENSE-OpenTeeGolf.txt')
+Copy-Item (Join-Path $Here 'LICENSE') (Join-Path $stage 'LICENSE-BigSplashGolf.txt')
 
 # ---- the Garmin R10 and Square Golf bridges: their Linux builds (lib/bridges.js: pinned, checked)
 Push-Location $Root
@@ -79,10 +79,10 @@ Copy-Item (Join-Path $Root 'vendor\allsquare\home-club-codes.patch') (Join-Path 
 # ---- the course helper: the web version's server (as package-win.ps1 stages it), with Linux's Node.js
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\package-win.ps1') -NoZip -NodeVersion $NodeVersion
 if ($LASTEXITCODE -ne 0) { throw 'Staging the course helper failed.' }
-$web = Join-Path $dist "OpenTeeGolf-$version-win-x64"
+$web = Join-Path $dist "BigSplashGolf-$version-win-x64"
 $helperOut = Join-Path $stage 'Helper'
 New-Item -ItemType Directory -Force $helperOut | Out-Null
-Get-ChildItem $web | Where-Object { $_.Name -notin @('bridges', 'test', 'courses', 'node', 'Start OpenTeeGolf.bat') } | ForEach-Object { Copy-Item -Recurse $_.FullName $helperOut }
+Get-ChildItem $web | Where-Object { $_.Name -notin @('bridges', 'test', 'courses', 'node', 'Start Big Splash Golf.bat') } | ForEach-Object { Copy-Item -Recurse $_.FullName $helperOut }
 # (Node.js for Linux, checked against the official checksums; the game looks for Helper/node/node)
 $cache = Join-Path $dist 'cache'
 New-Item -ItemType Directory -Force $cache | Out-Null

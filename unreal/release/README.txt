@@ -6,7 +6,7 @@ Golf on real courses with your launch monitor, in Unreal Engine 5.
 Starting
 --------
 Run BigSplashGolf-Setup-<version>.exe (no admin needed; if Windows says it protected your PC, choose
-More info, Run anyway), or unzip the game anywhere and double-click OpenTeeGolf.exe. On its first
+More info, Run anyway), or unzip the game anywhere and double-click Big Splash Golf.exe. On its first
 start the game downloads its scenery (about 3 GB) and restarts once. After that it keeps itself up
 to date: when it starts it checks for a new version and downloads only what changed (Settings >
 Updates to check now). (If Windows says a DLL such as VCRUNTIME140 or MSVCP140 is missing,
@@ -163,14 +163,15 @@ Grass biomes and forests: Course builder > Grass biomes (or Forests) is a studio
 together into a "biome" - which tall grasses and wildflowers, how many, how tall, in what patches,
 what colour - or trees into a forest - which species and how many of each, drawn as which model,
 how tall, how close, and the grass under them. A plot beside it shows it as you change it (drag to
-look round, the wheel to come closer). Save keeps it for every course (Documents\OpenTeeGolf\
+look round, the wheel to come closer). Save keeps it for every course (Documents\Big Splash Golf\
 Library). Then in the course editor: Tall grass > Grass biomes gives all a course's tall grass one,
 or areas you draw their own (the rough stays as it is); Trees > Forests - Mark a forest (click inside
 a group of trees) or Draw one, then make it thicker or thinner (up to three times as many), its
 trees bigger or smaller, or give it a forest from the studio (its species, planted out to its
 spacing). They're in the game the next time the course is played: no export needed. "Courses you've built" exports one again, brings it up to date from
-OpenStreetMap, or deletes it. Built courses go in Documents\OpenTeeGolf\Courses, their
-sources in Documents\OpenTeeGolf\CourseSources. The first time a course is opened the game builds
+OpenStreetMap, or deletes it. Built courses go in Documents\Big Splash Golf\Courses, their
+sources in Documents\Big Splash Golf\CourseSources (Documents\OpenTeeGolf if you first played
+before version 0.46.2). The first time a course is opened the game builds
 it (a loading screen shows how far along it is: under a minute for most courses). Courses exported
 from the web version of Big Splash Golf (Export to Unreal) still work too.
 
@@ -192,6 +193,6 @@ built the course with your own lidar, its heights are in the file. Or copy the c
 their Courses folder.
 
 Big Splash Golf is free software. The game is under the Mozilla Public License 2.0
-(LICENSE-OpenTeeGolf.txt) and the course helper under the GNU GPL v3 (Helper/LICENSE). Their source
+(LICENSE-BigSplashGolf.txt) and the course helper under the GNU GPL v3 (Helper/LICENSE). Their source
 code is at https://github.com/socman1984-hub/BigSplashGolf
 Third-party software, assets and the course data are listed in NOTICE.md.

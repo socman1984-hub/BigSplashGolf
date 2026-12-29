@@ -1,11 +1,12 @@
 // The History page's export (see SOTGMainMenu.h): the rounds shown (as filtered by player and course)
-// written to Documents\OpenTeeGolf\Exports in the format picked -
+// written to Documents\Big Splash Golf\Exports in the format picked -
 //  - shots (CSV): a row a shot, the launch monitor's numbers and how it went - for a spreadsheet
 //  - scorecards (CSV): a row a player a hole
 //  - everything (JSON): each round whole, its holes, scores, shots and their flights
 // Distances in yards and metres both, speeds in mph; a number the launch monitor didn't send is left empty.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGFolders.h"
 #include "Round/OTGHistory.h"
 
 #include "HAL/FileManager.h"
@@ -178,12 +179,12 @@ FString SOTGMainMenu::HistoryExportLabel(const FString& K)
 	return TEXT("Every shot (CSV, spreadsheets)");
 }
 
-// The rounds given (newest first), in the format picked, to Documents\OpenTeeGolf\Exports - the folder
+// The rounds given (newest first), in the format picked, to Documents\Big Splash Golf\Exports - the folder
 // opened on the file
 bool SOTGMainMenu::ExportHistory(const TArray<otg::history::FSaved>& Rounds, const FString& Kind, FString& Note)
 {
 	if (!Rounds.Num()) { Note = TEXT("No rounds to export"); return false; }
-	const FString Dir = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Exports"));
+	const FString Dir = FPaths::Combine(otg::folders::Documents(), TEXT("Exports"));
 	IFileManager::Get().MakeDirectory(*Dir, true);
 	const FString Stamp = FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H%M"));
 	FString File, Text;
@@ -206,7 +207,7 @@ bool SOTGMainMenu::ExportHistory(const TArray<otg::history::FSaved>& Rounds, con
 	// (CSV with a byte-order mark, so a spreadsheet reads its names' accents right)
 	if (!FFileHelper::SaveStringToFile(Text, *File, Kind == TEXT("json") ? FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM : FFileHelper::EEncodingOptions::ForceUTF8))
 	{
-		Note = TEXT("Couldn't write the file in Documents\\OpenTeeGolf\\Exports");
+		Note = TEXT("Couldn't write the file in ") + otg::folders::Shown(TEXT("Exports"));
 		return false;
 	}
 	if (!FParse::Param(FCommandLine::Get(), TEXT("historytest"))) FPlatformProcess::ExploreFolder(*File);

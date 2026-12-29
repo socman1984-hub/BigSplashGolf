@@ -1,5 +1,5 @@
 // Mods: players' own pictures in place of the game's, and their own buildings and objects to put on a
-// course. Each is a folder in Documents/OpenTeeGolf/Mods with pictures named for what they replace
+// course. Each is a folder in Documents/Big Splash Golf/Mods with pictures named for what they replace
 // (ball.png, flag.png, fairway.jpg...: Parts), models in folders called buildings, objects, trees and grass (.glb:
 // Things), and if it likes a mod.json with its name, author, what it is, and more about its models.
 // Nothing in a mod runs: it's only pictures and models, read as a course or the range loads. Turned on and off on the main menu's Mods page (Add-ons > Mods).

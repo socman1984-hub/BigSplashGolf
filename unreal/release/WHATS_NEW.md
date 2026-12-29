@@ -1,7 +1,7 @@
 # What's new in Big Splash Golf for Unreal Engine
 
 The newest version first. The game shows this on its What's new page. make_release.ps1 copies it next to
-OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
+the game, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it, one line each:
 "- [New] **A short title.** What it does and where to find it." The label is New, Improved, Fixed or News
 (about the game itself). Keep a title to a few words and the rest to two or three short sentences. The game
@@ -16,6 +16,8 @@ and GitHub put them in order by label. The newest version should have a title on
 - [New] **Build the real clubhouse from your photos.** Claude can turn your photos into a 3D model with Blender, which is free, and put it on your course. A little map shows where it thinks the building goes, and you can move it before it starts. Open How to and pick Build something from your photos: it takes you through it and copies what to paste. The course editor's AI assistant tab has the request too.
 - [Fixed] **Connecting Claude Code.** Newer versions of Claude Code refused the command the game copied. Copy it again from How to or the course editor's AI assistant tab. The assistant also finds your courses and mods now if you keep them somewhere else, or if Documents is on OneDrive.
 - [Improved] **Your own lidar goes with a shared course.** If you built a course with your own lidar heights, Share this course now puts them in the file, so your friend gets the same ground as you. You both need this version. Share it again if you sent one before.
+- [Improved] **A new icon, and Big Splash Golf folders.** The game has its splash icon now. If you're new, your courses go in a Big Splash Golf folder in Documents. If you already play, everything stays in the folder it's in.
+- [News] **The assistant's name changed.** The command and settings the game copies for Claude now call it bigsplashgolf. If you connected Claude before, it still works and you don't need to do anything.
 
 ## 0.46.1 - 28 December 2026
 - [New] **New menus.** The main menu has a new look: flick through your courses by photo, mark favorites, then press Quick play or Set up round. In a round, Esc opens a matching menu, and Finish hole shows the score it will record first. If you prefer the old look, press Classic menus on the Play page, or change Menu style in Settings > Game > Display.
@@ -63,7 +65,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Fixed] **No more black tufts in the tall grass.** On courses colored from the aerial photo, clumps of wild grass looked almost black from some sides. They are now the same straw color all the way round.
 
 ## 0.46.0 - 24 December 2026
-- [News] **The game is now called Big Splash Golf.** It was OpenTeeGolf, a name already used elsewhere. Your courses, players, settings and rounds stay where they are, and it still updates itself. The website and downloads are at https://socman1984-hub.github.io/BigSplashGolf/
+- [News] **The game is now called Big Splash Golf.** Its old name was already used elsewhere. Your courses, players, settings and rounds stay where they are, and it still updates itself. The website and downloads are at https://socman1984-hub.github.io/BigSplashGolf/
 - [News] **A new license.** The game is now under the Mozilla Public License 2.0, which suits a game made with Unreal Engine. The course helper stays under the GNU GPL v3. It's all still free and open source.
 - [New] **Buildings, fences, roads and train tracks.** Press R during a round and open the new Structures tab to place houses, barns, shops and more, or draw a fence, a road or a track. The course editor's Buildings, roads tab does the same on the map. The ball bounces off what you build.
 - [New] **Randomize a building's look.** Each press gives it new walls, roof, windows and colors. You can also set its style and size, turn it, move it, or change it into another kind of building.
@@ -404,7 +406,7 @@ and GitHub put them in order by label. The newest version should have a title on
 ## 0.25.0 - 25 November 2026
 - [New] **Grass biomes.** In New course > Grass biomes, mix the tall grasses, wildflowers, heather and ferns into your own "biome" (how many of each, how tall, in what patches, what colour) and see it grow on a preview plot as you change it. Five come ready made: heathland, wildflower meadow, links dunes, woodland floor and the game's own tall grass.
 - [New] **Forests.** In New course > Forests, mix tree species into a forest (how many of each, drawn as which model, how tall, how close, and the grass under them), with a live preview. Four come ready made.
-- [Improved] Your biomes and forests are kept for every course, in Documents\OpenTeeGolf\Library.
+- [Improved] Your biomes and forests are kept for every course, in the game's Library folder in Documents.
 - [New] In the course editor, give a course's tall grass a biome, or draw areas with their own (the rough stays one even colour).
 - [New] In the course editor, click inside a group of trees to mark it as a forest (or draw one), then make it thicker or thinner, its trees bigger or smaller, or give it one of your forests. It's in the game the next time you play the course: no rebuild needed.
 

@@ -1,8 +1,8 @@
-# Builds the portable Windows release: dist\OpenTeeGolf-<version>-win-x64.zip
-# The zip carries its own Node.js, so players just unzip and double-click "Start OpenTeeGolf.bat".
+# Builds the portable Windows release: dist\BigSplashGolf-<version>-win-x64.zip
+# The zip carries its own Node.js, so players just unzip and double-click "Start Big Splash Golf.bat".
 #
 # Usage (from the project folder):  powershell -ExecutionPolicy Bypass -File scripts\package-win.ps1 [-NodeVersion 24.19.0] [-NoZip]
-# -NoZip: only the folder (dist\OpenTeeGolf-<version>-win-x64), for the Unreal release's course
+# -NoZip: only the folder (dist\BigSplashGolf-<version>-win-x64), for the Unreal release's course
 # helper (unreal\make_release.ps1)
 param([string]$NodeVersion = '24.19.0', [switch]$NoZip)
 $ErrorActionPreference = 'Stop'
@@ -10,14 +10,14 @@ $ProgressPreference = 'SilentlyContinue'
 
 $root = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
-$name = "OpenTeeGolf-$version-win-x64"
+$name = "BigSplashGolf-$version-win-x64"
 $dist = Join-Path $root 'dist'
 $stage = Join-Path $dist $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
 # App files (no courses, imagery or caches: every player builds their own)
-foreach ($item in 'server.js', 'mcp-stdio.js', 'package.json', 'LICENSE', 'NOTICE.md', 'README.md', 'Start OpenTeeGolf.bat', 'lib', 'public', 'test') {
+foreach ($item in 'server.js', 'mcp-stdio.js', 'package.json', 'LICENSE', 'NOTICE.md', 'README.md', 'Start Big Splash Golf.bat', 'lib', 'public', 'test') {
   Copy-Item -Recurse (Join-Path $root $item) $stage
 }
 New-Item -ItemType Directory -Force (Join-Path $stage 'courses') | Out-Null

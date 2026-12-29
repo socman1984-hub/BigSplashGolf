@@ -16,7 +16,7 @@ card (next to Edit; courses built from OpenStreetMap only). It loads the course 
 out of sight and exports it, behind an export screen (the stages ticked off, one progress bar, what
 it's doing, and a random fact every 12 seconds from `public/js/facts.js`). The server writes the
 export to `exports/<course id>/` and to the Unreal game's courses folder,
-`Documents\OpenTeeGolf\Courses\<course id>\`. That's all: the game builds the course itself
+`Documents\Big Splash Golf\Courses\<course id>\`. That's all: the game builds the course itself
 when it's opened (section 5). Nothing is built in the Unreal Editor, and courses never go in git.
 
 By hand:
@@ -130,7 +130,7 @@ Everything the golf needs runs inside the game, in C++.
   through the JS and the C++ on that data (they must agree), and says how far the ball finishes from
   where the web game's own course puts it.
 - Courses at run time: the game lists every folder with a `play.json` in its courses folder
-  (`Documents\OpenTeeGolf\Courses`; Settings > Courses folder, `CoursesFolder=` under
+  (`Documents\Big Splash Golf\Courses`; Settings > Courses folder, `CoursesFolder=` under
   `[Big Splash Golf]` in `GameUserSettings.ini`, or `-courses=<folder>` on the command line). Opening one
   reads its play data (`UOTGCourseData::LoadFromExport`) and opens the template level
   `/Game/OpenTeeGolf/Game/L_Course` (sky, sun, fog, clouds), where `AOTGRuntimeCourse` builds the
@@ -223,7 +223,7 @@ Everything the golf needs runs inside the game, in C++.
   grasses, Megascans and KiteDemo plants: on or off, how many, height and its spread, patches,
   cover, colour); a forest preset (`FOTGForestPreset`, `OTGTreeDesign.h`) is species with shares
   and models, a height range, trees a hectare and the biome under them. Both are kept in the
-  library, `Documents\OpenTeeGolf\Library\Biomes` and `\Forests` (a .json each; five biomes and four
+  library, `Documents\Big Splash Golf\Library\Biomes` and `\Forests` (a .json each; five biomes and four
   forests made the first time it's opened). The studio shows the one being made on a plot of its
   own as it changes (`AOTGPreviewStage`: in the menu's level, the course's own code -
   `AOTGRuntimeCourse::BuildPreview`, a 64 m square of flat ground, a round of tall grass in it,
@@ -302,7 +302,7 @@ Everything the golf needs runs inside the game, in C++.
   profile each time), which reports how far it is; the game asks twice a second. In a development
   copy it uses the repository's own `courses` folder and Node; a release carries it in `Helper\`
   with its own Node.js (`make_release.ps1` stages it with `scripts/package-win.ps1 -NoZip`) and
-  keeps the courses' sources and downloads in `Documents\OpenTeeGolf\CourseSources` and
+  keeps the courses' sources and downloads in `Documents\Big Splash Golf\CourseSources` and
   `HelperData`. `FOTGCourseSource` reads a course's source as the web editor does and saves it
   through the helper (the same body as the editor's Save). Console: `OTG.Helper.Start`, `.Status`,
   `.Search <words>`, `.Check <way|relation> <id>`, `.Build <way|relation> <id> [name]`,
@@ -560,7 +560,7 @@ Everything the golf needs runs inside the game, in C++.
   window icon `Build/Windows/Application.ico`). It then adds the Garmin R10 and Square Golf
   bridges (`bridges/`, beside the game, where it looks for them) with their licences, a player
   README and the game's notices (`release/README.txt`, `release/NOTICE.md`) and the licence (`LICENSE`, MPL 2.0),
-  into `dist/OpenTeeGolf-Unreal-<version>-win-x64.zip`. Unzip anywhere and run `OpenTeeGolf.exe`
+  into `dist/BigSplashGolf-Unreal-<version>-win-x64.zip`. Unzip anywhere and run `Big Splash Golf.exe`
   (a PC without the Visual C++ runtime needs Microsoft's redistributable; the player README says
   where). The Shipping game keeps its saves in `%LOCALAPPDATA%\OpenTeeGolf\Saved`. Before sharing
   it, read `release/NOTICE.md`:

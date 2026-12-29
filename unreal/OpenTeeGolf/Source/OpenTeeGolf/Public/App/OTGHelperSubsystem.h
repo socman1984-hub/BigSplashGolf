@@ -1,4 +1,4 @@
-// The course helper: OpenTeeGolf's Node server (server.js, lib/helper.js) run hidden by the game,
+// The course helper: Big Splash Golf's Node server (server.js, lib/helper.js) run hidden by the game,
 // which finds, builds and edits courses through it. It downloads the map data, heights and aerial
 // photos, builds the course's source files (courses/<id>/<id>.course.json, .real.json, .sat/), and
 // exports a course to the game's courses folder (headless Edge or Chrome running the web game's
@@ -7,7 +7,7 @@
 //
 // Where it is: -helper=<folder>, else OTG_HELPER_DIR, else the repository round the project (a
 // development copy: courses in its courses folder, as the web version keeps them), else Helper\
-// next to the game (a release: courses' sources in Documents\OpenTeeGolf\CourseSources). Node:
+// next to the game (a release: courses' sources in Documents\Big Splash Golf\CourseSources). Node:
 // <helper>\node\node.exe (on Linux <helper>/node/bin/node), else node on the PATH.
 //
 // Console: OTG.Helper.Start, OTG.Helper.Status, OTG.Helper.Search <words>, OTG.Helper.Check
@@ -121,7 +121,7 @@ public:
 	void LoadSource(const FString& CourseId, TFunction<void(TSharedPtr<FJsonObject> Course, TSharedPtr<FJsonObject> Real, const FString& Error)> Done);
 	// Save it (the body the web editor's Save sends: FOTGCourseSource::SaveBody)
 	void SaveSource(const FString& CourseId, TSharedRef<FJsonObject> Body, FDone Done);
-	// Where the helper keeps the courses' sources (what the editor edits: Documents/OpenTeeGolf/
+	// Where the helper keeps the courses' sources (what the editor edits: Documents/Big Splash Golf/
 	// CourseSources, or a development copy's courses folder), and whether a course has one there
 	FString SourcesDir() const;
 	bool HasSource(const FString& CourseId) const;

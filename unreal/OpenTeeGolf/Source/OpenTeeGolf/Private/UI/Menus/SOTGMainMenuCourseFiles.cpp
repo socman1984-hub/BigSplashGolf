@@ -12,6 +12,7 @@
 // and puts it in the game.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGFolders.h"
 #include "App/OTGModPack.h"
 #include "App/OTGMods.h"
 #include "Async/Async.h"
@@ -44,7 +45,7 @@ namespace
 	const TCHAR* ShareExt = TEXT(".otgcourse");
 	// (-shareddir=<folder>: the tests' own, and only that one looked in)
 	bool TestSharedDir(FString& Dir) { return FParse::Value(FCommandLine::Get(), TEXT("shareddir="), Dir) && !Dir.IsEmpty(); }
-	FString SharedDir() { FString T; return TestSharedDir(T) ? T : FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Shared")); }
+	FString SharedDir() { FString T; return TestSharedDir(T) ? T : FPaths::Combine(otg::folders::Documents(), TEXT("Shared")); }
 	FString DownloadsDir() { return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserDir(), TEXT(".."), TEXT("Downloads"))); }
 
 	TSharedPtr<FJsonObject> ReadJsonObject(const FString& File) { return otg::coursefile::Read(File); }
@@ -125,7 +126,7 @@ FString SOTGMainMenu::WhyNoShare(const FOTGCourseInfo& Info) const
 	return FString();
 }
 
-// The course as one small file in Documents\OpenTeeGolf\Shared (Where), the folder opened on it
+// The course as one small file in Documents\Big Splash Golf\Shared (Where), the folder opened on it
 bool SOTGMainMenu::ShareCourse(const FOTGCourseInfo& Info, FString& Where, FString& Why)
 {
 	Why = WhyNoShare(Info);
@@ -136,7 +137,7 @@ bool SOTGMainMenu::ShareCourse(const FOTGCourseInfo& Info, FString& Where, FStri
 	Out->SetStringField(TEXT("shared"), FDateTime::UtcNow().ToIso8601());
 	IFileManager::Get().MakeDirectory(*SharedDir(), true);
 	Where = FPaths::Combine(SharedDir(), Info.Id + ShareExt);
-	if (!WriteJson(Where, Out.ToSharedRef())) { Why = TEXT("Couldn't write the file in Documents\\OpenTeeGolf\\Shared"); return false; }
+	if (!WriteJson(Where, Out.ToSharedRef())) { Why = TEXT("Couldn't write the file in ") + otg::folders::Shown(TEXT("Shared")); return false; }
 	// (Why: what's said of it when it's saved)
 	if (otg::coursefile::HasHeights(Out)) Why = TEXT(" Your own lidar heights are in it, so your friend gets the same ground.");
 	ShowFile(Where);
@@ -159,7 +160,7 @@ void SOTGMainMenu::SaveModZip()
 			const TSharedPtr<SOTGMainMenu> M = Me.Pin();
 			if (!M) return;
 			M->bModZipping = false;
-			M->ModZipNote = bOk ? FString::Printf(TEXT("Saved %s (%.1f MB) in Documents\\OpenTeeGolf\\Shared. Send it to a friend: they add it under Add-ons > Mods."), *FPaths::GetCleanFilename(To), IFileManager::Get().FileSize(*To) / 1048576.0) : Why;
+			M->ModZipNote = bOk ? FString::Printf(TEXT("Saved %s (%.1f MB) in %s. Send it to a friend: they add it under Add-ons > Mods."), *FPaths::GetCleanFilename(To), IFileManager::Get().FileSize(*To) / 1048576.0, *otg::folders::Shown(TEXT("Shared"))) : Why;
 			UE_LOG(LogTemp, Display, TEXT("Mod zip: %s"), *M->ModZipNote);
 			if (bOk) ShowFile(To);
 			if (M->Page == EPage::Backup || M->Page == EPage::Mods) M->Rebuild();
@@ -245,8 +246,8 @@ TSharedRef<SWidget> SOTGMainMenu::ModZip()
 	}
 	const TArray<FString> Zips = ModZipsFound();
 	V->AddSlot().AutoHeight().Padding(0, Own.Num() ? 18 : 0, 0, 0)
-		[Para(Zips.Num() ? TEXT("Got a zip from someone? Pick it and add its mods to yours. Only the pictures and models the game can use are taken from it.")
-			: TEXT("Got a zip from someone? Put it in your Downloads folder, or in Documents\\OpenTeeGolf\\Shared, and open this page again."), 14)];
+		[Para(Zips.Num() ? FString(TEXT("Got a zip from someone? Pick it and add its mods to yours. Only the pictures and models the game can use are taken from it."))
+			: FString::Printf(TEXT("Got a zip from someone? Put it in your Downloads folder, or in %s, and open this page again."), *otg::folders::Shown(TEXT("Shared"))), 14)];
 	if (Zips.Num())
 	{
 		if (!Zips.Contains(ModZipFile)) { ModZipFile = Zips[0]; ModZipClash.Reset(); }
@@ -386,7 +387,7 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	if (J->TryGetObjectField(TEXT("real"), Real)) Shared->SetObjectField(TEXT("real"), *Real);
 	if (!WriteJson(FPaths::Combine(Src, Id + TEXT(".course.json")), (*Course).ToSharedRef(), true) || !WriteJson(FPaths::Combine(Src, Id + TEXT(".shared.json")), Shared))
 	{
-		Note = TEXT("Couldn't write it in Documents\\OpenTeeGolf\\CourseSources");
+		Note = TEXT("Couldn't write it in ") + otg::folders::Shown(TEXT("CourseSources"));
 		return false;
 	}
 	// (the game's settings for it, in its folder - the export adds the rest)
@@ -429,7 +430,7 @@ TSharedRef<SWidget> SOTGMainMenu::LoadSharedPanel()
 		+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Open the folder"), []() { IFileManager::Get().MakeDirectory(*SharedDir(), true); FPlatformProcess::ExploreFolder(*SharedDir()); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Close"), [this]() { bShowLoadShared = false; LoadSharedNote.Empty(); Rebuild(); }, 12)]
 	];
-	V->AddSlot().AutoHeight().Padding(0, 4, 0, 8)[Para(TEXT("A friend's .otgcourse file, saved in Documents\\OpenTeeGolf\\Shared or your Downloads folder. Your game downloads the course's map data, heights and aerial photos and builds it with their holes, shapes, trees and settings. If they built it with their own lidar, its heights come in the file."), 12, Dim)];
+	V->AddSlot().AutoHeight().Padding(0, 4, 0, 8)[Para(TEXT("A friend's .otgcourse file, saved in ") + otg::folders::Shown(TEXT("Shared")) + TEXT(" or your Downloads folder. Your game downloads the course's map data, heights and aerial photos and builds it with their holes, shapes, trees and settings. If they built it with their own lidar, its heights come in the file."), 12, Dim)];
 	if (!Found.Num()) V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Para(TEXT("No shared course files found there yet."), 13)];
 	for (const FString& F : Found)
 	{
@@ -461,7 +462,7 @@ TSharedRef<SWidget> SOTGMainMenu::LoadSharedPanel()
 }
 
 // -coursefilestest=<id>: the Play page on that course photographed with its Share and Delete (play_files),
-// shared (the file left in Documents\OpenTeeGolf\Shared), its are-you-sure (play_delete - nothing deleted),
+// shared (the file left in Documents\Big Splash Golf\Shared), its are-you-sure (play_delete - nothing deleted),
 // the Load shared panel (play_loadshared - nothing loaded), then the game closed. With -sharedloadtest every
 // shared file in -shareddir is loaded too, twice, without its downloads (play_loadedshared)
 void SOTGMainMenu::CourseFilesTest(const FString& Id)

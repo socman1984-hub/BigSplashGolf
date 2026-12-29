@@ -1,4 +1,4 @@
-// Copyright the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
+// Copyright the Big Splash Golf authors. MPL-2.0 (unreal/LICENSING.md).
 
 #include "FarcrestBakeLibrary.h"
 

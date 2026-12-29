@@ -1,8 +1,8 @@
-; The Big Splash Golf (once OpenTeeGolf) Unreal game's installer (Inno Setup 6): BigSplashGolf-Setup-<version>.exe.
+; The Big Splash Golf Unreal game's installer (Inno Setup 6): BigSplashGolf-Setup-<version>.exe.
 ;
 ; It holds the game without its scenery (pakchunk1 on, about 4.5 GB: too big to ship in one file
 ; on GitHub) and installs it for the current user, no admin needed - in
-; %LOCALAPPDATA%\Programs\OpenTeeGolf, where the game can update its own files. On its first start
+; %LOCALAPPDATA%\Programs\Big Splash Golf, where the game can update its own files. On its first start
 ; the game's updater finds the scenery listed in manifest.json and missing, downloads it and
 ; restarts; after that it fetches only what each new release changes.
 ;
@@ -27,8 +27,9 @@ AppVersion={#Version}
 AppVerName=Big Splash Golf {#Version}
 AppPublisher=Big Splash Golf
 AppPublisherURL=https://github.com/socman1984-hub/BigSplashGolf
-; (the folder, the exe and the AppId keep the old name: installed copies update and start by them)
-DefaultDirName={localappdata}\Programs\OpenTeeGolf
+; (a copy already installed stays in the folder it's in: UsePreviousAppDir. The AppId never changes: it's how
+; the installer finds that copy)
+DefaultDirName={localappdata}\Programs\Big Splash Golf
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -36,7 +37,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutDir}
 OutputBaseFilename=BigSplashGolf-Setup-{#Version}
 SetupIconFile=..\OpenTeeGolf\Build\Windows\Application.ico
-UninstallDisplayIcon={app}\OpenTeeGolf.exe
+UninstallDisplayIcon={app}\Big Splash Golf.exe
 UninstallDisplayName=Big Splash Golf
 Compression=lzma2
 SolidCompression=yes
@@ -55,18 +56,18 @@ Name: "desktopicon"; Description: "Make a desktop shortcut"; GroupDescription: "
 Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "pakchunk1*,pakchunk2*,pakchunk3*,pakchunk4*,pakchunk5*,pakchunk6*,pakchunk7*,pakchunk8*,pakchunk9*,\Update"; Flags: recursesubdirs ignoreversion
 
 [InstallDelete]
-; (the shortcuts from when it was called OpenTeeGolf)
+; (the shortcuts from before the game's name changed)
 Type: files; Name: "{autoprograms}\OpenTeeGolf.lnk"
 Type: files; Name: "{autodesktop}\OpenTeeGolf.lnk"
 
 [Icons]
-Name: "{autoprograms}\Big Splash Golf"; Filename: "{app}\OpenTeeGolf.exe"
-Name: "{autodesktop}\Big Splash Golf"; Filename: "{app}\OpenTeeGolf.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Big Splash Golf"; Filename: "{app}\Big Splash Golf.exe"
+Name: "{autodesktop}\Big Splash Golf"; Filename: "{app}\Big Splash Golf.exe"; Tasks: desktopicon
 
 [Run]
 ; (Microsoft's Visual C++ runtime, if this PC hasn't got it: it asks for admin to install)
 Filename: "{app}\Engine\Extras\Redist\en-us\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing the Visual C++ runtime..."; Flags: shellexec waituntilterminated; Verb: runas; Check: NeedsVCRuntime
-Filename: "{app}\OpenTeeGolf.exe"; Description: "Start Big Splash Golf"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Big Splash Golf.exe"; Description: "Start Big Splash Golf"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; (what the game downloaded or wrote itself, not installed by this: the scenery, updates in progress)

@@ -24,7 +24,7 @@ README = """Example turf: a mod for Big Splash Golf
 
 It replaces the blades of grass on the greens, fringes, fairways, tees, first cut and rough.
 
-To use it: unzip it into Documents\\OpenTeeGolf\\Mods, so there is a folder there called Example turf, and
+To use it: unzip it into Documents\\Big Splash Golf\\Mods, so there is a folder there called Example turf, and
 start a round. Its tick box in Add-ons > Mods turns it off.
 
 To make your own: copy the folder, give it a new name, and change "name" and "author" in mod.json. Then

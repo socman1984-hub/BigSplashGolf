@@ -1,6 +1,7 @@
 // See OTGCourseSubsystem.h.
 
 #include "Course/OTGCourseSubsystem.h"
+#include "App/OTGFolders.h"
 
 #include "Course/OTGCourseData.h"
 #include "Round/OTGRange.h"
@@ -287,7 +288,7 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 FString UOTGCourseSubsystem::DefaultCoursesFolder()
 {
 	// (Documents: the user folder Unreal knows, on Windows)
-	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Courses"));
+	return FPaths::Combine(otg::folders::Documents(), TEXT("Courses"));
 }
 
 FString UOTGCourseSubsystem::CoursesFolder() const

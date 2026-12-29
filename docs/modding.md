@@ -14,8 +14,9 @@ Mods are in the Unreal version only.
 
 ## Use someone else's
 
-Unzip it into `Documents\OpenTeeGolf\Mods`, so the mod has a folder of its own there (**Open the mods
-folder** on the Mods page goes to it). It's on straight away; its tick box turns it off. If two mods
+Unzip it into `Documents\Big Splash Golf\Mods`, so the mod has a folder of its own there (**Open the mods
+folder** on the Mods page goes to it; if you first played before version 0.46.2 it's
+`Documents\OpenTeeGolf\Mods`). It's on straight away; its tick box turns it off. If two mods
 replace the same thing, the one higher in the list is used. The list is in order of folder name, so
 rename a folder to move it up.
 
@@ -221,9 +222,9 @@ grass as the game's own.
 ## Share it
 
 On the Mods page, under **Share mods**, pick a mod (or all of them) and press **Save as a zip**.
-It saves the zip in Documents/OpenTeeGolf/Shared for you to send. The Online backup page has the same button.
+It saves the zip in Documents/Big Splash Golf/Shared for you to send. The Online backup page has the same button.
 
-To open a zip someone sent you, leave it in Downloads or put it in Documents/OpenTeeGolf/Shared, pick it under
+To open a zip someone sent you, leave it in Downloads or put it in Documents/Big Splash Golf/Shared, pick it under
 **Share mods** and press **Add its mods**. A zip made by hand works too. Only `mod.json`, pictures and models
 the game can use are taken from it. If you have a different mod of the same name, the game asks what to do:
 **Replace mine** moves yours to a folder beside the mods folder, **Mods replaced**, so nothing is lost.

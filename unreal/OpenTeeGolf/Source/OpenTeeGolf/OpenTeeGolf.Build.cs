@@ -1,6 +1,6 @@
 using UnrealBuildTool;
 
-// The game: rounds of golf on course packs built from OpenTeeGolf's web version (see unreal/README.md)
+// The game: rounds of golf on course packs built from Big Splash Golf's web version (see unreal/README.md)
 public class OpenTeeGolf : ModuleRules
 {
 	public OpenTeeGolf(ReadOnlyTargetRules Target) : base(Target)

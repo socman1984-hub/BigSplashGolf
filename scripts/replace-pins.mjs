@@ -8,17 +8,17 @@
 //   node scripts/replace-pins.mjs            what would change
 //   node scripts/replace-pins.mjs --apply    change it (the files are copied to local/pin-backups first)
 //
-// Course sources: courses/ (development) and Documents/OpenTeeGolf/CourseSources (the game's helper);
-// the game's exports (Documents/OpenTeeGolf/Courses/<id>: play.json, holes.json) are changed to match.
+// Course sources: courses/ (development) and Documents/Big Splash Golf/CourseSources (the game's helper);
+// the game's exports (Documents/Big Splash Golf/Courses/<id>: play.json, holes.json) are changed to match.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { gameFolder } from '../lib/gamefolder.js';
 import { placePins } from '../lib/pinspots.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DOCS = path.join(os.homedir(), 'Documents', 'OpenTeeGolf');
+const DOCS = gameFolder();
 const SOURCES = [path.join(ROOT, 'courses'), path.join(DOCS, 'CourseSources')];
 const EXPORTS = path.join(DOCS, 'Courses');
 const APPLY = process.argv.includes('--apply');

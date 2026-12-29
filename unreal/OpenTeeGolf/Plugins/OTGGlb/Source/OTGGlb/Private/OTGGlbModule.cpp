@@ -1,4 +1,4 @@
-// OpenTeeGolf GLB Reader: see ../../../README.md. MPL-2.0 (unreal/LICENSING.md).
+// Big Splash Golf GLB Reader: see ../../../README.md. MPL-2.0 (unreal/LICENSING.md).
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, OTGGlb);

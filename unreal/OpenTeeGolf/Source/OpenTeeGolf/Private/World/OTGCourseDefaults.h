@@ -1,6 +1,6 @@
 // The course defaults: the grass every new course starts with - which kinds grow on the rough and in the
 // deep rough, how dense and tall, their colours, and each mown surface's ground (texture, mix, colour) and the
-// bunkers' sand. Kept in the library (Documents\OpenTeeGolf\Library\Defaults) as a course keeps its own:
+// bunkers' sand. Kept in the library (Documents\Big Splash Golf\Library\Defaults) as a course keeps its own:
 // grass.json and turf.json, the same files. The grass designer (R) saves them from the course in front of
 // you, loads them, or clears them (new courses then get the game's own).
 //

@@ -466,7 +466,7 @@
               <p>In the game, open <span class="ui">How to</span> and pick <b>Build something from your photos</b>. Its second step has a button for each app:</p>
               <ul>
                 <li><b>Claude Code:</b> press <span class="ui">Copy the command</span>, paste it in PowerShell and press Enter.</li>
-                <li><b>Claude Desktop:</b> press <span class="ui">Copy the settings</span>. In Claude, open <b>Settings &gt; Developer &gt; Edit Config</b>, paste them into that file, save it and restart the app. If the file already has an <code>mcpServers</code> part, put the <code>openteegolf</code> entry inside it.</li>
+                <li><b>Claude Desktop:</b> press <span class="ui">Copy the settings</span>. In Claude, open <b>Settings &gt; Developer &gt; Edit Config</b>, paste them into that file, save it and restart the app. If the file already has an <code>mcpServers</code> part, put the <code>bigsplashgolf</code> entry inside it.</li>
               </ul>
               <p>You only do this once. What Claude can change on a course, and how to take it back, is in the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/ai-assistant.md">AI assistant guide</a>.</p>
             </div>
@@ -516,13 +516,13 @@ Use only this one, from Blender Lab. Other Blender MCP servers have similar name
               <div class="copybox"><button type="button">Copy</button><pre aria-label="Request to build something from photos" tabindex="0">Build this in Blender from my photos and put it on [COURSE NAME] in Big Splash Golf: [WHAT IT IS, AND WHERE IT STANDS]
 
 My photos are attached to this message or in this folder: [PHOTOS FOLDER]
-Use only those, and look at them all first. The folders beside it are for other things I've asked for. If you can't see any, or don't have both the openteegolf and the blender tools, stop and tell me.
+Use only those, and look at them all first. The folders beside it are for other things I've asked for. If you can't see any, or don't have both the Big Splash Golf and the Blender tools, stop and tell me.
 
 1. Find it on the course with get_course and view_course_area: where its middle is, which way its front faces, and its width and depth in metres from the aerial photo. Work out its heights from the photos. If you can't tell where it goes, ask me.
 2. Show me with mark_spot, tell me to check the little map in the game, and wait. When I say I've checked it, read my answer in get_course (spots) and use that place and direction.
 3. Build it in Blender in a new scene, leaving anything I have open alone. Work in metres at its real size, with its middle at the origin, its base at height 0 and its front facing -Y. Keep it under 100,000 triangles and its pictures at 2048 pixels or less. Don't model trees or the ground.
 4. Render it from where my photos were taken, compare, and fix what differs. Show me, and tell me which sides you had to guess, before you go on.
-5. Export it as a .glb (glTF Binary, modifiers applied, no compression, no animation), with a short name in small letters and no spaces. A building goes in Documents/OpenTeeGolf/Mods/[COURSE NAME]/buildings, where the game stands it level on a foundation. A sign, statue or anything small goes in the objects folder beside it, where it stands on the lowest ground under it. Make the folder if it isn't there, and don't replace a file you didn't make.
+5. Export it as a .glb (glTF Binary, modifiers applied, no compression, no animation), with a short name in small letters and no spaces. A building goes in Documents/Big Splash Golf/Mods/[COURSE NAME]/buildings (use Documents/OpenTeeGolf instead if that folder is there), where the game stands it level on a foundation. A sign, statue or anything small goes in the objects folder beside it, where it stands on the lowest ground under it. Make the folder if it isn't there, and don't replace a file you didn't make.
 6. Find its id with get_course, then put it up at the spot I agreed to with place_model in edit_course. Set replace_building if the map has a building of its own there.
 7. Tell me which hole it's near and what to look at. I'll load the course again and send you a screenshot if something needs fixing.</pre></div>
             </div>

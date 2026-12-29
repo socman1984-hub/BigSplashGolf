@@ -1,6 +1,6 @@
-# Play a round of OpenTeeGolf in the Unreal Editor (a first step: see README.md, "Play a round").
+# Play a round of Big Splash Golf in the Unreal Editor (a first step: see README.md, "Play a round").
 #
-# OpenTeeGolf's server does the golf: it takes the shots from the launch monitor, works out each
+# Big Splash Golf's server does the golf: it takes the shots from the launch monitor, works out each
 # one's flight, bounce and roll with the game's own physics on the course, keeps the score
 # (lib/unrealplay.js). This script, running inside the editor, shows it: the ball flying along each
 # shot's path with the camera following, then waiting behind the ball, aimed at the pin, for the
@@ -17,7 +17,7 @@ import time
 import urllib.request
 import unreal
 
-SERVER = "http://127.0.0.1:8080"      # OpenTeeGolf (its window / the address it prints when it starts)
+SERVER = "http://127.0.0.1:8080"      # Big Splash Golf (its window / the address it prints when it starts)
 COURSE = "Majestic_Springs_Golf_Club"  # the course's id: its folder in courses/ and exports/
 START_HOLE = 1
 POLL_S = 0.25                          # how often to ask the server what's happening
@@ -269,4 +269,4 @@ else:
     try:
         builtins._otg_round = Round()
     except Exception as e:
-        unreal.log_error("[OpenTeeGolf play] Couldn't start: %s (is OpenTeeGolf running at %s, and the course exported?)" % (e, SERVER))
+        unreal.log_error("[OpenTeeGolf play] Couldn't start: %s (is Big Splash Golf running at %s, and the course exported?)" % (e, SERVER))

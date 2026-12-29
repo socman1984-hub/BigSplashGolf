@@ -494,7 +494,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 			{
 				FPlatformApplicationMisc::ClipboardCopy(*T);
 				AssistCopied = What == 0 ? TEXT("Copied the command. Open PowerShell (Start menu, type PowerShell), right-click in it to paste, and press Enter. You only do this once.")
-					: What == 1 ? TEXT("Copied the settings. In Claude Desktop: Settings, Developer, Edit Config. Paste them into that file (if it already has mcpServers, put the openteegolf part inside it), save it, then quit and reopen Claude Desktop.")
+					: What == 1 ? TEXT("Copied the settings. In Claude Desktop: Settings, Developer, Edit Config. Paste them into that file (if it already has mcpServers, put the bigsplashgolf part inside it), save it, then quit and reopen Claude Desktop.")
 					: TEXT("Copied the request. Paste it into your assistant and send it. For Claude Code: in PowerShell type claude and press Enter, then paste.");
 			}
 			Changed();

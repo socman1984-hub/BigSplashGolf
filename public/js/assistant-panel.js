@@ -129,7 +129,7 @@ export function initAssistantPanel(ed) {
   $('a-mark').onchange = () => ed.draw();
   $('a-reload').onclick = () => { if (!ed.isDirty() || confirm('Load the course again? Your unsaved changes here will be lost.')) ed.reload(); };
   // (how to connect one, written for this copy of the helper)
-  const command = `claude mcp add --transport http openteegolf ${location.origin}/mcp`;
+  const command = `claude mcp add --transport http bigsplashgolf ${location.origin}/mcp`;
   $('a-command').textContent = command;
   $('a-copy').onclick = async () => {
     try { await navigator.clipboard.writeText(command); ed.setStatus('Copied: paste it in a terminal'); } catch {

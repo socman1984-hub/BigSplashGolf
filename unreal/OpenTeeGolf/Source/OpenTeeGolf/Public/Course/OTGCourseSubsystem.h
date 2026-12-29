@@ -1,5 +1,5 @@
 // The courses the game has, and opening one. Two kinds:
-//  - exported courses: a folder each in the courses folder (Documents\OpenTeeGolf\Courses by
+//  - exported courses: a folder each in the courses folder (Documents\Big Splash Golf\Courses by
 //    default; -courses=<folder> or the Settings page for another), written by the web version's
 //    Export to Unreal. Built when opened, in the template level L_Course (AOTGRuntimeCourse).
 //  - course packs (the old way: built by the Unreal Editor, make_pack.ps1): UOTGCourseData assets

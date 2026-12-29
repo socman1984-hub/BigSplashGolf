@@ -1,7 +1,7 @@
 # Third-party software, assets and data in the Big Splash Golf Unreal game
 
 Big Splash Golf's own code is by the Big Splash Golf authors. The game's is under the Mozilla Public License
-2.0 (`LICENSE-OpenTeeGolf.txt`); the course helper in `Helper`, a separate program, is under the GNU
+2.0 (`LICENSE-BigSplashGolf.txt`); the course helper in `Helper`, a separate program, is under the GNU
 GPL v3 or later (`Helper/LICENSE`). The source code of both is at https://github.com/socman1984-hub/BigSplashGolf
 (each release's under its version tag). This game is built with Unreal Engine and includes the following.
 

@@ -34,7 +34,7 @@ jobs:
           cat release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/OpenTeeGolf-*-win-x64.zip
+          files: dist/BigSplashGolf-*-win-x64.zip
           body_path: release-notes.md
           generate_release_notes: true
           make_latest: false   # "Latest" on GitHub is the Unreal game (unreal/publish_release.py)

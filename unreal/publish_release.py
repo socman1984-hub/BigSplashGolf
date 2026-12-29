@@ -1,6 +1,6 @@
-"""Put the OpenTeeGolf Unreal release (built by make_release.ps1) on GitHub, for its updater.
+"""Put the Big Splash Golf Unreal release (built by make_release.ps1) on GitHub, for its updater.
 
-    python unreal/publish_release.py            (publish dist/OpenTeeGolf-Unreal-<version>-win-x64)
+    python unreal/publish_release.py            (publish dist/BigSplashGolf-Unreal-<version>-win-x64)
     python unreal/publish_release.py --dry-run  (say what would go up, change nothing)
 
 Needs the GitHub CLI, signed in (gh auth login). Each release is tagged unreal-v<version>, and is
@@ -104,7 +104,7 @@ def whats_new(version):
 def main():
     dry = "--dry-run" in sys.argv
     version = json.load(open(os.path.join(ROOT, "package.json"), encoding="utf-8"))["version"]
-    name = "OpenTeeGolf-Unreal-%s-win-x64" % version
+    name = "BigSplashGolf-Unreal-%s-win-x64" % version
     stage = os.path.join(ROOT, "dist", name)
     original = open(os.path.join(stage, "manifest.json"), encoding="utf-8").read()
     manifest = json.loads(original)
@@ -202,7 +202,7 @@ def main():
         return
     notes = ("Big Splash Golf for Unreal Engine %s.\n\nNew here: download BigSplashGolf-Setup-%s.exe and run it (no admin needed; "
              "Windows may say it protected your PC: More info, Run anyway). Or download %s.zip, unzip it anywhere and run "
-             "OpenTeeGolf.exe. On its first start the game downloads its scenery (about 4.5 GB) and restarts.\n\n"
+             "Big Splash Golf.exe. On its first start the game downloads its scenery (about 4.5 GB) and restarts.\n\n"
              "Already have it: the game updates itself (it checks when it starts)." % (version, version, name))
     changes = whats_new(version)
     if changes:

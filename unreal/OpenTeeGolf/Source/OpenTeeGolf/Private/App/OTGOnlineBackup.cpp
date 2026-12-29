@@ -1,6 +1,7 @@
 // See OTGOnlineBackup.h.
 
 #include "App/OTGOnlineBackup.h"
+#include "App/OTGFolders.h"
 
 #include "App/OTGAddOns.h"
 #include "App/OTGBackupLock.h"
@@ -1389,7 +1390,7 @@ void UOTGOnlineBackup::Download()
 	Problem.Empty();
 	Note = TEXT("Downloading...");
 	Shown();
-	DownloadPage(FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Online backup ") + FDateTime::Now().ToString(TEXT("%Y-%m-%d %H%M%S"))), 0, 0);
+	DownloadPage(FPaths::Combine(otg::folders::Documents(), TEXT("Online backup ") + FDateTime::Now().ToString(TEXT("%Y-%m-%d %H%M%S"))), 0, 0);
 }
 
 void UOTGOnlineBackup::DownloadPage(const FString& Folder, int64 Since, int32 Got)

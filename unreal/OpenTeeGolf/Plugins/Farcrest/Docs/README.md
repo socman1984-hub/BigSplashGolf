@@ -7,7 +7,7 @@ Farcrest is for the horizon. The mountains are meant to be seen from a few kilom
 area (a golf course, a town, a race track, an island). They have no collision and are not a replacement for a
 walkable landscape.
 
-Copyright the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
+Copyright the Big Splash Golf authors. MPL-2.0 (unreal/LICENSING.md).
 
 ## Contents
 

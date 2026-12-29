@@ -20,21 +20,21 @@ all you need; the rest of this section is for the web version and for doing it b
 The game connects the assistant by a program it starts (`mcp-stdio.js` in the game's `Helper`
 folder, run with the game's own Node.js), not by an address: the game's course helper takes a
 different port each time it starts. The program needs `OTG_COURSES_DIR` set to
-`Documents\OpenTeeGolf\CourseSources`, where the game keeps the courses it built. The game also sets
+`Documents\Big Splash Golf\CourseSources`, where the game keeps the courses it built. The game also sets
 `OTG_GAME_COURSES` (the courses it plays) and `OTG_MODS_DIR` (your mods); without them the program looks in
-`Documents\OpenTeeGolf`.
+`Documents\Big Splash Golf`. (If you first played before version 0.46.2, the folder is `Documents\OpenTeeGolf`.)
 
 If Claude Code answers "Invalid environment variable format", the command came from version 0.46.1 or older.
 Move `openteegolf` so it comes right after `claude mcp add`.
 
-**The web version**: Big Splash Golf must be running (`npm start`, or `Start OpenTeeGolf.bat`). It prints its address when
+**The web version**: Big Splash Golf must be running (`npm start`, or `Start Big Splash Golf.bat`). It prints its address when
 it starts: `http://localhost:8080` unless that port was taken. The tools are at `/mcp` on that
 address, and answer this computer only.
 
 **Claude Code**
 
 ```
-claude mcp add --transport http openteegolf http://localhost:8080/mcp
+claude mcp add --transport http bigsplashgolf http://localhost:8080/mcp
 ```
 
 **Claude Desktop, and other apps that start a program**: add this to the app's MCP settings
@@ -44,7 +44,7 @@ way works on the course files itself, so Big Splash Golf need not be running.
 ```json
 {
   "mcpServers": {
-    "openteegolf": { "command": "node", "args": ["C:/path/to/OpenTeeGolf/mcp-stdio.js"] }
+    "bigsplashgolf": { "command": "node", "args": ["C:/path/to/BigSplashGolf/mcp-stdio.js"] }
   }
 }
 ```

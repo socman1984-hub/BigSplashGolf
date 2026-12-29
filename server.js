@@ -15,7 +15,6 @@
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -48,12 +47,13 @@ import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progr
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
 import { commentaryScript, commentaryColour, commentaryTalk } from './lib/commentary.js';
 import { claudeNext, initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
+import { gameFolder } from './lib/gamefolder.js';
 import { findRunning, portOwner, openBrowser } from './lib/startup.js';
 const BUILDING_TYPE_IDS = new Set([...BUILDING_TYPES.map((t) => t.id), REMOVED]);
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 let HTTP_PORT = +(process.env.PORT || 8080);
-// (Start OpenTeeGolf.bat passes --no-browser after an update: the game page is already open)
+// (Start Big Splash Golf.bat passes --no-browser after an update: the game page is already open)
 const OPEN_BROWSER = !HELPER && !process.argv.includes('--no-browser');
 // Started a second time? Open the one already running instead (before this copy grabs the
 // launch monitor ports or the Mevo+)
@@ -603,7 +603,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const EXPORTS = process.env.OTG_EXPORTS_DIR === '-' ? '' : process.env.OTG_EXPORTS_DIR || path.join(ROOT, 'exports');
 // (and where the Unreal game looks for courses to play: each export goes there too)
 // (the Unreal game's courses folder: OTG_GAME_COURSES when the game has moved it)
-const GAME_COURSES = process.env.OTG_GAME_COURSES || path.join(process.env.USERPROFILE || os.homedir(), 'Documents', 'OpenTeeGolf', 'Courses');
+const GAME_COURSES = process.env.OTG_GAME_COURSES || path.join(gameFolder(), 'Courses');
 
 // An export's tree models left from an earlier one (tree_N.glb, its pictures, tree_models.json):
 // the export for the Unreal game writes none (the game draws Unreal's own trees), and one that does
@@ -1097,7 +1097,7 @@ const httpServer = http.createServer(async (req, res) => {
     }
     if ((m = p.match(/^\/api\/export\/([\w-]+)\/(heightmap\.png|photo\.jpg|layer_[a-z]+\.png|trees\.json|holes\.json|course\.json|tree_\d+\.glb|tree_\d+_leaves\.png|tree_\d+_bark\.jpg|tree_\d+_bark_n\.jpg|tree_models\.json|grass_tuft\.glb|water\.glb|water\.json|water_bodies\.json|sea\.glb|sea\.json|props_[a-z_]+\.glb|props\.json|play\.json|surfaces\.png|boulders\.json|parking\.json|farland\.json|farland_heights\.bin|far_\d\.jpg|photo_shift\.json|photo_colour\.png)$/)) && req.method === 'PUT') {
       // A course exported for Unreal Engine (public/js/export-unreal.js), written to exports/<id>/
-      // and to the game's own courses folder (Documents\OpenTeeGolf\Courses\<id>\)
+      // and to the game's own courses folder (Documents\Big Splash Golf\Courses\<id>\)
       if (!courseFile(m[1])) return json(res, { error: 'No such course' }, 404);
       const body = await readRaw(req, 300e6).catch(() => null);
       if (!body) return json(res, { error: 'Too big' }, 413);

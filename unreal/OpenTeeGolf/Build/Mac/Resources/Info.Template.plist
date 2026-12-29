@@ -20,7 +20,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To connect to launch monitors and other players on your network.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Your courses are kept in Documents/OpenTeeGolf.</string>
+	<string>Your courses are kept in Documents/Big Splash Golf.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>To find courses other players have shared with you.</string>
 </dict>

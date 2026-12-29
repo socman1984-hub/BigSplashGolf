@@ -1,6 +1,7 @@
 // The main menu's What's new and Settings pages (see SOTGMainMenu.h).
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGFolders.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -602,7 +603,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					})
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Btns]);
-			Cards.Add(C.Make(TEXT("Courses folder"), TEXT("The web version's Export to Unreal puts courses in the usual place (Documents\\OpenTeeGolf\\Courses). Type another folder and press Enter to look there instead.")));
+			Cards.Add(C.Make(TEXT("Courses folder"), TEXT("The web version's Export to Unreal puts courses in the usual place (") + otg::folders::Shown(TEXT("Courses")) + TEXT("). Type another folder and press Enter to look there instead.")));
 		}
 	}
 

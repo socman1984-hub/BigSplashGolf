@@ -1,6 +1,7 @@
 // See OTGMods.h.
 
 #include "App/OTGMods.h"
+#include "App/OTGFolders.h"
 #include "App/OTGCourseSync.h"
 
 #include "Course/OTGTextures.h"
@@ -340,7 +341,7 @@ FString otg::mods::Folder()
 {
 	FString Dir;
 	if (FParse::Value(FCommandLine::Get(), TEXT("modsdir="), Dir) && !Dir.IsEmpty()) return Dir;
-	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Mods"));
+	return FPaths::Combine(otg::folders::Documents(), TEXT("Mods"));
 }
 
 namespace

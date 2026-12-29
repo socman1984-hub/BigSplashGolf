@@ -1,7 +1,5 @@
 # Big Splash Golf
 
-*Formerly OpenTeeGolf. Same game: your courses, rounds and settings carry over.*
-
 > **⚠️ ALPHA:** Big Splash Golf is new and still changing fast. Expect bugs and rough edges, and
 > please report problems on the [Discord](https://discord.gg/YNsyWkCayd) or as a
 > [GitHub issue](https://github.com/socman1984-hub/BigSplashGolf/issues).
@@ -34,7 +32,7 @@ Big Splash Golf is open source: you can use, study, change and share it. It has 
 
 The game checks for a new version when it starts and updates itself, downloading only what changed.
 
-> Some older releases (`OpenTeeGolf-<version>-win-x64.zip`) are an earlier browser-based version
+> Some older releases (the ones whose zip ends in `-win-x64.zip` without `Unreal` in its name) are an earlier browser-based version
 > that is no longer developed. Don't download those: get the installer above.
 
 ### What you need
@@ -61,7 +59,8 @@ that doesn't update itself.
 2. **Connect your launch monitor** (below).
 3. **Tee off.** Pick your course, players, tees and weather, and press **Start**.
 
-Your courses are kept in `Documents\OpenTeeGolf\Courses\`.
+Your courses are kept in `Documents\Big Splash Golf\Courses\`. (If you first played before version 0.46.2, they
+stay where they were, in `Documents\OpenTeeGolf\Courses\`.)
 
 ## Launch monitors
 

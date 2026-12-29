@@ -49,7 +49,7 @@ cd ~/golf && caffeinate -i bash unreal/make_release_mac.sh
 
 The first build is slow: every material is compiled for the Mac. If the bridges are what fails, add
 `--no-bridges`; if it's something after the game itself, add `--skip-build` to carry on from there. It
-makes `dist/OpenTeeGolf-Unreal-<version>-mac-arm64.zip`.
+makes `dist/BigSplashGolf-Unreal-<version>-mac-arm64.zip`.
 
 ## 5. Check it on that Mac
 

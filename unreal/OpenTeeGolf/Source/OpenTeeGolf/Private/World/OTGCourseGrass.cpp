@@ -842,7 +842,7 @@ static bool GolfTurfMaps(const FString& Name, UTexture* Out[3])
 	return Out[0] && Out[1] && Out[2];
 }
 
-// OpenTeeGolf's cuts (make_grass_textures.py). These are also the material's
+// Big Splash Golf's cuts (make_grass_textures.py). These are also the material's
 // defaults, so the cooker includes them even when a course picks another grass.
 static const TCHAR* OwnCuts[][2] = {
 	{ TEXT("tee"), TEXT("Big Splash Golf tee box") }, { TEXT("fairway"), TEXT("Big Splash Golf fairway") },

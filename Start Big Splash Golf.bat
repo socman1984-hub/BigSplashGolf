@@ -1,5 +1,5 @@
 @echo off
-rem Double-click to start OpenTeeGolf, then play at http://localhost:8080
+rem Double-click to start Big Splash Golf, then play at http://localhost:8080
 cd /d "%~dp0"
 rem The release zip carries its own Node.js in node\; otherwise use the installed one
 set "NODE=node"

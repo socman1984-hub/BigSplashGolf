@@ -43,7 +43,7 @@
 //   parking.json       the paved car parks' bay lines (see bayLines), metres from the north-west corner
 //   layer_native.png, layer_path.png, layer_fringe.png, layer_mow.png, layer_stream.png, boulders.json
 //                      what the old unreal/derive_layers.py added (see derive-layers.js), so the folder
-//                      is complete as it is: the game loads it straight from Documents\OpenTeeGolf\Courses
+//                      is complete as it is: the game loads it straight from Documents\Big Splash Golf\Courses
 //   course.json        sizes and scales for the landscape import, and how coordinates map
 //
 // Coordinates: Unreal X = east, Y = south (Unreal is left-handed: X forward, Y right, Z up), in

@@ -164,7 +164,7 @@ async function loadReleases() {
     /^unreal-v/.test(release.tag_name) && !release.tag_name.endsWith('-linux') && !release.prerelease
   );
   if (!windows) return;
-  const installer = windows.assets?.find(asset => /^(BigSplashGolf|OpenTeeGolf)-Setup-.*\.exe$/i.test(asset.name));
+  const installer = windows.assets?.find(asset => /^BigSplashGolf-Setup-.*\.exe$/i.test(asset.name));
   document.querySelectorAll('[data-download]').forEach(link => {
     link.href = installer?.browser_download_url || windows.html_url;
   });

@@ -5,7 +5,7 @@
 //    Biomes and forests, with a live preview) from any of the game's grasses, Megascans and KiteDemo
 //    plants. Only the tall grass (the deep rough, heather, meadows): the rough stays one even colour.
 //  - A forest preset (FOTGForestPreset, OTGTreeDesign.h): a mix of species, how tall, how close.
-//  - The library (OTGLibrary): Documents\OpenTeeGolf\Library\Biomes and \Forests, a .json each,
+//  - The library (OTGLibrary): Documents\Big Splash Golf\Library\Biomes and \Forests, a .json each,
 //    for every course; a few to start with, made the first time.
 //  - A course's biomes (FOTGCourseBiomes, biomes.json in its folder - the course editor writes it):
 //    the biome its tall grass is (none: its own, as the grass designer has it), and areas drawn on it
@@ -35,7 +35,7 @@ struct FOTGBiome
 
 namespace OTGLibrary
 {
-	FString Dir();                                   // Documents\OpenTeeGolf\Library
+	FString Dir();                                   // Documents\Big Splash Golf\Library
 	TArray<FOTGBiome> Biomes();                      // (by name; the starters made the first time)
 	bool SaveBiome(const FOTGBiome& B);
 	bool DeleteBiome(const FString& Name);

@@ -1,4 +1,4 @@
-"""The file list an OpenTeeGolf Unreal release carries, for its updater (OTGUpdateSubsystem):
+"""The file list a Big Splash Golf Unreal release carries, for its updater (OTGUpdateSubsystem):
 every file in the release folder with its size and SHA-1, the version and the GitHub repository.
 make_release.ps1 writes it into the release folder as manifest.json; publish_release.ps1 adds each
 file's download address when the release goes on GitHub.

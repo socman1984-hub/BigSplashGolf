@@ -1,6 +1,7 @@
 // See OTGCourseData.h.
 
 #include "Course/OTGCourseData.h"
+#include "App/OTGFolders.h"
 
 #include "Physics/OTGPlayCourse.h"
 
@@ -79,7 +80,7 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 	{
 		FString SrcText;
 		TSharedPtr<FJsonObject> Src;
-		const FString SrcFile = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("CourseSources"), CourseId, CourseId + TEXT(".course.json"));
+		const FString SrcFile = FPaths::Combine(otg::folders::Documents(), TEXT("CourseSources"), CourseId, CourseId + TEXT(".course.json"));
 		if (!CourseId.IsEmpty() && FFileHelper::LoadFileToString(SrcText, *SrcFile) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(SrcText), Src) && Src.IsValid())
 		{
 			FString Sf;

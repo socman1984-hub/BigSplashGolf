@@ -1,5 +1,5 @@
-# The OpenTeeGolf Unreal game as a release for Windows: dist\OpenTeeGolf-Unreal-<version>-win-x64.zip
-# Unzip it anywhere and double-click OpenTeeGolf.exe.
+# The Big Splash Golf Unreal game as a release for Windows: dist\BigSplashGolf-Unreal-<version>-win-x64.zip
+# Unzip it anywhere and double-click 'Big Splash Golf.exe'.
 #
 #   powershell -ExecutionPolicy Bypass -File unreal\make_release.ps1
 #
@@ -51,16 +51,19 @@ if ($bad.Count) { throw "Packaging: $($bad.Count) material(s) failed to compile 
 if (-not (Select-String -Quiet -SimpleMatch 'cacert.pem' (Join-Path $out 'Windows\Manifest_UFSFiles_Win64.txt'))) { throw 'cacert.pem was not packaged: the game could not download updates or the scenery on some PCs.' }
 
 # ---- the release folder
-$name = "OpenTeeGolf-Unreal-$version-win-x64"
+$name = "BigSplashGolf-Unreal-$version-win-x64"
 $dist = Join-Path $Root 'dist'
 $stage = Join-Path $dist $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item -Recurse (Join-Path $out 'Windows\*') $stage
+# (the starter under the game's name, for new players and new shortcuts. The one Unreal names after the project
+# stays: copies already installed start by it, their shortcuts and the updater in every earlier version)
+Copy-Item (Join-Path $stage 'OpenTeeGolf.exe') (Join-Path $stage 'Big Splash Golf.exe')
 # (and the release notes, which the game's What's new page reads from next to OpenTeeGolf.exe)
 Copy-Item (Join-Path $Here 'release\README.txt'), (Join-Path $Here 'release\NOTICE.md'), (Join-Path $Here 'release\WHATS_NEW.md') $stage
 # (the game's licence, MPL 2.0; the course helper's, GPL v3, goes in Helper\ with it)
-Copy-Item (Join-Path $Here 'LICENSE') (Join-Path $stage 'LICENSE-OpenTeeGolf.txt')
+Copy-Item (Join-Path $Here 'LICENSE') (Join-Path $stage 'LICENSE-BigSplashGolf.txt')
 
 # The Garmin R10 and Square Golf bridges, next to the game (it looks for them in bridges\ there):
 # the pinned releases, downloaded and checked by the web version's lib/bridges.js
@@ -106,10 +109,10 @@ if ($OsmTiles)
 # bridges (the game has its own), tests or starter
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\package-win.ps1') -NoZip
 if ($LASTEXITCODE -ne 0) { throw 'Staging the course helper failed.' }
-$web = Join-Path $dist "OpenTeeGolf-$version-win-x64"
+$web = Join-Path $dist "BigSplashGolf-$version-win-x64"
 $helperOut = Join-Path $stage 'Helper'
 New-Item -ItemType Directory -Force $helperOut | Out-Null
-Get-ChildItem $web | Where-Object { $_.Name -notin @('bridges', 'test', 'courses', 'Start OpenTeeGolf.bat') } | ForEach-Object { Copy-Item -Recurse $_.FullName $helperOut }
+Get-ChildItem $web | Where-Object { $_.Name -notin @('bridges', 'test', 'courses', 'Start Big Splash Golf.bat') } | ForEach-Object { Copy-Item -Recurse $_.FullName $helperOut }
 
 # ---- the file list the game's updater reads (manifest.json: each file's size and SHA-1; the
 # download addresses come when publish_release.ps1 puts the release on GitHub)

@@ -1,4 +1,4 @@
-// Copyright the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
+// Copyright the Big Splash Golf authors. MPL-2.0 (unreal/LICENSING.md).
 // Style presets: each one fills an AHearthlineHouse from a random stream. Every value they set is an ordinary
 // property, so a generated house can be edited afterwards.
 #include "HearthlineHouse.h"

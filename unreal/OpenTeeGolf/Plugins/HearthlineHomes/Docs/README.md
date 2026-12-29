@@ -1,6 +1,6 @@
 # Hearthline Homes - Procedural House Exteriors
 
-Copyright the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
+Copyright the Big Splash Golf authors. MPL-2.0 (unreal/LICENSING.md).
 
 Hearthline Homes builds suburban house exteriors from properties instead of from hand-placed pieces.
 Drop a **Hearthline House** actor in a level, pick a style, press **Randomize**, then change anything you like:

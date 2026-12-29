@@ -1,4 +1,4 @@
-// OpenTeeGolf ball physics in C++. The ball on the course (SimulateShot) is public/js/physics.js, kept
+// Big Splash Golf ball physics in C++. The ball on the course (SimulateShot) is public/js/physics.js, kept
 // line for line; OpenFairway (namespace of) is the newer OpenFairwayPhysics of uopengolf, ahead of the web
 // version's openfairway.js. See OTGBallPhysics.h.
 

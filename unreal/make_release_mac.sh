@@ -1,6 +1,6 @@
 #!/bin/bash
 # The Big Splash Golf Unreal game as an app for Macs with Apple silicon:
-# dist/OpenTeeGolf-Unreal-<version>-mac-arm64.zip, with OpenTeeGolf.app inside. Runs on a Mac (Unreal
+# dist/BigSplashGolf-Unreal-<version>-mac-arm64.zip, with OpenTeeGolf.app inside. Runs on a Mac (Unreal
 # can't build for one from Windows); a rented one will do: unreal/MAC.md has every step.
 #
 #   bash unreal/make_release_mac.sh [--skip-build] [--no-bridges]
@@ -77,7 +77,7 @@ BUILT="$(find "$OUT" -maxdepth 3 -name 'OpenTeeGolf*.app' -prune -print | head -
 [ -n "$BUILT" ] || die "No app in $OUT"
 
 # ---- the app, and what goes inside it (Contents/UE, where the game looks: UOTGHelperSubsystem::HelperDir)
-NAME="OpenTeeGolf-Unreal-$VERSION-mac-arm64"
+NAME="BigSplashGolf-Unreal-$VERSION-mac-arm64"
 STAGE="$DIST/$NAME"
 rm -rf "${DIST:?}/${NAME:?}"
 mkdir -p "$STAGE"
@@ -87,7 +87,7 @@ IN="$APP/Contents/UE"
 [ -d "$IN" ] || die "$BUILT has no Contents/UE: the game's files were not packaged into it"
 cp "$HERE/release/WHATS_NEW.md" "$IN/"
 cp "$HERE/release/NOTICE.md" "$HERE/release/WHATS_NEW.md" "$STAGE/"
-cp "$HERE/LICENSE" "$STAGE/LICENSE-OpenTeeGolf.txt"
+cp "$HERE/LICENSE" "$STAGE/LICENSE-BigSplashGolf.txt"
 cat > "$STAGE/README.txt" <<TXT
 Big Splash Golf $VERSION - Mac test build
 
