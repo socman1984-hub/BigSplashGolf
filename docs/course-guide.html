@@ -405,11 +405,35 @@
               <p>Press <span class="ui">Click holes</span> and click each hole on the old photo, in order: its tee, any bends in the fairway, then the green. Double-click on the green to finish the hole. Set each hole's par in the list if you know it.</p>
             </div>
           </li>
+          <li class="text-only" id="old-lidar">
+            <div>
+              <h3>Bring back the old ground</h3>
+              <p>The game builds on today's ground. If houses or fields have replaced the course, its greens, mounds and bunkers have probably been flattened, so look for a lidar survey flown while the course was still there. Skip this step if the land hasn't been touched.</p>
+              <p><b>Find an old survey (US)</b></p>
+              <ul>
+                <li>Open the <a href="https://apps.nationalmap.gov/downloader/">USGS National Map downloader</a>, zoom in on the course and search for <b>Lidar Point Cloud (LPC)</b>, <b>DEM Source (OPR)</b> and <b>1-meter DEM</b>.</li>
+                <li>Look for a year in each result's name, such as <b>IN_STATEWIDE_MARSHALLCO_2011</b>. That's usually when it was flown; the publication date can be years later. Pick one from before the course closed.</li>
+                <li>Download every tile that covers the course. Nothing old enough? Try your state's or county's GIS site.</li>
+              </ul>
+              <p><b>Got a GeoTIFF (.tif)?</b> Try adding it as it is, as shown at the end of this step. Older surveys are often only point clouds (.laz), which the game can't read, so turn those into a GeoTIFF first.</p>
+              <p><b>Turn a point cloud into a GeoTIFF</b></p>
+              <p>Use <a href="https://qgis.org/">QGIS</a>, which is free (version 3.32 or newer). Do this for each tile:</p>
+              <ol>
+                <li>Drag the .laz file into QGIS. Open the <b>Processing Toolbox</b> and run <b>Export point cloud to raster (using triangulation)</b>.</li>
+                <li>Under the advanced settings, set <b>Filter expression</b> to <b>Classification = 2</b>. That keeps the ground and leaves out trees and buildings.</li>
+                <li>Set <b>Resolution</b> to 1 if the survey's map units are metres, or 3 if they're feet, then run it.</li>
+                <li>Choose <b>Raster &gt; Projections &gt; Warp (Reproject)</b>. Pick the <b>WGS 84 / UTM</b> zone the course is in as the target, and save it as a .tif file.</li>
+                <li>Check the heights: click the new layer with the <b>Identify</b> tool and compare with the elevation Google Earth shows there. If yours are about 3.3 times the height in metres, they're in feet. Use <b>Raster &gt; Raster Calculator</b> to multiply the layer by 0.3048, and save that as the .tif to use.</li>
+              </ol>
+              <p><b>Add it to the game</b></p>
+              <p>On the lost course page, scroll down to <span class="ui">Your own terrain</span>, choose the .tif file and press <span class="ui">Add terrain file</span>. Add each tile the same way (up to 2 GB each). The tile under the spot you typed in says <b>covers this course</b>. The others may say they don't reach it, but the build still uses them wherever they cover part of the course.</p>
+              <p class="tip"><b>Is the course sunk, or up on a cliff?</b> The heights are probably in feet. Remove the file, convert it as above, add it again and rebuild.</p>
+            </div>
+          </li>
           <li class="text-only">
             <div>
               <h3>Build it and look it over</h3>
-              <p>Press <span class="ui">Build the course</span>. The greens, tees, fairways, bunkers and trees are traced from the photo and laid on today's ground. It joins the game's queue like any other course, and you can close the page. When it's ready, check its shapes in the <a href="#editor">course editor</a>, as some may need touching up.</p>
-              <p class="tip"><b>Has the land been reshaped since?</b> If you have heights from before the course went, such as an older lidar survey, add them as a GeoTIFF under <span class="ui">Your own terrain</span> on the same page before you build.</p>
+              <p>Press <span class="ui">Build the course</span>. The greens, tees, fairways, bunkers and trees are traced from the photo and laid on the ground: your old survey where you added one, today's everywhere else. It joins the game's queue like any other course, and you can close the page. When it's ready, check its shapes in the <a href="#editor">course editor</a>, as some may need touching up.</p>
             </div>
           </li>
         </ol>

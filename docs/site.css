@@ -180,8 +180,8 @@ footer { padding-block: 52px }
 .walk > .text-only > div { max-width: 76ch }
 .walk h3 { color: var(--ink); margin-bottom: 16px; font-size: clamp(21px, 1.8vw, 27px) }
 .walk h3:first-child::before { content: counter(lesson,decimal-leading-zero); margin-right: 12px; font: italic 1em Georgia,serif; color: var(--link) }
-.walk p, .walk ul { margin-bottom: 12px }
-.walk ul { padding-left: 22px }
+.walk p, .walk ul, .walk ol { margin-bottom: 12px }
+.walk ul, .walk ol { padding-left: 22px }
 .walk li li { margin-bottom: 6px }
 .walk b, .ui { font-weight: 650; color: var(--ink) }
 .tip { padding: 14px 20px; border-left: 3px solid #6b9040; background: #d5e1c766; font-size: .94em }
