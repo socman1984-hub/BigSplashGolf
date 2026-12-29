@@ -759,7 +759,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 		for (const TPair<FString, int32>& W : N) if (W.Value > Wins) { Wins = W.Value; Best = W.Key; }
 		return Best;
 	};
-	const TCHAR* Kinds[] = { TEXT("targets"), TEXT("closest"), TEXT("long"), TEXT("bocce"), TEXT("knock"), TEXT("balloons"), TEXT("hoops"), TEXT("boats"), TEXT("twentyone") };
+	const TCHAR* Kinds[] = { TEXT("targets"), TEXT("closest"), TEXT("long"), TEXT("bocce"), TEXT("knock"), TEXT("balloons"), TEXT("hoops"), TEXT("boats"), TEXT("twentyone"), TEXT("approach"), TEXT("scoring") };
 	for (const TCHAR* K : Kinds)
 	{
 		TArray<const FOTGGameRecord*> Of;
@@ -810,6 +810,22 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 				}
 			Add(bLong ? TEXT("Longest") : TEXT("Closest"), Far(Best, bLong), TEXT("ever"), Gold);
 			Add(TEXT("Average"), N ? Far(Sum / N, bLong) : FString(TEXT("-")), bLong ? TEXT("best ball a game") : TEXT("closest ball a game"));
+		}
+		else if (Kind == TEXT("approach") || Kind == TEXT("scoring"))
+		{
+			// (the drills: the share of balls near enough; target scoring's fewest rounds for the three passes)
+			int32 In = 0, Balls = 0, Fewest = 0;
+			double BestShare = 0;
+			for (const FOTGGameRecord* G : Of)
+				if (G->Players.Num() && G->Players[0].Balls > 0)
+				{
+					In += G->Players[0].Counted; Balls += G->Players[0].Balls;
+					BestShare = FMath::Max(BestShare, 100.0 * G->Players[0].Counted / G->Players[0].Balls);
+					if (G->Ends > 0 && (!Fewest || G->Ends < Fewest)) Fewest = G->Ends;
+				}
+			if (Kind == TEXT("approach")) Add(TEXT("Best"), FString::Printf(TEXT("%.0f%%"), BestShare), TEXT("in the target"), Gold);
+			else Add(TEXT("Best"), Fewest ? FString::FromInt(Fewest) : FString(TEXT("-")), TEXT("rounds for 3 passes"), Gold);
+			Add(TEXT("Average"), Balls ? FString::Printf(TEXT("%.0f%%"), 100.0 * In / Balls) : FString(TEXT("-")), Kind == TEXT("approach") ? TEXT("in the target") : TEXT("balls that scored"));
 		}
 		else if (Kind == TEXT("twentyone"))
 		{
@@ -1670,7 +1686,9 @@ void SOTGMainMenu::HistoryTest()
 		FOTGGameRecord C1 = Game(TEXT("closest"), TEXT("Closest to the pin"), TEXT("3 balls each, the 137 m pin, on the green to count"), 3, { P(TEXT("Sam"), Red, 0, 4.1, 3, 2), P(TEXT("Alex"), Blue, 0, 2.6, 3, 3) }, 1);
 		FOTGGameRecord L1 = Game(TEXT("long"), TEXT("Long drive"), TEXT("3 balls each, a 46 m grid"), 2, { P(TEXT("Sam"), Red, 0, 241.3, 3, 2), P(TEXT("Alex"), Blue, 0, 228.9, 3, 3) }, 0);
 		FOTGGameRecord B1 = Game(TEXT("bocce"), TEXT("Golf bocce"), TEXT("3 balls each, first to 11"), 0, { P(TEXT("Sam"), Red, 11), P(TEXT("Alex"), Blue, 7) }, 0); B1.Ends = 9; B1.Where = TEXT("Majestic Springs, hole 3");
-		for (const FOTGGameRecord* R : { &T1, &T2, &K1, &C1, &L1, &B1 }) otg::gamehistory::Add(*R);
+		FOTGGameRecord A1 = Game(TEXT("approach"), TEXT("Approach ladder"), TEXT("18 balls, flags at 97, 90, 105 yd, finishing within 20 ft"), 0, { P(TEXT("You"), Red, 11, -1, 18, 11) }, -1); A1.bNewBest = true;
+		FOTGGameRecord S1 = Game(TEXT("scoring"), TEXT("Target scoring"), TEXT("5 balls a round, flags at 97, 90, 105 yd, 6 points to pass"), 0, { P(TEXT("You"), Red, 3, -1, 20, 14) }, -1); S1.Ends = 4;
+		for (const FOTGGameRecord* R : { &T1, &T2, &K1, &C1, &L1, &B1, &A1, &S1 }) otg::gamehistory::Add(*R);
 	}
 	// every view photographed in turn (Saved/Screenshots/history_*.png), then the game closed
 	TSharedRef<int32> Step = MakeShared<int32>(0);

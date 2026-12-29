@@ -50,9 +50,14 @@ struct FOTGRangeShot
 //    everyone hits so many balls each, taking turns, and a ball counts only on the green. The player
 //    with the closest ball scores a point for each of their balls closer than everyone else's closest.
 //    Ends go on, the first to hit taking turns, until someone reaches 11, 15 or 21.
+//  - The drills, at flags put at any distance (OTGRoundDrills.cpp): Approach ladder - three flags, a ball
+//    at each in turn (the middle one, the shortest, the longest), so many times round a set, a rest, then
+//    the set again: how many finish within so far of their flag - and Target scoring - so many balls at
+//    one flag, points for finishing near it, and enough of them passes the round and moves on to the next
+//    flag; three passes finish it, in as few rounds as you can.
 struct FOTGTargetGame
 {
-	FString Kind = TEXT("targets");     // "targets", "closest", "long", "bocce", "knock", "balloons", "hoops", "boats" or "twentyone"
+	FString Kind = TEXT("targets");     // "targets", "closest", "long", "bocce", "knock", "balloons", "hoops", "boats", "twentyone", "approach" or "scoring"
 	int32 Shots = 10;                    // (closest: balls each)
 	FString Targets = TEXT("random");   // "random" (a different green each shot - closest: one for the game), "ladder" (50 up to 250 and back), or one green's yards ("150")
 	bool bWhereStops = false;            // (target practice: scored where the ball stops, not where it lands)
@@ -63,6 +68,23 @@ struct FOTGTargetGame
 	bool bLessOffline = false;           // (long drive: the distance less how far off the middle line it finished)
 	int32 PlayTo = 11;                   // (golf bocce: the points that win)
 	FString Structure = TEXT("random");  // (knock-down: what's built - AOTGKnockdown::Kinds - or "random")
+	// (the drills: the three flags' yards, how near is near enough - feet; target scoring has a wider ring
+	// too, and points for each - the ladder's sets and the rest between them, and what's needed: the
+	// ladder's goal, the points that pass a round of target scoring. Shots: balls at each flag a set, or a round)
+	double FlagYd[3] = { 97, 90, 105 };
+	double NearFt = 20, WideFt = 30;
+	int32 NearPts = 2, WidePts = 1;
+	int32 Sets = 2, RestSec = 120, Need = 10;
+	static constexpr int32 GoalTries = 5;   // (target scoring: three passes in this many rounds is the goal)
+	bool IsLadder() const { return Kind == TEXT("approach"); }
+	bool IsScoring() const { return Kind == TEXT("scoring"); }
+	bool IsDrill() const { return IsLadder() || IsScoring(); }
+	int32 SetShots() const { return IsLadder() ? Shots * 3 : Shots; }
+	// (as it starts out; its numbers put in range; and written and read as one line, for the settings)
+	static FOTGTargetGame Drill(const FString& Kind);
+	void CheckDrill();
+	FString DrillText() const;
+	void ReadDrill(const FString& Text);
 	bool IsClosest() const { return Kind == TEXT("closest"); }
 	bool IsLong() const { return Kind == TEXT("long"); }
 	bool IsBocce() const { return Kind == TEXT("bocce"); }
@@ -74,8 +96,8 @@ struct FOTGTargetGame
 	bool TakesTurns() const { return IsClosest() || IsLong() || IsBocce() || IsTwentyOne(); }
 	int32 NumPlayers() const { return TakesTurns() ? FMath::Max(1, Players.Num()) : 1; }
 	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : IsBocce() ? TEXT("Golf bocce") : IsKnock() ? TEXT("Knock-down")
-		: Kind == TEXT("balloons") ? TEXT("Balloon pop") : Kind == TEXT("hoops") ? TEXT("Hoops") : Kind == TEXT("boats") ? TEXT("Sink the boats") : IsTwentyOne() ? TEXT("Exactly 21") : TEXT("Target practice"); }
-	int32 TotalShots() const { return Shots * NumPlayers(); }
+		: Kind == TEXT("balloons") ? TEXT("Balloon pop") : Kind == TEXT("hoops") ? TEXT("Hoops") : Kind == TEXT("boats") ? TEXT("Sink the boats") : IsTwentyOne() ? TEXT("Exactly 21") : IsLadder() ? TEXT("Approach ladder") : IsScoring() ? TEXT("Target scoring") : TEXT("Target practice"); }
+	int32 TotalShots() const { return IsLadder() ? SetShots() * Sets : Shots * NumPlayers(); }
 	FString PlayerName(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Name : FString(TEXT("You")); }
 	FLinearColor PlayerColour(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Colour : FPlayer().Colour; }
 	// (the key its best is kept under - closest: by the pin's yards - and how it reads: "10 shots, random targets")
@@ -107,6 +129,10 @@ struct FOTGTargetScore
 	// (knock-down, the whole game: blocks down, shots that hit, on the full, structures knocked down)
 	int32 DownAll = 0, Hits = 0, OnFull = 0, Cleared = 0;
 	bool bRecorded = false;   // (kept in History)
+	// (the drills: a set or round just finished, waiting for the next; every ball hit and how many were near
+	// enough; target scoring's rounds passed and played - Shot, Points and Each are this round's)
+	bool bSetDone = false;
+	int32 AllBalls = 0, AllNear = 0, Passed = 0, Tries = 0;
 	int32 Turn() const { return (EndStarter + Shot) % Game.NumPlayers(); }
 	// (sink the boats etc: what's been met - popped, through, sunk - this game, counted in Down)
 	FString CountLabel() const { return Game.Kind == TEXT("balloons") ? TEXT("Popped") : Game.Kind == TEXT("hoops") ? TEXT("Through") : TEXT("Sunk"); }
@@ -137,6 +163,9 @@ namespace otg::range
 	OPENTEEGOLF_API void RingRadii(const FTarget& T, double OutR[NumRings]);
 	// (the points for a ball at X, Z course metres: 0 off the rings)
 	OPENTEEGOLF_API int32 RingScore(const FTarget& T, double X, double Z);
+	// A flag of the drills' own, so many yards from the middle mat and R metres round it: as near the middle
+	// as leaves it clear of the range's own flags, its bunkers and the others there already
+	OPENTEEGOLF_API FTarget PlaceFlag(double Yards, double R, const FLinearColor& Colour, const TArray<FTarget>& Others);
 	// The mown fan's half width (metres) at a distance down the range
 	OPENTEEGOLF_API double HalfWidth(double Z);
 	// Where the game keeps it, and writing it there if it isn't (or is an older layout)
@@ -164,6 +193,10 @@ public:
 	void ShowGrid(const UOTGCourseData* D, double HalfM, double FromM);
 	// Closest to the pin: a disc in its player's colour where each ball stopped (the leader's bigger)
 	void ShowMarks(const UOTGCourseData* D, const FOTGTargetScore& S);
+	// The drills: their own flags stood (in place of the last ones), and rings painted on the ground
+	struct FCircle { double X = 0, Z = 0, R = 0, WidthM = 0.3; FLinearColor Colour; };
+	void ShowFlags(const UOTGCourseData* D, const TArray<otg::range::FTarget>& Ts);
+	void ShowCircles(const UOTGCourseData* D, const TArray<FCircle>& Cs);
 
 private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Rings;
@@ -178,4 +211,8 @@ private:
 	TMap<FString, UInstancedStaticMeshComponent*> ByLook;
 	struct FFlag { UInstancedStaticMeshComponent* Comp = nullptr; int32 Index = 0; FVector Top; };
 	TArray<FFlag> Flags;
+	TArray<FFlag> OwnFlags;   // (the drills': their pieces their own, cleared when they move)
+	TMap<FString, UInstancedStaticMeshComponent*> OwnByLook;
+	FVector WindDown = FVector(1, 0, 0);
+	double WindS = 0;
 };

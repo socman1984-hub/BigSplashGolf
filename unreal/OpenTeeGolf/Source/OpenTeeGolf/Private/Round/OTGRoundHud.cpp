@@ -189,13 +189,16 @@ void FOTGRoundHud::UpdateTargetTags()
 	if (!Round->Hud || !Round->bRange || !Round->RangeMode.Game) return;
 	FOTGRoundRangeMode& RM = Round->RangeMode;
 	TArray<SOTGHud::FTargetTag> Tags;
+	// (a drill's rest between sets, counted down in the hole box)
+	const int32 Rest = RM.Score.bSetDone && Round->Phase == AOTGRound::EPhase::Resting ? FMath::Max(0, FMath::CeilToInt32(Round->PhaseTimer)) : -1;
+	if (Rest != RM.RestShown) { RM.RestShown = Rest; UpdateHudInfo(); }
 	const bool bWant = (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting) && !Round->bPaused && !Round->Replay.bOn && !RM.Score.bOver;
 	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
 	if (!PC) { Round->Hud->SetTargetTags(Tags); return; }
 
 	// the targets: what's in the air or on the pond, the structure, or the greens played to
 	const FOTGTargetGame& G = *RM.Game;
-	const TArray<otg::range::FTarget>& Greens = otg::range::Targets();
+	const TArray<otg::range::FTarget>& Greens = RM.Greens();
 	TArray<AOTGRangeTargets::FSpot> Spots;
 	auto AddSpot = [&](double X, double Z, double Up, int32 Yards) {
 		const otg::V3 At = Round->OnGround(X, Z);
@@ -210,7 +213,7 @@ void FOTGRoundHud::UpdateTargetTags()
 		if (RM.Knock && RM.Knock->Num())
 			AddSpot(RM.KnockAt.X, RM.KnockAt.Y, FMath::Max(1.0, (RM.Knock->GetComponentsBoundingBox(true).Max.Z - Round->World(Round->OnGround(RM.KnockAt.X, RM.KnockAt.Y)).Z) / 100), RM.Score.TargetYards);
 	}
-	else if (G.IsTwentyOne()) { for (const otg::range::FTarget& T : Greens) AddSpot(T.X, T.Z, 2.5, T.Yards); }
+	else if (G.IsTwentyOne() || G.IsLadder()) { for (const otg::range::FTarget& T : Greens) AddSpot(T.X, T.Z, 2.5, T.Yards); }
 	else if (!G.IsLong() && Greens.IsValidIndex(RM.TargetIdx)) AddSpot(Greens[RM.TargetIdx].X, Greens[RM.TargetIdx].Z, 2.5, Greens[RM.TargetIdx].Yards);
 
 	const otg::V3 Tee = Round->TeeOf(Round->Hole(), Round->TeeName);
@@ -432,6 +435,7 @@ void FOTGRoundHud::UpdateHudInfo()
 		{
 			const FOTGTargetScore& S = RM.Score;
 			const FString Target = otg::units::Metric() ? otg::units::Distance(S.TargetYards / M_TO_YD) : FString::Printf(TEXT("%d yd"), S.TargetYards);
+			if (RM.Game->IsDrill()) { Round->Hud->SetInfo(RM.Game->Title(), RM.DrillLine(), FString::Printf(TEXT("%s  ·  flag %s"), RC.Name, *Target)); return; }
 			if (RM.Game->TakesTurns())
 			{
 				const int32 Ball = FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->TotalShots());

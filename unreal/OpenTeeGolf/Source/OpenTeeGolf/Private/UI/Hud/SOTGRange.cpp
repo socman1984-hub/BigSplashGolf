@@ -128,6 +128,59 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 				G.BestM >= 0 ? *FString::Printf(TEXT("  ·  closest yet %s"), *Far(G.BestM)) : TEXT(""))))
 		];
 	}
+	// the drills: this set or round, and the whole of it
+	else if (Game && Game->Game.IsDrill())
+	{
+		const FOTGTargetScore& G = *Game;
+		const FOTGTargetGame& R = G.Game;
+		const bool bLadder = R.IsLadder();
+		const FString Flag = otg::units::Metric() ? otg::units::Distance(G.TargetYards / YdPerM) : FString::Printf(TEXT("%d yd"), G.TargetYards);
+		const int32 PerSet = R.SetShots();
+		const int32 Set = bLadder ? FMath::Min((G.Shot - (G.bSetDone ? 1 : 0)) / PerSet + 1, R.Sets) : G.Tries + (G.bSetDone || G.bOver ? 0 : 1);
+		const int32 Ball = bLadder ? (G.bSetDone || G.bOver ? PerSet : G.Shot % PerSet + 1) : FMath::Min(G.Shot + 1, PerSet);
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			Text(R.Title() + TEXT("  ·  ") + (G.bOver ? FString(TEXT("finished")) : G.bSetDone ? FString::Printf(TEXT("%s %d done"), bLadder ? TEXT("set") : TEXT("round"), Set)
+				: FString::Printf(TEXT("%s %d, ball %d of %d"), bLadder ? TEXT("set") : TEXT("round"), Set, Ball, PerSet)), 15, Soft, "Bold")
+		];
+		TArray<TPair<FString, FString>> Cells;
+		if (!G.bOver && !G.bSetDone) Cells.Add({ TEXT("To hit"), Flag });
+		if (bLadder)
+		{
+			Cells.Add({ TEXT("In"), FString::Printf(TEXT("%d of %d"), G.AllNear, G.AllBalls) });
+			Cells.Add({ TEXT("Goal"), FString::Printf(TEXT("%d of %d"), R.Need, R.TotalShots()) });
+		}
+		else
+		{
+			Cells.Add({ TEXT("Points"), FString::Printf(TEXT("%d of %d"), G.Points, R.Need) });
+			Cells.Add({ TEXT("Passed"), FString::Printf(TEXT("%d of 3"), G.Passed) });
+		}
+		Cells.Add({ G.bNewBest ? TEXT("New best!") : TEXT("Best"), G.Best <= 0 ? FString(TEXT("-")) : bLadder ? FString::FromInt(G.Best) : FString::Printf(TEXT("%d round%s"), G.Best, G.Best == 1 ? TEXT("") : TEXT("s")) });
+		TSharedRef<SGridPanel> Top = SNew(SGridPanel);
+		for (int32 i = 0; i < Cells.Num(); i++)
+			Top->AddSlot(i, 0).Padding(0, 0, 16, 6)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Key, 11, Soft)]
+				+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Value, 18, i == 0 || (i == Cells.Num() - 1 && G.bNewBest) ? Gold : Ink, "Bold")]
+			];
+		Body->AddSlot().AutoHeight()[Top];
+		// (each ball's: in or out for the ladder, its points for target scoring)
+		if (G.Each.Num())
+		{
+			TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 2));
+			for (const int32 E : G.Each)
+				Row->AddSlot()[Text(bLadder ? FString(E ? TEXT("in") : TEXT("out")) : FString::FromInt(E), 14, E >= (bLadder ? 1 : R.NearPts) ? Gold : E ? Ink : Soft, "Bold")];
+			Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Row];
+		}
+		const FString Near = otg::units::Short(R.NearFt * 0.3048), Wide = otg::units::Short(R.WideFt * 0.3048);
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
+		[
+			SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(bLadder
+				? FString::Printf(TEXT("%s inside the gold ring, %s from the flag. Hit the middle flag, then the shortest, then the longest."), R.bWhereStops ? TEXT("Finish") : TEXT("Land"), *Near)
+				: FString::Printf(TEXT("Inside %s: %d  ·  inside %s: %d  ·  %d points passes the round. Goal: 3 passes in %d rounds or fewer, %d played so far."), *Near, R.NearPts, *Wide, R.WidePts, R.Need, FOTGTargetGame::GoalTries, G.Tries)))
+		];
+	}
 	// target practice: the game so far
 	else if (Game)
 	{

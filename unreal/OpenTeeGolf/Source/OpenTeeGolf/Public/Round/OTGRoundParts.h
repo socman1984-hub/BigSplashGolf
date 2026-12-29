@@ -436,6 +436,14 @@ struct FOTGRoundRangeMode
 	int32 ShotPts = 0;
 	FString ScoreTargets();
 	FString ScoreTwentyOne();
+	// the drills (OTGRoundDrills.cpp): their own flags, the next ball's, and a ball scored
+	TArray<otg::range::FTarget> Flags;
+	const TArray<otg::range::FTarget>& Greens() const { return Game && Game->IsDrill() ? Flags : otg::range::Targets(); }
+	void StartDrill();
+	void NextFlag();
+	FString ScoreDrill();
+	FString DrillLine() const;   // (how it stands, for the hole box)
+	int32 RestShown = -1;
 	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
 	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)

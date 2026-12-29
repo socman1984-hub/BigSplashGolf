@@ -533,6 +533,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menushots"))) Page = EPage::Shots;
 	// (-menupractice: opens on Practice)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menupractice"))) Page = EPage::Practice;
+	FParse::Value(FCommandLine::Get(), TEXT("practicefocus="), PracticeFocus);   // (and on that game's card, in the new menus)
 	// (-menuhistory: opens on History; -historytest: made-up rounds there, each view photographed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuhistory"))) Page = EPage::History;
 	if (FParse::Param(FCommandLine::Get(), TEXT("historytest"))) HistoryTest();
@@ -597,6 +598,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 	PracticeModes = {
 		{ TEXT("Driving range"), TEXT("Hit any club as often as you like, with the ball's flight and every number from the launch monitor."), nullptr },
 		{ TEXT("Target practice"), TEXT("Rings round the range's greens: 10 points for the bullseye, then 5, 3 and 1. Pick how many shots, and beat your best."), nullptr },
+		{ TEXT("Approach ladder"), TEXT("A distance control drill. Set three flags at any distances and hit to each in turn: middle, shortest, longest. Count how many finish close enough."), nullptr },
+		{ TEXT("Target scoring"), TEXT("A pressure drill. Score points for finishing near the flag: enough of them passes the round and moves you to the next flag. Pass three rounds in five or fewer."), nullptr },
 		{ TEXT("Closest to the pin"), TEXT("Everyone picked on the Play page takes turns at one of the range's pins. Every ball is marked where it stops, and the closest wins."), nullptr },
 		{ TEXT("Long drive"), TEXT("Everyone picked on the Play page takes turns with the driver down a grid on the range. Only balls that finish in the grid count, and the longest wins."), nullptr },
 		{ TEXT("Knock-down"), TEXT("A structure of blocks stands on a target green: knock it down. 10 points for each block that falls, double if the ball hits it before it lands."), nullptr },
@@ -661,6 +664,21 @@ void SOTGMainMenu::Construct(const FArguments&)
 				if (UOTGCourseSubsystem* Cs = Courses()) Cs->PlayRange(&Play);
 			});
 		}
+	}
+	// (the drills: their numbers kept as one line)
+	for (FOTGTargetGame* G : { &LadderDrill, &ScoringDrill })
+	{
+		const FString Key = TEXT("Drill_") + G->Kind;
+		if (FString Text; GConfig && GConfig->GetString(TEXT("OpenTeeGolf"), *Key, Text, GGameUserSettingsIni)) G->ReadDrill(Text);
+		SetPracticeMode(G->Title(), [this, G, Key]() {
+			G->CheckDrill();
+			if (GConfig)
+			{
+				GConfig->SetString(TEXT("OpenTeeGolf"), *Key, *G->DrillText(), GGameUserSettingsIni);
+				GConfig->Flush(false, GGameUserSettingsIni);
+			}
+			if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(G);
+		});
 	}
 	// (knock-down: the same way)
 	KnockGame.Kind = TEXT("knock");

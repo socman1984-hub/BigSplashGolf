@@ -160,6 +160,90 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePlan()
 	return Card(V, FMargin(22, 18, 22, 20));
 }
 
+// A drill's numbers on its card: the three flags' distances and how near is near enough typed in, in the
+// units shown (kept in yards and feet), the rest picked from lists
+TSharedRef<SWidget> SOTGMainMenu::DrillPick(FOTGTargetGame& Game)
+{
+	FOTGTargetGame* G = &Game;
+	const bool bMetric = otg::units::Metric(), bLadder = G->IsLadder();
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	auto Row = [&V](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W]
+		];
+	};
+	// (a number typed in: Per of what's shown to one of what's kept; whole numbers, or a tenth for metres round a flag)
+	auto Num = [](double Min, double Max, double Per, int32 Places, TFunction<double()> Get, TFunction<void(double)> Set) {
+		const double Step = Places ? 0.1 : 1.0;
+		return SNew(SBox).WidthOverride(66)
+			[
+				SNew(SSpinBox<double>).Style(&SpinStyle()).Font(Font(14)).MinValue(FMath::RoundToDouble(Min * Per)).MaxValue(FMath::RoundToDouble(Max * Per)).Delta(Step)
+				.MinFractionalDigits(Places).MaxFractionalDigits(Places)
+				.Value_Lambda([Get, Per, Step]() { return FMath::RoundToDouble(Get() * Per / Step) * Step; })
+				.OnValueChanged_Lambda([Set, Per](double X) { Set(X / Per); })
+			];
+	};
+	auto Say = [](const FString& S) { return Text(S, 14, Soft); };
+	const double PerYd = bMetric ? 0.9144 : 1.0, PerFt = bMetric ? 0.3048 : 1.0;
+	{
+		TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
+		for (int32 i = 0; i < 3; i++)
+			H->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Num(20, 300, PerYd, 0, [G, i]() { return G->FlagYd[i]; }, [G, i](double X) { G->FlagYd[i] = X; })];
+		H->AddSlot().AutoWidth().VAlign(VAlign_Center)[Say(otg::units::DistanceUnit())];
+		Row(TEXT("Flags"), H);
+	}
+	auto Points = [](const TSharedRef<SWidget>& Far, const TSharedRef<SWidget>& Unit, const TSharedRef<SWidget>& Pts, const TSharedRef<SWidget>& Word) {
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[Far]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 14, 0)[Unit]
+			+ SHorizontalBox::Slot().AutoWidth()[Pts]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[Word];
+	};
+	const TSharedRef<SWidget> Near = Num(3, 100, PerFt, bMetric ? 1 : 0, [G]() { return G->NearFt; }, [G](double X) { G->NearFt = X; });
+	const FString Ft = otg::units::ShortUnit();
+	if (bLadder)
+		Row(TEXT("Within"), SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[Near]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[Say(Ft + TEXT(" of the flag"))]);
+	else
+	{
+		Row(TEXT("Inner"), Points(Near, Say(Ft), Num(1, 10, 1, 0, [G]() { return G->NearPts; }, [G](double X) { G->NearPts = FMath::RoundToInt32(X); }), Say(TEXT("points"))));
+		Row(TEXT("Outer"), Points(Num(3, 150, PerFt, bMetric ? 1 : 0, [G]() { return G->WideFt; }, [G](double X) { G->WideFt = X; }), Say(Ft),
+			Num(0, 10, 1, 0, [G]() { return G->WidePts; }, [G](double X) { G->WidePts = FMath::RoundToInt32(X); }), Say(TEXT("points"))));
+	}
+	TArray<FString> Balls = bLadder ? TArray<FString>{ TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5") } : TArray<FString>{ TEXT("3"), TEXT("5"), TEXT("7"), TEXT("10") };
+	const FString Shots = FString::FromInt(G->Shots);
+	Balls.AddUnique(Shots);
+	Row(TEXT("Balls"), Dropdown(Balls, Shots, [bLadder](const FString& X) { return X + (bLadder ? TEXT(" at each flag a set") : TEXT(" a round")); },
+		[this, G](const FString& X) { G->Shots = FCString::Atoi(*X); G->CheckDrill(); Rebuild(); }, 14));
+	if (bLadder)
+	{
+		Row(TEXT("Sets"), Dropdown(TArray<FString>{ TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5") }, FString::FromInt(G->Sets), [](const FString& X) { return X == TEXT("1") ? FString(TEXT("1 set")) : X + TEXT(" sets"); },
+			[this, G](const FString& X) { G->Sets = FCString::Atoi(*X); G->CheckDrill(); Rebuild(); }, 14));
+		TArray<FString> Rests = { TEXT("0"), TEXT("60"), TEXT("120"), TEXT("180"), TEXT("300") };
+		const FString Rest = FString::FromInt(G->RestSec);
+		Rests.AddUnique(Rest);
+		Row(TEXT("Rest"), Dropdown(Rests, Rest, [](const FString& X) {
+				const int32 S = FCString::Atoi(*X);
+				return S == 0 ? FString(TEXT("No rest between sets")) : S % 60 ? FString::Printf(TEXT("%d seconds between sets"), S) : FString::Printf(TEXT("%d minute%s between sets"), S / 60, S == 60 ? TEXT("") : TEXT("s"));
+			}, [this, G](const FString& X) { G->RestSec = FCString::Atoi(*X); Rebuild(); }, 14));
+	}
+	Row(bLadder ? TEXT("Goal") : TEXT("To pass"), SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[Num(1, bLadder ? G->TotalShots() : 200, 1, 0, [G]() { return G->Need; }, [G](double X) { G->Need = FMath::RoundToInt32(X); })]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)
+		[
+			SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).Text_Lambda([G, bLadder]() {
+				return FText::FromString(bLadder ? FString::Printf(TEXT("of %d balls"), G->TotalShots()) : FString::Printf(TEXT("of %d points"), G->Shots * G->NearPts)); })
+		]);
+	Row(TEXT("Scored"), Dropdown(TArray<FString>{ TEXT("stops"), TEXT("lands") }, G->bWhereStops ? TEXT("stops") : TEXT("lands"),
+		[](const FString& X) { return X == TEXT("stops") ? FString(TEXT("Where the ball stops")) : FString(TEXT("Where the ball lands")); },
+		[this, G](const FString& X) { G->bWhereStops = X == TEXT("stops"); Rebuild(); }, 14));
+	return V;
+}
+
 TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 {
 	static const FSlateRoundedBoxBrush ArtBrush(FLinearColor::White, 9.f);
@@ -462,7 +546,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : M.Name == TEXT("Putt-putt") ? PuttPick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Approach ladder") ? DrillPick(LadderDrill) : M.Name == TEXT("Target scoring") ? DrillPick(ScoringDrill) : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : M.Name == TEXT("Putt-putt") ? PuttPick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)

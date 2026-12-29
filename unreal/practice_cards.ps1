@@ -7,6 +7,8 @@
 # The shots (UnrealEditor.exe <uproject> -game -windowed -ResX=1600 -ResY=900 -shotname=card_<shot> ...):
 #   range       -range -shot=30 -shotpos=51214,54406,970 -shotrot=-4,-81.7 -shotfov=55
 #   target      -targetpractice -targets=150 -shot=30 -shotpos=49314,50823,1675 -shotrot=-15,-96.2 -shotfov=55
+#   approach    -approach -shot=30 -shotpos=49350,55000,1350 -shotrot=-17,-90 -shotfov=55
+#   scoring     -scoring -shot=30 -shotpos=50650,53500,900 -shotrot=-16,-93 -shotfov=55
 #   closest     -closest -targets=150 -shot=30 -shotpos=49260,50326,475 -shotrot=-3,-96.2 -shotfov=35
 #   long        -longdrive -shot=30 -shotpos=50350,60346,2700 -shotrot=-10,-95 -shotfov=45
 #   knock       -knockdown -structure=castle -targets=150 -shot=30 -shotpos=49692,54302,775 -shotrot=-3,-96.2 -shotfov=26
@@ -30,6 +32,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $cards = @(
   @{ Mode = 'Driving range';      Shot = 'range';     X = 0;   Y = 50;  W = 1600 },
   @{ Mode = 'Target practice';    Shot = 'target';    X = 100; Y = 160; W = 1400 },
+  @{ Mode = 'Approach ladder';    Shot = 'approach';  X = 100; Y = 160; W = 1400 },
+  @{ Mode = 'Target scoring';     Shot = 'scoring';   X = 40;  Y = 150; W = 1300 },
   @{ Mode = 'Closest to the pin'; Shot = 'closest';   X = 200; Y = 120; W = 1200 },
   @{ Mode = 'Long drive';         Shot = 'long';      X = 0;   Y = 60;  W = 1600 },
   @{ Mode = 'Knock-down';         Shot = 'knock';     X = 100; Y = 0;   W = 1400 },

@@ -133,7 +133,8 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
 	// [-targetstops]: target practice on it)
 	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")) || FParse::Param(FCommandLine::Get(), TEXT("bocce")) || FParse::Param(FCommandLine::Get(), TEXT("knockdown"))
-		|| FParse::Param(FCommandLine::Get(), TEXT("balloons")) || FParse::Param(FCommandLine::Get(), TEXT("hoops")) || FParse::Param(FCommandLine::Get(), TEXT("boats")) || FParse::Param(FCommandLine::Get(), TEXT("twentyone")))
+		|| FParse::Param(FCommandLine::Get(), TEXT("balloons")) || FParse::Param(FCommandLine::Get(), TEXT("hoops")) || FParse::Param(FCommandLine::Get(), TEXT("boats")) || FParse::Param(FCommandLine::Get(), TEXT("twentyone"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("approach")) || FParse::Param(FCommandLine::Get(), TEXT("scoring")))
 	{
 		// (-balloons, -hoops, -boats, -twentyone: those games, -targetshots for the shots - each, for exactly 21 - and -closestplayers its players)
 		// (-knockdown: knock-down [-structure=tower|wall|pyramid|castle], -targetshots and -targets as target practice's)
@@ -152,6 +153,13 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 		for (const TCHAR* K : { TEXT("balloons"), TEXT("hoops"), TEXT("boats"), TEXT("twentyone") })
 			if (FParse::Param(FCommandLine::Get(), K)) G.Kind = K;
+		// (-approach, -scoring: the drills [-drill=<FOTGTargetGame::DrillText's twelve numbers>])
+		for (const TCHAR* K : { TEXT("approach"), TEXT("scoring") })
+			if (FParse::Param(FCommandLine::Get(), K))
+			{
+				G = FOTGTargetGame::Drill(K);
+				if (FString Text; FParse::Value(FCommandLine::Get(), TEXT("drill="), Text, false)) G.ReadDrill(Text);
+			}
 		if (G.IsTwentyOne())
 		{
 			FString Names;
@@ -195,7 +203,7 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 		FParse::Value(FCommandLine::Get(), TEXT("targetshots="), G.Shots);
 		FParse::Value(FCommandLine::Get(), TEXT("targets="), G.Targets);
-		G.bWhereStops = FParse::Param(FCommandLine::Get(), TEXT("targetstops"));
+		if (!G.IsDrill()) G.bWhereStops = FParse::Param(FCommandLine::Get(), TEXT("targetstops"));
 		G.Shots = FMath::Clamp(G.Shots, 1, 50);
 		FString OnCourse;
 		int32 OnHole = 1;

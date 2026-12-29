@@ -182,6 +182,8 @@ private:
 	FOTGTargetGame LongGame;     // (Practice > Long drive: the same)
 	FOTGTargetGame KnockGame;    // (Practice > Knock-down: the same)
 	FOTGTargetGame BalloonGame, HoopGame, BoatGame, TwentyOneGame;
+	FOTGTargetGame LadderDrill = FOTGTargetGame::Drill(TEXT("approach")), ScoringDrill = FOTGTargetGame::Drill(TEXT("scoring"));   // (Practice > Approach ladder, Target scoring)
+	TSharedRef<SWidget> DrillPick(FOTGTargetGame& G);
 	int32 PuttCourse = 0;        // (Practice > Putt-putt: which of its courses, AOTGMiniGolf::LayoutNames)   // (Practice > Balloon pop, Hoops, Sink the boats, Exactly 21)
 	FOTGTargetGame BocceGame;    // (Practice > Golf bocce: the same, and where - "range" or a course id - and which par 3)
 	FString BocceWhere = TEXT("range");

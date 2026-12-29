@@ -108,7 +108,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 	Round->HudView.ShowShotData(true);
 	UpdateRange();
 	Round->Phase = AOTGRound::EPhase::Resting;
-	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : Game && (Score.bEndDone || Score.bCounting) ? 5.5 : 3.5;   // (target practice over: a while to see the score)
+	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : Game && Score.bSetDone ? FMath::Max(5.5, Game->IsLadder() ? double(Game->RestSec) : 0.0) : Game && (Score.bEndDone || Score.bCounting) ? 5.5 : 3.5;   // (target practice over: a while to see the score)
 	Round->HudView.UpdateHudInfo();
 }
 
@@ -211,8 +211,11 @@ void FOTGRoundRangeMode::StartGame()
 	}
 	else if (Targets) Targets->Clear();
 	if (Game->IsTwentyOne()) Score.Totals.Init(0, Game->NumPlayers());
+	if (Game->IsDrill()) StartDrill();
 	NextTarget();
-	if (Game->TakesTurns())
+	if (Game->IsDrill())
+		Round->HudView.Banner(Game->Title(), Game->IsLadder() ? FString::Printf(TEXT("%s  ·  goal: %d of %d"), *Game->Describe(), Game->Need, Game->TotalShots()) : Game->Describe(), 4.5f);
+	else if (Game->TakesTurns())
 		Round->HudView.Banner(Game->Title(), Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  %s first"), *Game->Describe(), *Game->PlayerName(0)) : Game->Describe(), 3.5f);
 	else if (Game->UsesTargets())
 		Round->HudView.Banner(Game->Title(), FString::Printf(TEXT("%s  ·  %s"), *Game->Describe(), Game->Kind == TEXT("balloons") ? TEXT("fly it through a balloon to pop it - further, higher and gold ones score more")
@@ -229,7 +232,7 @@ void FOTGRoundRangeMode::StartGame()
 		TWeakObjectPtr<AOTGRound> Weak(Round);
 		TSharedRef<double> Next = MakeShared<double>(FPlatformTime::Seconds() + 25);   // (past the loading screen)
 		TSharedRef<int32> Step = MakeShared<int32>(0);
-		const FString Kind = Game->UsesTargets() || Game->IsTwentyOne() ? Game->Kind : Game->IsKnock() ? TEXT("knock") : Game->IsClosest() ? TEXT("closest") : Game->IsLong() ? TEXT("long") : Game->IsBocce() ? TEXT("bocce") : TEXT("target");
+		const FString Kind = Game->UsesTargets() || Game->IsTwentyOne() || Game->IsDrill() ? Game->Kind : Game->IsKnock() ? TEXT("knock") : Game->IsClosest() ? TEXT("closest") : Game->IsLong() ? TEXT("long") : Game->IsBocce() ? TEXT("bocce") : TEXT("target");
 		const double GiveUp = FPlatformTime::Seconds() + 600;   // (never left running: ten minutes at most)
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Next, Step, Kind, GiveUp](float) {
 			AOTGRound* X = Weak.Get();
@@ -286,6 +289,7 @@ void FOTGRoundRangeMode::NextTarget()
 	bTargetDue = false;
 	const TArray<otg::range::FTarget>& T = otg::range::Targets();
 	if (!Game || !T.Num()) return;
+	if (Game->IsDrill()) { NextFlag(); return; }
 	// (balloons, hoops, boats: what was popped or sunk back, the ball shown again, aimed at one of them -
 	// the club whose carry is nearest it)
 	if (Game->UsesTargets())
@@ -456,7 +460,7 @@ void FOTGRoundRangeMode::NextTarget()
 
 void FOTGRoundRangeMode::AimAtTarget()
 {
-	const TArray<otg::range::FTarget>& T = otg::range::Targets();
+	const TArray<otg::range::FTarget>& T = Greens();
 	if (!T.IsValidIndex(TargetIdx)) return;
 	Round->Heading = HeadingTo(Round->Ball, T[TargetIdx].X, T[TargetIdx].Z);
 	Round->AimDist = FMath::Sqrt(FMath::Square(T[TargetIdx].X - Round->Ball.x) + FMath::Square(T[TargetIdx].Z - Round->Ball.z));
@@ -475,6 +479,7 @@ FString FOTGRoundRangeMode::ScoreShot()
 	if (Game && Game->IsKnock()) return ScoreKnock();
 	if (Game && Game->UsesTargets()) return ScoreTargets();
 	if (Game && Game->IsTwentyOne()) return ScoreTwentyOne();
+	if (Game && Game->IsDrill()) return ScoreDrill();
 	if (!Game || !Ts.IsValidIndex(TargetIdx)) return FString();
 	if (Game->IsClosest()) return ScoreClosest();
 	const otg::range::FTarget& T = Ts[TargetIdx];
@@ -876,6 +881,14 @@ void FOTGRoundRangeMode::RecordGame()
 		P.Balls = Score.Shot;
 		if (Game->IsKnock()) { P.Counted = Score.Hits; R.Blocks = Score.DownAll; R.OnTheFull = Score.OnFull; R.Cleared = Score.Cleared; }
 		else if (Game->UsesTargets()) { P.Counted = Score.Hits; R.Blocks = Score.Down; }
+		// (a drill: the ladder's balls near enough of all of them; target scoring's rounds passed, and played)
+		else if (Game->IsDrill())
+		{
+			P.Balls = Score.AllBalls;
+			P.Counted = Score.AllNear;
+			P.Score = Game->IsLadder() ? Score.AllNear : Score.Passed;
+			if (Game->IsScoring()) R.Ends = Score.Tries;
+		}
 		else for (int32 E : Score.Each) { if (E > 0) P.Counted++; if (E >= otg::range::RingPoints[0]) R.Bullseyes++; }
 	}
 	if (R.Players.Num() < 2) R.Winner = -1;

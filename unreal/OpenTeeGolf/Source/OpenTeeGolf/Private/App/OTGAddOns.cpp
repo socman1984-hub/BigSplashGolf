@@ -77,9 +77,10 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 	static const TArray<FAddOn> L = []() {
 	TArray<FAddOn> X = {
 		{ TEXT("games"), TEXT("Range games and putt-putt"),
-			TEXT("Target practice, closest to the pin, long drive, knock-down, balloon pop, hoops, boats, exactly 21, golf bocce and three putt-putt courses. On the Practice page."),
+			TEXT("Target practice, approach drills, closest to the pin, long drive, knock-down, balloon pop, hoops, boats, exactly 21, golf bocce and three putt-putt courses. On the Practice page."),
 			{ TEXT("Short games for the driving range, alone or with friends, and three putt-putt courses."),
 				TEXT("Aim games: target practice, closest to the pin, knock-down and exactly 21."),
+				TEXT("Two drills with flags at the distances you set: approach ladder and target scoring."),
 				TEXT("Just for fun: balloon pop, hoops, sink the boats and golf bocce."),
 				TEXT("Long drive, for whoever hits it farthest.") },
 			TEXT("The Practice page") },

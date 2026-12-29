@@ -418,6 +418,33 @@ const TArray<otg::range::FTarget>& otg::range::Targets()
 	return T;
 }
 
+otg::range::FTarget otg::range::PlaceFlag(double Yards, double R, const FLinearColor& Colour, const TArray<FTarget>& Others)
+{
+	const double Far = Yards * YD;
+	FTarget Out;
+	Out.Yards = FMath::RoundToInt32(Yards);
+	Out.R = R;
+	Out.Colour = Colour;
+	Out.Z = Far;
+	double Best = 1e18;
+	// (each way of the middle, nearest first, as far as the fan's edge or about 20 degrees off)
+	const double Side = FMath::Max(0.0, FMath::Min(Far * 0.36, HalfWidth(Far * 0.95) - R - 2));
+	for (double Off = 0; Off <= Side; Off += 0.5)
+		for (const double X : { -Off, Off })
+		{
+			const double Z = FMath::Sqrt(FMath::Max(0.0, Far * Far - X * X));
+			auto Gap = [X, Z](double Bx, double Bz) { return FMath::Sqrt(FMath::Square(X - Bx) + FMath::Square(Z - Bz)); };
+			double Cost = Off * 0.1;
+			for (const FTarget& T : Others) Cost += FMath::Max(0.0, R + T.R + 1 - Gap(T.X, T.Z)) * 10;
+			// (and not one behind another, as they're seen from the tee)
+			for (const FTarget& T : Others) Cost += FMath::Max(0.0, 0.6 * (R + T.R) - FMath::Abs(X / Z - T.X / T.Z) * Far) * 3;
+			for (const FTarget& T : Targets()) Cost += FMath::Max(0.0, R + 1.5 - Gap(T.X, T.Z)) * 6;
+			for (const FBunker& B : Bunkers()) Cost += FMath::Max(0.0, R + FMath::Max(B.A, B.B) - Gap(B.X, B.Z)) * 6;
+			if (Cost < Best) { Best = Cost; Out.X = X; Out.Z = Z; }
+		}
+	return Out;
+}
+
 double otg::range::HalfWidth(double Z) { return 40 + FMath::Max(0.0, Z) * 0.2; }
 
 FString otg::range::Folder() { return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Range")); }
@@ -550,18 +577,71 @@ void AOTGRangeProps::SetWind(const FVector& Down, double S)
 	const FVector D = Down.IsNearlyZero() ? FVector(1, 0, 0) : FVector(Down.X, Down.Y, 0).GetSafeNormal();
 	const double Droop = FMath::Lerp(70.0, 10.0, FMath::Clamp(S, 0.0, 1.0));
 	const FRotator R = FRotator(-Droop * 0.5, D.Rotation().Yaw, 0);
-	for (const FFlag& F : Flags)
-		if (F.Comp)
-		{
-			const FVector Along = R.Vector();
-			F.Comp->UpdateInstanceTransform(F.Index, FTransform(R, F.Top + Along * 28 - FVector(0, 0, 4), FVector(0.55, 0.015, 0.36)), true, true);
-		}
+	WindDown = Down;
+	WindS = S;
+	for (const TArray<FFlag>* L : { &Flags, &OwnFlags })
+		for (const FFlag& F : *L)
+			if (F.Comp)
+			{
+				const FVector Along = R.Vector();
+				F.Comp->UpdateInstanceTransform(F.Index, FTransform(R, F.Top + Along * 28 - FVector(0, 0, 4), FVector(0.55, 0.015, 0.36)), true, true);
+			}
 }
 
 // ------------------------------------------------------------------ target practice
 
+FOTGTargetGame FOTGTargetGame::Drill(const FString& Kind)
+{
+	FOTGTargetGame G;
+	G.Kind = Kind;
+	G.bWhereStops = true;
+	if (G.IsScoring()) { G.Shots = 5; G.NearFt = 15; G.WideFt = 30; G.Need = 6; }
+	else G.Shots = 3;
+	return G;
+}
+
+void FOTGTargetGame::CheckDrill()
+{
+	for (double& Y : FlagYd) Y = FMath::Clamp(FMath::IsFinite(Y) ? Y : 100.0, 20.0, 300.0);
+	NearFt = FMath::Clamp(FMath::IsFinite(NearFt) ? NearFt : 20.0, 3.0, 100.0);
+	WideFt = FMath::Clamp(FMath::IsFinite(WideFt) ? WideFt : 30.0, NearFt, 150.0);
+	NearPts = FMath::Clamp(NearPts, 1, 10);
+	WidePts = FMath::Clamp(WidePts, 0, NearPts);
+	Shots = FMath::Clamp(Shots, 1, 20);
+	Sets = FMath::Clamp(Sets, 1, 5);
+	RestSec = FMath::Clamp(RestSec, 0, 600);
+	Need = FMath::Clamp(Need, 1, IsScoring() ? Shots * NearPts : SetShots() * Sets);
+}
+
+FString FOTGTargetGame::DrillText() const
+{
+	return FString::Printf(TEXT("%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d"), FlagYd[0], FlagYd[1], FlagYd[2], NearFt, WideFt, NearPts, WidePts, Shots, Sets, RestSec, Need, bWhereStops ? 1 : 0);
+}
+
+void FOTGTargetGame::ReadDrill(const FString& Text)
+{
+	TArray<FString> P;
+	if (Text.ParseIntoArray(P, TEXT(",")) != 12) return;
+	for (int32 i = 0; i < 3; i++) FlagYd[i] = FCString::Atod(*P[i]);
+	NearFt = FCString::Atod(*P[3]);
+	WideFt = FCString::Atod(*P[4]);
+	int32* const Ints[] = { &NearPts, &WidePts, &Shots, &Sets, &RestSec, &Need };
+	for (int32 i = 0; i < 6; i++) *Ints[i] = FCString::Atoi(*P[5 + i]);
+	bWhereStops = FCString::Atoi(*P[11]) != 0;
+	CheckDrill();
+}
+
 FString FOTGTargetGame::BestKey(int32 Yards) const
 {
+	// (a drill's best: for just this set-up, the rest between sets apart; no commas or dots in a key)
+	if (IsDrill())
+	{
+		FOTGTargetGame G = *this;
+		G.RestSec = 0;
+		if (IsLadder()) { G.WideFt = G.NearFt; G.NearPts = G.WidePts = 1; G.Need = 1; }
+		else G.Sets = 1;
+		return FString::Printf(TEXT("%sBest_%s"), *Kind, *G.DrillText().Replace(TEXT(","), TEXT("_")).Replace(TEXT("."), TEXT("p")));
+	}
 	if (IsClosest()) return FString::Printf(TEXT("ClosestBest_%d_%s"), Yards, bGreenOnly ? TEXT("green") : TEXT("any"));
 	if (UsesTargets()) return FString::Printf(TEXT("%sBest_%d"), *Kind, Shots);
 	if (IsKnock()) return FString::Printf(TEXT("KnockBest_%d_%s_%s"), Shots, *Targets, *Structure);
@@ -571,6 +651,15 @@ FString FOTGTargetGame::BestKey(int32 Yards) const
 
 FString FOTGTargetGame::Describe() const
 {
+	if (IsDrill())
+	{
+		TArray<FString> F;
+		for (const double Y : FlagYd) F.Add(FString::FromInt(FMath::RoundToInt32(otg::units::DistanceValue(Y / 1.0936133))));
+		const FString Flags = FString::Join(F, TEXT(", ")) + TEXT(" ") + otg::units::DistanceUnit();
+		const FString Near = otg::units::Short(NearFt * 0.3048);
+		if (IsLadder()) return FString::Printf(TEXT("%d balls, flags at %s, %s %s"), TotalShots(), *Flags, bWhereStops ? TEXT("finishing within") : TEXT("landing within"), *Near);
+		return FString::Printf(TEXT("%d balls a round, flags at %s, %d points to pass"), Shots, *Flags, Need);
+	}
 	if (IsKnock())
 	{
 		const FString Where = Targets == TEXT("random") ? FString(TEXT("on a green picked at random")) : Targets == TEXT("ladder") ? FString(TEXT("up and down the range"))
@@ -737,6 +826,81 @@ void AOTGRangeProps::ShowMarks(const UOTGCourseData* D, const FOTGTargetScore& S
 			UInstancedStaticMeshComponent* Ring = MarkIsm(FLinearColor(0.95f, 0.95f, 0.92f));
 			Ring->AddInstance(FTransform(FRotator::ZeroRotator, At - FVector(0, 0, 0.8), FVector(Cm + 22, Cm + 22, 3) / 100.0), true);
 		}
+	}
+}
+
+void AOTGRangeProps::ShowFlags(const UOTGCourseData* D, const TArray<otg::range::FTarget>& Ts)
+{
+	for (const TPair<FString, UInstancedStaticMeshComponent*>& O : OwnByLook) O.Value->ClearInstances();
+	OwnFlags.Reset();
+	if (!D || !CubeMesh || !CylinderMesh) return;
+	auto Box = [this](UStaticMesh* Mesh, const FLinearColor& Colour, const FVector& Centre, const FVector& SizeCm) {
+		const FString Key = Mesh->GetName() + Colour.ToString();
+		UInstancedStaticMeshComponent*& C = OwnByLook.FindOrAdd(Key);
+		if (!C)
+		{
+			C = NewObject<UInstancedStaticMeshComponent>(this);
+			C->SetStaticMesh(Mesh);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetupAttachment(RootComponent);
+			C->RegisterComponent();
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BaseMat, this);
+			M->SetVectorParameterValue(TEXT("Color"), Colour);
+			C->SetMaterial(0, M);
+			Parts.Add(C);   // (kept from the garbage collector with the rest)
+		}
+		const int32 I = C->AddInstance(FTransform(FRotator::ZeroRotator, Centre, SizeCm / 100.0), true);
+		return TPair<UInstancedStaticMeshComponent*, int32>(C, I);
+	};
+	for (const otg::range::FTarget& T : Ts)
+	{
+		const FVector Foot = D->CourseToWorld(FVector(T.X, D->GroundAt(T.X, T.Z), T.Z));
+		Box(CylinderMesh, FLinearColor(0.02f, 0.02f, 0.02f), Foot + FVector(0, 0, 0.3), FVector(10.8, 10.8, 0.2));
+		Box(CylinderMesh, FLinearColor(0.9f, 0.9f, 0.85f), Foot + FVector(0, 0, 115), FVector(2, 2, 230));
+		const FVector Top = Foot + FVector(0, 0, 210);
+		const TPair<UInstancedStaticMeshComponent*, int32> F = Box(CubeMesh, T.Colour, Top + FVector(28, 0, 0), FVector(55, 1.5, 36));
+		OwnFlags.Add({ F.Key, F.Value, Top });
+		UE_LOG(LogOTGRange, Display, TEXT("Drill flag: %d yd at %.1f, %.1f, %.1f m round it"), T.Yards, T.X, T.Z, T.R);
+	}
+	SetWind(WindDown, WindS);
+}
+
+// Rings of paint, each a band following the ground
+void AOTGRangeProps::ShowCircles(const UOTGCourseData* D, const TArray<FCircle>& Cs)
+{
+	ShowRings(nullptr, nullptr);   // (the same paint: cleared, made if it wasn't)
+	if (!D || !Rings) return;
+	for (int32 s = 0; s < Cs.Num(); s++)
+	{
+		const FCircle& C = Cs[s];
+		constexpr int32 Around = 160;
+		TArray<FVector> V, N;
+		TArray<int32> Tr;
+		TArray<FVector2D> UV;
+		for (int32 i = 0; i < Around; i++)
+			for (int32 j = 0; j < 2; j++)
+			{
+				const double A = 2 * PI * i / Around, Rr = C.R + (j ? 0.0 : -C.WidthM);   // (its outside edge the line to beat)
+				const double X = C.X + FMath::Sin(A) * Rr, Z = C.Z + FMath::Cos(A) * Rr;
+				V.Add(D->CourseToWorld(FVector(X, D->GroundAt(X, Z), Z)) + FVector(0, 0, 8));
+				N.Add(FVector::UpVector);
+				UV.Add(FVector2D(double(i) / Around, j));
+			}
+		for (int32 i = 0; i < Around; i++)
+		{
+			const int32 A = i * 2, B = A + 1, C1 = ((i + 1) % Around) * 2, Dd = C1 + 1;
+			for (const FIntVector& T : { FIntVector(A, B, Dd), FIntVector(A, Dd, C1) })
+			{
+				int32 I1 = T.Y, I2 = T.Z;
+				if (FVector::DotProduct(FVector::CrossProduct(V[I2] - V[T.X], V[I1] - V[T.X]), FVector::UpVector) < 0) Swap(I1, I2);
+				Tr.Append({ T.X, I1, I2 });
+			}
+		}
+		Rings->CreateMeshSection_LinearColor(s, V, Tr, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		while (RingMats.Num() <= s) RingMats.Add(UMaterialInstanceDynamic::Create(BaseMat, this));
+		RingMats[s]->SetVectorParameterValue(TEXT("Color"), C.Colour);
+		Rings->SetMaterial(s, RingMats[s]);
 	}
 }
 
