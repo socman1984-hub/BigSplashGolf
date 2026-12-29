@@ -118,7 +118,9 @@ TSharedRef<SWidget> SOTGMainMenu::ModsPage()
 	C.Wide(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Open the mods folder"), []() { const FString F = otg::mods::Folder(); IFileManager::Get().MakeDirectory(*F, true); FPlatformProcess::ExploreFolder(*F); }, 13)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Start a mod of your own"), [this]() { const FString D = otg::mods::MakeStarter(); if (!D.IsEmpty()) FPlatformProcess::ExploreFolder(*D); Rebuild(); }, 13)]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Look again"), [this]() { Rebuild(); }, 13)]);
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Look again"), [this]() { Rebuild(); }, 13)]
+		// (How to's lesson on it, the last)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Make a model from photos"), [this]() { OpenGuide(MAX_int32, 0); }, 13)]);
 	TArray<TSharedRef<SWidget>> Cards = { C.Make(TEXT("Your mods")) };
 	FSetCard Z;
 	Z.Wide(ModZip());

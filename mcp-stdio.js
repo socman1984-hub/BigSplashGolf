@@ -23,7 +23,9 @@ try { version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf
 const coursesDir = process.env.OTG_COURSES_DIR || path.join(ROOT, 'courses'), log = (m) => console.error(`[mcp] ${m}`);
 // (the game's courses folder, as server.js has it: its designers' files are part of a course's versions)
 const gameDir = process.env.OTG_GAME_COURSES || path.join(process.env.USERPROFILE || os.homedir(), 'Documents', 'OpenTeeGolf', 'Courses');
-const mcp = createCourseMcp({ coursesDir, version, history: createHistory({ coursesDir, gameDir, log }), gameDir, log });
+// (the players' mods, when the game says where they are: else beside its courses)
+const modsDir = process.env.OTG_MODS_DIR || undefined;
+const mcp = createCourseMcp({ coursesDir, version, history: createHistory({ coursesDir, gameDir, log }), gameDir, modsDir, log });
 
 const session = {};
 const send = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);

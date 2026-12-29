@@ -413,22 +413,55 @@ fs.writeFileSync(sfile, '{ half');
 assert.match(await gtool('edit_course', { course: ID, note: 'x', changes: [{ type: 'place_model', model: 'mod:Village/arch', x: 0, z: 0 }] }), /failed/);
 assert.equal(fs.readFileSync(sfile, 'utf8'), '{ half');
 
+// ---- where something will go, marked for the player to check on the game's little map
+assert.match(await gtool('mark_spot', { course: ID, what: 'Red barn', x: 1e6, z: 0, width_m: 12, depth_m: 8, facing_deg: 0 }), /off the course/);
+assert.match(await gtool('mark_spot', { course: ID, what: 'Red barn', width_m: 12, depth_m: 8, facing_deg: 0 }), /needs x and z/);
+assert.match(await gtool('mark_spot', { course: ID, what: 'Red barn', x: 0, z: 0, width_m: 0, depth_m: 8, facing_deg: 0 }), /0\.05 to 200/);
+const sfileWas = JSON.stringify({ version: 1, buildings: [], lines: [] });
+fs.writeFileSync(sfile, sfileWas);
+said = await gtool('mark_spot', { course: ID, what: 'Red barn', x: 60, z: 60, width_m: 12, depth_m: 8, facing_deg: -90, why: 'its roof is in the aerial photo' });
+assert.match(said, /Marked Red barn at \(60, 60\), \d+ yards from the \d+(st|nd|rd|th) (green|tee)/);
+await gtool('mark_spot', { course: ID, what: 'red barn', x: 70, z: 60, width_m: 12, depth_m: 8, facing_deg: -90 });
+let spots = gm.editors.state(ID).spots;
+assert.equal(spots.length, 1, 'marked again: moved, not a second one');
+assert.deepEqual([spots[0].x, spots[0].facing, spots[0].answer, spots[0].placed], [70, 270, undefined, undefined]);
+assert.ok(gm.editors.state(ID).holes.length);
+assert.equal(fs.readFileSync(sfile, 'utf8'), sfileWas, 'nothing put up');
+const spotSaid = async () => JSON.parse(await gtool('get_course', { course: ID })).spots[0];
+assert.equal((await spotSaid()).the_player_says, 'nothing yet');
+gm.editors.spot(ID, { id: spots[0].id, do: 'right' });
+assert.equal((await spotSaid()).the_player_says, 'this is right');
+gm.editors.spot(ID, { id: spots[0].id, do: 'move', x: 90, z: 40, facing: 375 });
+let sp = await spotSaid();
+assert.deepEqual([sp.x, sp.z, sp.facing_deg, sp.put_up], [90, 40, 15, undefined]);
+assert.match(sp.the_player_says, /moved it/);
+assert.throws(() => gm.editors.spot(ID, { id: spots[0].id, do: 'move', x: 1e6 }), /off the course/);
+assert.throws(() => gm.editors.spot(ID, { id: 'nope', do: 'right' }), /No such spot/);
+await gtool('edit_course', { course: ID, note: 'the barn', changes: [{ type: 'place_model', model: 'mod:Village/pro_shop', x: 90, z: 40, facing_deg: 15 }] });
+assert.equal((await spotSaid()).put_up, true);
+await gtool('undo_changes', { course: ID });
+assert.equal((await spotSaid()).put_up, undefined, 'taken down again');
+assert.equal(gm.editors.spot(ID, { id: spots[0].id, do: 'remove' }).spots.length, 0);
+
 // ---- over stdio
-const child = spawn(process.execPath, [path.join(ROOT, 'mcp-stdio.js')], { env: { ...process.env, OTG_COURSES_DIR: dir }, stdio: ['pipe', 'pipe', 'inherit'] });
+const child = spawn(process.execPath, [path.join(ROOT, 'mcp-stdio.js')], { env: { ...process.env, OTG_COURSES_DIR: dir, OTG_GAME_COURSES: path.join(dir, 'elsewhere'), OTG_MODS_DIR: path.join(dir, 'game', 'Mods') }, stdio: ['pipe', 'pipe', 'inherit'] });
 let outText = '';
 child.stdout.on('data', (d) => { outText += d; });
 child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', clientInfo: { name: 'desktop' } } })}\n`);
 child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 child.stdin.write('this is not json\n');
 child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_courses', arguments: {} } })}\n`);
+// (the mods where the game says they are, not beside its courses)
+child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_course', arguments: { course: ID } } })}\n`);
 child.stdin.end();
 const code = await new Promise((res) => child.on('close', res));
 assert.equal(code, 0);
 const lines = outText.trim().split('\n').map((l) => JSON.parse(l));
-assert.equal(lines.length, 3, 'a reply a line, and nothing else on stdout');
+assert.equal(lines.length, 4, 'a reply a line, and nothing else on stdout');
 assert.equal(lines[0].result.protocolVersion, '2025-03-26');
 assert.equal(lines.find((l) => l.id === null).error.code, -32700);
 assert.match(lines.find((l) => l.id === 2).result.content[0].text, /Test Links/);
+assert.match(lines.find((l) => l.id === 3).result.content[0].text, /mod:Village\/arch/);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('coursemcp-test: ok');

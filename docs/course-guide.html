@@ -44,12 +44,13 @@
       </div>
     </section>
     <div id="contents">
-      <div class="wrap toc five">
+      <div class="wrap toc six">
         <a href="#build"><span class="n">01</span>Build a course</a>
         <a href="#editor"><span class="n">02</span>Check the layout</a>
         <a href="#looks"><span class="n">03</span>Trees and grass</a>
         <a href="#round"><span class="n">04</span>Edit in a round</a>
         <a href="#lost"><span class="n">05</span>Rebuild a lost course</a>
+        <a href="#photos"><span class="n">06</span>Build from photos</a>
       </div>
     </div>
     <aside class="wrap lesson-tip">
@@ -441,7 +442,118 @@
       </div>
     </section>
 
-    <section class="alt" id="help">
+    <section class="alt" id="photos">
+      <div class="wrap">
+        <p class="kicker">Lesson 6</p>
+        <h2>Build something from your photos</h2>
+        <p class="sub">Give Claude a few photos of the clubhouse, a barn or a sign. It models the building in Blender on your PC, then puts it where it stands on your course.</p>
+        <p class="tip"><b>Needs version 0.46.2 or newer,</b> which isn’t out yet. The same lesson is in the game, on the <b>How to</b> tab, where the Copy buttons fill in your course and folders for you.</p>
+        <ol class="walk">
+          <li class="text-only">
+            <div>
+              <h3>What you need</h3>
+              <ul>
+                <li><b>Claude:</b> the desktop app or Claude Code. It runs on your own plan, and one building can use a lot of it.</li>
+                <li><b><a href="https://www.blender.org/download/">Blender</a></b> 5.1 or newer. It’s free, and you don’t need to know how to use it.</li>
+                <li><b>A course you’ve built</b> in the game (<a href="#build">Lesson 1</a>).</li>
+                <li><b>A few photos</b> of the real thing.</li>
+              </ul>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Connect Claude to the game</h3>
+              <p>In the game, open <span class="ui">How to</span> and pick <b>Build something from your photos</b>. Its second step has a button for each app:</p>
+              <ul>
+                <li><b>Claude Code:</b> press <span class="ui">Copy the command</span>, paste it in PowerShell and press Enter.</li>
+                <li><b>Claude Desktop:</b> press <span class="ui">Copy the settings</span>. In Claude, open <b>Settings &gt; Developer &gt; Edit Config</b>, paste them into that file, save it and restart the app. If the file already has an <code>mcpServers</code> part, put the <code>openteegolf</code> entry inside it.</li>
+              </ul>
+              <p>You only do this once. What Claude can change on a course, and how to take it back, is in the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/ai-assistant.md">AI assistant guide</a>.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Connect Claude to Blender</h3>
+              <p><b>Claude Desktop</b></p>
+              <ol>
+                <li>Open <b>Customize &gt; Connectors</b>, find <b>Blender</b> and add it.</li>
+                <li>Open <a href="https://www.blender.org/lab/mcp-server/">Blender’s MCP page</a> beside Blender. Drag its install link into the Blender window, and allow it to add Blender Lab’s extensions.</li>
+                <li>Drag the same link in again to install the add-on.</li>
+                <li>In Blender, look under <b>Edit &gt; Preferences &gt; Add-ons &gt; MCP</b>. It should say its server is running.</li>
+              </ol>
+              <p>Claude has <a href="https://claude.com/resources/tutorials/using-the-blender-connector-in-claude">its own guide to this</a>, in case a menu has moved.</p>
+              <p><b>Claude Code</b></p>
+              <p>Paste this to Claude Code. It does its side, and tells you what to do in Blender.</p>
+              <div class="copybox"><button type="button">Copy</button><pre aria-label="Request to connect Blender to Claude Code" tabindex="0">Connect Blender's official MCP server to Claude Code on this computer, so you can build 3D models in Blender for me. Ask me before you install anything.
+
+1. Check that Blender 5.1 or newer, Python 3.10 or newer and Git are installed. If one is missing, tell me where to get it and wait.
+2. Make a Python virtual environment in a folder of its own in my user folder, and install the server there: pip install "git+https://projects.blender.org/lab/blender_mcp.git#subdirectory=mcp"
+3. Add it to Claude Code for all my projects under the name blender: the command is blender-mcp in that virtual environment, with BLENDER_PATH set to the full path of blender.exe.
+4. Tell me how to install its add-on in Blender: drag the install link on https://www.blender.org/lab/mcp-server/ into the Blender window, once to add Blender Lab's extensions and again to install it. Blender's Preferences &gt; Add-ons &gt; MCP should then say the server is running (localhost, port 9876).
+5. Check the connection, and tell me if I need to start Claude Code again.
+
+Use only this one, from Blender Lab. Other Blender MCP servers have similar names.</pre></div>
+              <p class="tip"><b>Keep your own work safe.</b> Claude works in Blender by running code there, and Blender warns that nothing stops that code from deleting your files or sending them somewhere. Save and close your other Blender work, open a new file, and read what Claude asks to do before you allow it.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Gather your photos</h3>
+              <ul>
+                <li>Get the front, each side you can, and one from further back that shows what’s around it.</li>
+                <li>A person, a door or a golf cart in the picture helps with the size.</li>
+                <li>Use photos you took or are allowed to use.</li>
+                <li>Save them as JPEG or PNG. iPhones often save HEIC, so convert those.</li>
+              </ul>
+              <p>For Claude Desktop, attach them to your message. For Claude Code, press <span class="ui">Open the photos folder</span> in the game and put them there.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Ask for it</h3>
+              <p>Open Blender and leave it open. In the game, pick the course, type what it is and where it stands (“the red barn left of the 7th green”), and press <span class="ui">Copy the request</span>. It’s on the How to tab, and on the course editor’s <span class="ui">AI assistant</span> tab. Paste it to Claude and send it.</p>
+              <p>Prefer to copy it from here? Fill in the parts in [BRACKETS] first:</p>
+              <div class="copybox"><button type="button">Copy</button><pre aria-label="Request to build something from photos" tabindex="0">Build this in Blender from my photos and put it on [COURSE NAME] in Big Splash Golf: [WHAT IT IS, AND WHERE IT STANDS]
+
+My photos are attached to this message or in this folder: [PHOTOS FOLDER]
+Look at them all first. If you can't see any, or don't have both the openteegolf and the blender tools, stop and tell me.
+
+1. Find it on the course with get_course and view_course_area: where its middle is, which way its front faces, and its width and depth in metres from the aerial photo. Work out its heights from the photos. If you can't tell where it goes, ask me.
+2. Show me with mark_spot, tell me to check the little map in the game, and wait. When I say I've checked it, read my answer in get_course (spots) and use that place and direction.
+3. Build it in Blender in a new scene, leaving anything I have open alone. Work in metres at its real size, with its middle at the origin, its base at height 0 and its front facing -Y. Keep it under 100,000 triangles and its pictures at 2048 pixels or less. Don't model trees or the ground.
+4. Render it from where my photos were taken, compare, and fix what differs. Show me, and tell me which sides you had to guess, before you go on.
+5. Export it as a .glb (glTF Binary, modifiers applied, no compression, no animation), with a short name in small letters and no spaces. A building goes in Documents/OpenTeeGolf/Mods/[COURSE NAME]/buildings, where the game stands it level on a foundation. A sign, statue or anything small goes in the objects folder beside it, where it stands on the lowest ground under it. Make the folder if it isn't there, and don't replace a file you didn't make.
+6. Find its id with get_course, then put it up at the spot I agreed to with place_model in edit_course. Set replace_building if the map has a building of its own there.
+7. Tell me which hole it's near and what to look at. I'll load the course again and send you a screenshot if something needs fixing.</pre></div>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Check where it goes</h3>
+              <p>Before it builds anything, Claude marks where it thinks the thing stands. A little map in the game shows the spot from above, with an outline as big as the real thing and an arrow for its front. It’s the next step on the How to tab, and on the course editor’s <span class="ui">AI assistant</span> tab.</p>
+              <ul>
+                <li><b>Right place?</b> Press <span class="ui">That’s right</span>.</li>
+                <li><b>Wrong place?</b> Press <span class="ui">Move it</span> and click where it goes. <span class="ui">Turn left</span> and <span class="ui">Turn right</span> change which way it faces.</li>
+              </ul>
+              <p>Then tell Claude you’ve checked it. Claude shows you the model before it goes on the course, so say what’s wrong with that too: “the roof is steeper”, “there are three windows, not two”.</p>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>See it on the course</h3>
+              <p>Start a round, or load the course again if you were playing. The model is there, with nothing to rebuild.</p>
+              <ul>
+                <li><b>In the wrong place?</b> Press <kbd>R</kbd>, open <span class="ui">Structures</span>, choose <span class="ui">Pick one</span> and click it to move it, turn it or take it out. Then press <span class="ui">Save for this course</span>.</li>
+                <li><b>Looks wrong?</b> Take a screenshot, paste it to Claude and say what to change.</li>
+                <li><b>Use it again or share it:</b> the model is now a <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/modding.md">mod</a> of yours, in a folder named after the course. It’s in the Structures list on every course, and <b>Add-ons &gt; Mods</b> can save it as a zip for a friend.</li>
+              </ul>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="help">
       <div class="wrap">
         <h2>Stuck?</h2>
         <p class="sub">Ask on the <a href="https://discord.gg/YNsyWkCayd">Discord</a>: someone has probably built that course, or one like it. If the map of a course is wrong or missing parts, you can fix it for everyone on <a href="https://www.openstreetmap.org/">OpenStreetMap</a>, then use <span class="ui">Update its map data</span> on the Play page to bring the changes in.</p>

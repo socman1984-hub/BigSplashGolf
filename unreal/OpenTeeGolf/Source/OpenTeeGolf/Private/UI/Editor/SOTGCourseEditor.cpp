@@ -822,7 +822,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			// (-editortestrocks: the assistant's rocks put in the game's design as Save does, nothing else saved)
 			if (FParse::Param(FCommandLine::Get(), TEXT("editortestrocks"))) UE_LOG(LogTemp, Display, TEXT("editortest: rocks put in the game: %d (level corner %.1f, %.1f)"), PutRocksInGame(), LevelX0, LevelZ1);
 			if (FParse::Param(FCommandLine::Get(), TEXT("editortestcopy")))
-				for (int32 W = 0; W < 3; W++) UE_LOG(LogTemp, Display, TEXT("editortest: copy %d: %s"), W, Helper() ? *Helper()->AssistantSetupText(W, Src.Name) : TEXT("(no helper)"));
+				for (int32 W = 0; W < 5; W++) UE_LOG(LogTemp, Display, TEXT("editortest: copy %d: %s"), W, Helper() ? *Helper()->AssistantSetupText(W, Src.Name) : TEXT("(no helper)"));
 			Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 2)
 		{

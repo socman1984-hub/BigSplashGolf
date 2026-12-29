@@ -212,6 +212,7 @@ public:
 	TArray<FString> WishParts;
 	FString WishNote;
 	FString AssistCopied;                  // (what the last Copy button on the tab put on the clipboard: said under the buttons)
+	FString PhotoThing, PhotoCopied;       // (what to build from photos, as typed; and what that section's buttons did)
 	static constexpr int32 AssistTab = 8;
 	// ---- the course's earlier versions (SOTGCourseEditorHistory.cpp; the helper's lib/history.js): one kept
 	// with every save, listed on the Versions tab with the space it takes; two compared, the differences

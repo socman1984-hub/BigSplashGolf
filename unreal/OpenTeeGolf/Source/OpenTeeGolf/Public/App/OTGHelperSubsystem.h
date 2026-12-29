@@ -130,9 +130,15 @@ public:
 	// no helper here, or one from before it had the script
 	bool AssistantProgram(FString& Node, FString& Script, FString& Courses) const;
 	// What the player copies to connect it, written with this computer's paths: 0 the command for Claude
-	// Code, 1 the settings for Claude Desktop, 2 a request to make CourseName like the real course.
+	// Code, 1 the settings for Claude Desktop, 2 a request to make CourseName like the real course,
+	// 3 a request to Claude Code to connect Blender's own MCP server, 4 a request to build Thing (in the
+	// player's words) in Blender from their photos and put it up on CourseName.
 	// Empty (0 and 1): no assistant tools in this copy of the game
-	FString AssistantSetupText(int32 What, const FString& CourseName = FString()) const;
+	FString AssistantSetupText(int32 What, const FString& CourseName = FString(), const FString& Thing = FString()) const;
+	// Where the player puts their photos of a course for the assistant to build from (request 4)
+	static FString AssistantPhotosDir(const FString& CourseName);
+	// (that folder made, and opened in Explorer)
+	static void OpenAssistantPhotos(const FString& CourseName);
 
 	FString StatusLine() const;
 

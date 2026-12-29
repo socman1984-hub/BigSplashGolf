@@ -133,6 +133,23 @@ function setupViewer() {
 
 if (document.querySelector('img.shot')) setupViewer();
 
+// Text to paste somewhere else, with a Copy button.
+document.querySelectorAll('.copybox').forEach(box => {
+  const button = box.querySelector('button');
+  const text = box.querySelector('pre');
+  button.setAttribute('aria-live', 'polite');
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text.textContent);
+      button.textContent = 'Copied';
+    } catch {
+      getSelection().selectAllChildren(text);
+      button.textContent = 'Press Ctrl+C';
+    }
+    setTimeout(() => { button.textContent = 'Copy'; }, 2500);
+  });
+});
+
 // Both download buttons are ordinary release links until GitHub returns the installer.
 async function loadReleases() {
   const response = await fetch('https://api.github.com/repos/socman1984-hub/BigSplashGolf/releases?per_page=30');

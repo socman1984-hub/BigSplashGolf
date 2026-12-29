@@ -13,14 +13,19 @@ through a tool that checks it the way the course editor's Save does.
 
 **From the game (the Unreal version)**: open a course in the course editor and go to its AI
 assistant tab: Connect your assistant has the buttons, in three steps. The same is in How to in the
-main menu, the last lesson, Let your AI assistant do it. Its buttons copy the command for Claude Code, the settings for Claude
+main menu, in the lesson Let your AI assistant do it. Its buttons copy the command for Claude Code, the settings for Claude
 Desktop and a request to paste to the assistant, written with your computer's own folders. That is
 all you need; the rest of this section is for the web version and for doing it by hand.
 
 The game connects the assistant by a program it starts (`mcp-stdio.js` in the game's `Helper`
 folder, run with the game's own Node.js), not by an address: the game's course helper takes a
 different port each time it starts. The program needs `OTG_COURSES_DIR` set to
-`Documents\OpenTeeGolf\CourseSources`, where the game keeps the courses it built.
+`Documents\OpenTeeGolf\CourseSources`, where the game keeps the courses it built. The game also sets
+`OTG_GAME_COURSES` (the courses it plays) and `OTG_MODS_DIR` (your mods); without them the program looks in
+`Documents\OpenTeeGolf`.
+
+If Claude Code answers "Invalid environment variable format", the command came from version 0.46.1 or older.
+Move `openteegolf` so it comes right after `claude mcp add`.
 
 **The web version**: Big Splash Golf must be running (`npm start`, or `Start OpenTeeGolf.bat`). It prints its address when
 it starts: `http://localhost:8080` unless that port was taken. The tools are at `/mcp` on that
@@ -67,6 +72,7 @@ photo you found.
 | `list_reference_photos`, `view_reference_photo` | The photos of the real course kept for it |
 | `find_reference_photos`, `add_reference_photo`, `place_reference_photo` | Bring photos in from Wikimedia Commons, the course's website or any web address, and say where one was taken |
 | `edit_course` | Trees and stands of trees (species, size, height), trees taken out, tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). It can also put up your own 3D models and take them down (below). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
+| `mark_spot` | Marks where the assistant thinks something goes, before it is built. The game shows you a little map of the spot, where you say it is right or move it; the assistant reads your answer in `get_course` |
 | `list_changes`, `undo_changes` | Every `edit_course` call is a change set, kept with each of its changes; any can be taken back, with those after it |
 | `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the Big Splash Golf Discord. In the game it's on the course editor's AI assistant tab, Wish list for the developers, with Copy for Discord |
 | `put_course_in_game`, `game_export_status` | Write the course out for the Unreal game (over the address only, not the stdio program) |
@@ -76,6 +82,11 @@ and what is put up on the course already. `place_model` in `edit_course` puts on
 sized as you ask, in place of the map's own building there if you want; `remove_model` takes one down.
 These go straight into the game's copy of the course, so load the course again to see them. The course has
 to be in the game first. This needs version 0.46.2 or newer.
+
+**A model from your photos.** With Blender connected to the assistant as well, it can build the model too:
+give it photos of a clubhouse, a barn or a sign, and it models it, saves it in your mods folder and puts it
+up. First it shows you the spot on a little map in the game, so you can move it if it's wrong. The game has the steps and the request to copy: How to, the last lesson, and the course editor's AI
+assistant tab. They're also in the [course guide](https://bigsplashgolf.com/course-guide.html#photos).
 
 It cannot reshape the ground or move greens, bunkers, fairways and tees. That is the course
 editor's work.

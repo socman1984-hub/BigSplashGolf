@@ -5,15 +5,18 @@
 // The same guide, with screenshots, is on the website: docs/course-guide.html.
 // The last lesson connects the player's own AI assistant to the courses (lib/coursemcp.js, mcp-stdio.js;
 // docs/ai-assistant.md): its Copy buttons put the command, the settings and a request on the clipboard,
-// written with this computer's own paths.
+// written with this computer's own paths. The one after it adds Blender: something in the player's photos
+// built as a model (a mod: OTGMods.h) and put up on the course.
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGAddOns.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "App/OTGNetSubsystem.h"
 #include "App/OTGHelperSubsystem.h"
+#include "UI/Editor/SOTGSpotMap.h"
 #include "UI/OTGUi.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 using namespace otg::ui;
 
@@ -64,7 +67,7 @@ namespace
 	}
 
 	// what a step's button does
-	enum class EHowToDo : uint8 { None, Builder, Play, Editor, Round, CopyCommand, CopySettings, CopyAsk };
+	enum class EHowToDo : uint8 { None, Builder, Play, Editor, Round, CopyCommand, CopySettings, CopyAsk, GetBlender, Connect, ConnectBlender, CopyBlender, Photos, CopyPhotoAsk, CheckSpot };
 	struct FHowToStep { const TCHAR* Title; const TCHAR* Body; EHowToScreen Screen; int32 Lit; EHowToDo Do = EHowToDo::None; };
 	struct FHowToLesson { const TCHAR* Title; const TCHAR* About; TArray<FHowToStep> Steps; };
 
@@ -115,6 +118,17 @@ namespace
 				{ TEXT("See it in the game"), TEXT("Open the course in the course editor and go to its AI assistant tab. Every change is listed there with why it was made, and ringed on the map: pink for what the assistant added or changed, red where it took something out, so you can tell it from what was there before. Show takes you to one. Press Save to put the changes in the playable course. Or pick the course here and open it now."), EHowToScreen::Play, 2, EHowToDo::Editor },
 				{ TEXT("Take it back, or pass it on"), TEXT("Everything the assistant changes is kept as a change set, one for each time it worked on the course. Take back on the editor's AI assistant tab puts the course back as it was before one (or ask the assistant to undo it). When a photo shows something the game can't build yet, it writes that down: ask it for the wish list and paste it in the Big Splash Golf Discord, so the developers know what to add."), EHowToScreen::Assistant, 1 },
 			} },
+			{ TEXT("Build something from your photos"), TEXT("Turn photos of a clubhouse, barn or sign into a 3D model on the course, with Claude and Blender."), {
+				{ TEXT("What you need"), TEXT("Claude (the desktop app or Claude Code), Blender 5.1 or newer, which is free, a course you've built in the game, and a few photos of the real thing. Claude looks at your photos, models it in Blender on this computer and puts it where it stands on the course. It runs on your own Claude plan, and one building can use a lot of it."), EHowToScreen::Assistant, 1, EHowToDo::GetBlender },
+				{ TEXT("Connect Claude to the game"), TEXT("Skip this if you did it in the last lesson. For Claude Code, press Copy the command, paste it in PowerShell and press Enter. For Claude Desktop, press Copy the settings, open Settings, Developer, Edit Config, paste them into that file, save it and restart the app. If the file already has an mcpServers part, put the openteegolf entry inside it."), EHowToScreen::Assistant, 0, EHowToDo::Connect },
+				{ TEXT("Connect Claude to Blender"), TEXT("In Claude Desktop, open Customize, then Connectors, find Blender and add it. Next, press Open Blender's page and drag its install link into the Blender window: once to add Blender Lab's extensions, and again to install the add-on. In Blender, Edit > Preferences > Add-ons > MCP should say its server is running. For Claude Code, press Copy the set-up request and paste it to Claude Code: it does its side and tells you what to do in Blender."), EHowToScreen::Assistant, 0, EHowToDo::ConnectBlender },
+				{ TEXT("Keep your own work safe"), TEXT("Claude works in Blender by running code there. Blender warns that nothing stops that code from deleting your files or sending them somewhere. Save your other Blender work and close it, open a new file, and read what Claude asks to do before you allow it. Blender has to stay open while Claude works."), EHowToScreen::Assistant, 1 },
+				{ TEXT("Gather your photos"), TEXT("Get the front, each side you can, and one from further back that shows what's around it. A person, a door or a golf cart in the picture helps with the size. Use photos you took or are allowed to use, saved as JPEG or PNG (iPhones often save HEIC, so convert those). For Claude Code, press Open the photos folder and put them there. For Claude Desktop, attach them to your message instead."), EHowToScreen::Assistant, 1, EHowToDo::Photos },
+				{ TEXT("Ask for it"), TEXT("Pick the course and type what it is and where it stands, such as: the red barn left of the 7th green. Press Copy the request, paste it to Claude and send it. The request has the sizes, folders and steps the game needs."), EHowToScreen::Assistant, 1, EHowToDo::CopyPhotoAsk },
+				{ TEXT("Check where it goes"), TEXT("Before it builds anything, Claude marks where it thinks the thing stands. The little map here shows the spot from above, with an outline as big as the real thing and an arrow for its front. If it's right, press That's right. If not, press Move it and click the right place, or turn it. Then tell Claude you've checked it. Claude shows you the model before it goes on the course, so tell it what's wrong with that too."), EHowToScreen::Assistant, 1, EHowToDo::CheckSpot },
+				{ TEXT("See it on the course"), TEXT("Start a round, or load the course again if you were playing: the model is there, with nothing to rebuild. If it's in the wrong place, press R, open Structures, choose Pick one and click it to move it, turn it or take it out, then press Save for this course. If it looks wrong, take a screenshot and paste it to Claude with what to change."), EHowToScreen::Play, 4, EHowToDo::Round },
+				{ TEXT("Use it again, or share it"), TEXT("The model is now a mod of yours, in a folder named after the course. You can put it on any course from the Structures tab, or send it to a friend: Add-ons, Mods, Save as a zip. Check that you're happy to share what's in it."), EHowToScreen::Round, 0 },
+			} },
 		};
 		return L;
 	}
@@ -159,9 +173,11 @@ namespace
 				[SNew(STextBlock).Font(Font(Size / 2, "Bold")).ColorAndOpacity(bOn ? FLinearColor(0.02f, 0.06f, 0.03f, 1.f) : Ink).Text(FText::AsNumber(N))]
 			];
 	}
-	// What the last lesson's Copy buttons put on the clipboard (empty: no assistant tools in this copy)
-	FString AssistantText(UOTGHelperSubsystem* H, EHowToDo What, const FString& CourseName)
+	// What the assistant lessons' Copy buttons put on the clipboard (empty: no assistant tools in this copy)
+	FString AssistantText(UOTGHelperSubsystem* H, EHowToDo What, const FString& CourseName, const FString& Thing)
 	{
+		if (What == EHowToDo::CopyBlender) return H ? H->AssistantSetupText(3) : FString();
+		if (What == EHowToDo::CopyPhotoAsk) return H ? H->AssistantSetupText(4, CourseName, Thing) : FString();
 		if (What == EHowToDo::CopyAsk) return H ? H->AssistantSetupText(2, CourseName) : FString();
 		return H ? H->AssistantSetupText(What == EHowToDo::CopyCommand ? 0 : 1) : FString();
 	}
@@ -191,16 +207,19 @@ void SOTGMainMenu::GuideDo(int32 What)
 		if (UOTGCourseSubsystem* C = Courses()) C->RoundTip = HowToTip;
 		Start();
 		break;
-	case EHowToDo::CopyCommand: case EHowToDo::CopySettings: case EHowToDo::CopyAsk:
+	case EHowToDo::Photos:
+		if (const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == GuideCourse; })) UOTGHelperSubsystem::OpenAssistantPhotos(I->Name);
+		break;
+	case EHowToDo::CopyCommand: case EHowToDo::CopySettings: case EHowToDo::CopyAsk: case EHowToDo::CopyBlender: case EHowToDo::CopyPhotoAsk:
 	{
 		UGameInstance* G = GameInstance();
 		const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == GuideCourse; });
-		const FString T = AssistantText(G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr, EHowToDo(What), I ? I->Name : FString());
+		const FString T = AssistantText(G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr, EHowToDo(What), I ? I->Name : FString(), GuideThing);
 		if (T.IsEmpty()) GuideNote = TEXT("This copy of the game has no assistant tools: update the game.");
 		else
 		{
 			FPlatformApplicationMisc::ClipboardCopy(*T);
-			GuideNote = EHowToDo(What) == EHowToDo::CopyCommand ? TEXT("Copied. Paste it in a terminal and press Enter.") : EHowToDo(What) == EHowToDo::CopySettings ? TEXT("Copied. Paste it into the app's config file.") : TEXT("Copied. Paste it to your assistant.");
+			GuideNote = EHowToDo(What) == EHowToDo::CopyCommand ? TEXT("Copied. Paste it in a terminal and press Enter.") : EHowToDo(What) == EHowToDo::CopySettings ? TEXT("Copied. Paste it into the app's config file.") : EHowToDo(What) == EHowToDo::CopyBlender ? TEXT("Copied. Paste it to Claude Code and send it.") : EHowToDo(What) == EHowToDo::CopyPhotoAsk ? TEXT("Copied. Paste it to Claude with your photos and send it. Blender has to be open.") : TEXT("Copied. Paste it to your assistant.");
 		}
 		Rebuild();
 		break;
@@ -220,7 +239,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	// the lessons
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
 	List->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(TEXT("How to"), 22, Ink, "Bold")];
-	List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[HowToPara(TEXT("Make a real course to play, then change it: in the course editor, in a round with R, or with your own AI assistant."), 318, 13)];
+	List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[HowToPara(TEXT("Make a real course to play, then change it: in the course editor, in a round with R, or with your own AI assistant and photos."), 318, 13)];
 	for (int32 i = 0; i < All.Num(); i++)
 	{
 		const bool bOn = i == GuideLesson;
@@ -234,7 +253,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 				[
 					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Text(All[i].Title, 15, Ink, "Bold")]
+					+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Font(15, "Bold")).ColorAndOpacity(Ink).WrapTextAt(250.f).Text(FText::FromString(All[i].Title))]
 					+ SVerticalBox::Slot().AutoHeight()[HowToPara(All[i].About, 250, 12)]
 				]
 			]
@@ -279,8 +298,22 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	else if (Now.Do == EHowToDo::Play) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Go to the Play page"), [this]() { GuideDo(int32(EHowToDo::Play)); }, 14, true)];
 	else if (Now.Do == EHowToDo::CopyCommand) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the command"), [this]() { GuideDo(int32(EHowToDo::CopyCommand)); }, 14, true)];
 	else if (Now.Do == EHowToDo::CopySettings) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the settings"), [this]() { GuideDo(int32(EHowToDo::CopySettings)); }, 14, true)];
-	else if (Now.Do == EHowToDo::Editor || Now.Do == EHowToDo::Round || Now.Do == EHowToDo::CopyAsk)
+	else if (Now.Do == EHowToDo::GetBlender) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Get Blender"), []() { OpenUrl(TEXT("https://www.blender.org/download/")); }, 14, true)];
+	else if (Now.Do == EHowToDo::Connect)
 	{
+		Try->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Copy the command (Claude Code)"), [this]() { GuideDo(int32(EHowToDo::CopyCommand)); }, 14, true)];
+		Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the settings (Claude Desktop)"), [this]() { GuideDo(int32(EHowToDo::CopySettings)); }, 14)];
+	}
+	else if (Now.Do == EHowToDo::ConnectBlender)
+	{
+		Try->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Open Blender's page"), []() { OpenUrl(TEXT("https://www.blender.org/lab/mcp-server/")); }, 14, true)];
+		Try->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Open Claude's guide to it"), []() { OpenUrl(TEXT("https://claude.com/resources/tutorials/using-the-blender-connector-in-claude")); }, 14)];
+		Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the set-up request (Claude Code)"), [this]() { GuideDo(int32(EHowToDo::CopyBlender)); }, 14)];
+	}
+	else if (Now.Do == EHowToDo::Editor || Now.Do == EHowToDo::Round || Now.Do == EHowToDo::CopyAsk || Now.Do == EHowToDo::Photos || Now.Do == EHowToDo::CopyPhotoAsk || Now.Do == EHowToDo::CheckSpot)
+	{
+		// (nothing opened or played: fine in an online game)
+		const bool bPlain = Now.Do == EHowToDo::CopyAsk || Now.Do == EHowToDo::Photos || Now.Do == EHowToDo::CopyPhotoAsk || Now.Do == EHowToDo::CheckSpot;
 		// (the editor: the courses built in the game, which the helper has the sources of)
 		TArray<FString> Ids;
 		UGameInstance* G = GameInstance();
@@ -288,7 +321,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 		for (const FOTGCourseInfo& I : CourseList)
 			if (Now.Do == EHowToDo::Round || (!I.ExportDir.IsEmpty() && H && H->HasSource(I.Id))) Ids.Add(I.Id);
 		const bool bOnline = Net() && Net()->InSession();
-		if (bOnline && Now.Do != EHowToDo::CopyAsk) Try->AddSlot().AutoHeight()[HowToPara(TEXT("Not while you're in an online game."), 430, 13, Warn)];
+		if (bOnline && !bPlain) Try->AddSlot().AutoHeight()[HowToPara(TEXT("Not while you're in an online game."), 430, 13, Warn)];
 		else if (!Ids.Num())
 		{
 			Try->AddSlot().AutoHeight()[HowToPara(TEXT("No course to edit yet: build one first (lesson 1)."), 430, 13, Gold)];
@@ -301,13 +334,29 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 				const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == Id; });
 				return I ? I->Name : Id;
 			};
-			Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(Now.Do == EHowToDo::CopyAsk ? TEXT("The course") : TEXT("Try it on"))];
-			Try->AddSlot().AutoHeight()
+			if (Now.Do == EHowToDo::CopyPhotoAsk)
+			{
+				Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(TEXT("What it is, and where"))];
+				Try->AddSlot().AutoHeight().Padding(0, 0, 0, 12)
+				[
+					SNew(SEditableTextBox).Font(Font(14)).Text(FText::FromString(GuideThing))
+					.HintText(FText::FromString(TEXT("the red barn left of the 7th green")))
+					.OnTextChanged_Lambda([this](const FText& T) { GuideThing = T.ToString(); })
+				];
+			}
+			Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(bPlain ? TEXT("The course") : TEXT("Try it on"))];
+			if (Now.Do == EHowToDo::CheckSpot)
+			{
+				UOTGCourseSubsystem* C = Courses();
+				Try->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Dropdown(Ids, GuideCourse, NameOf, [this](const FString& Id) { GuideCourse = Id; Rebuild(); }, 13)];
+				Try->AddSlot().AutoHeight()[SNew(SOTGSpotMap).CourseId(GuideCourse).GameDir(C ? FPaths::Combine(C->CoursesFolder(), GuideCourse) : FString()).Helper(H).Width(440).Height(300)];
+			}
+			else Try->AddSlot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Dropdown(Ids, GuideCourse, NameOf, [this](const FString& Id) { GuideCourse = Id; Rebuild(); }, 13)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[Button(Now.Do == EHowToDo::CopyAsk ? TEXT("Copy a request") : Now.Do == EHowToDo::Editor ? TEXT("Open it in the editor") : TEXT("Start a round on it"), [this, D = Now.Do]() { GuideDo(int32(D)); }, 14, true)]
+				[Button(Now.Do == EHowToDo::CopyAsk ? TEXT("Copy a request") : Now.Do == EHowToDo::CopyPhotoAsk ? TEXT("Copy the request") : Now.Do == EHowToDo::Photos ? TEXT("Open the photos folder") : Now.Do == EHowToDo::Editor ? TEXT("Open it in the editor") : TEXT("Start a round on it"), [this, D = Now.Do]() { GuideDo(int32(D)); }, 14, true)]
 			];
 		}
 	}
@@ -316,12 +365,14 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	StepScroll->AddSlot()[Steps];
 	const bool bLastStep = GuideStep == L.Steps.Num() - 1, bLastLesson = GuideLesson == All.Num() - 1;
 	const float SW = 440, SH = 250;
+	// (the spot's map takes the sketch's place)
+	const EVisibility Sketch = Now.Do == EHowToDo::CheckSpot ? EVisibility::Collapsed : EVisibility::Visible;
 	TSharedRef<SWidget> Right = SNew(SBox).WidthOverride(SW)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[Caps(FString(TEXT("Where to look: ")) + HowToScreenName(Now.Screen))]
-			+ SVerticalBox::Slot().AutoHeight()[HowToSketch(Now.Screen, Now.Lit, SW, SH)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[HowToPara(HowToAreas(Now.Screen).IsValidIndex(Now.Lit) ? FString(TEXT("Lit up: ")) + HowToAreas(Now.Screen)[Now.Lit].Label : FString(), SW, 12, Dim)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[SNew(SBox).Visibility(Sketch)[Caps(FString(TEXT("Where to look: ")) + HowToScreenName(Now.Screen))]]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).Visibility(Sketch)[HowToSketch(Now.Screen, Now.Lit, SW, SH)]]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).Visibility(Sketch)[HowToPara(HowToAreas(Now.Screen).IsValidIndex(Now.Lit) ? FString(TEXT("Lit up: ")) + HowToAreas(Now.Screen)[Now.Lit].Label : FString(), SW, 12, Dim)]]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)[Try]
 			+ SVerticalBox::Slot().FillHeight(1)[SNullWidget::NullWidget]
 			// on to the next step (and lesson), or back

@@ -1,4 +1,5 @@
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGMods.h"
 #include "App/OTGOnlineBackup.h"
 
 #include "Course/OTGCourseSubsystem.h"
@@ -712,17 +713,68 @@ bool UOTGHelperSubsystem::AssistantProgram(FString& Node, FString& Script, FStri
 	return !Node.IsEmpty() && OnDisk(Script);
 }
 
-FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& CourseName) const
+namespace
 {
+	// A course's name as a folder's
+	FString CourseFolderName(const FString& CourseName)
+	{
+		FString S = FPaths::MakeValidFileName(CourseName, TEXT('_')).TrimStartAndEnd();
+		while (S.EndsWith(TEXT("."))) S = S.LeftChop(1).TrimEnd();
+		return S.IsEmpty() ? FString(TEXT("My course")) : S;
+	}
+}
+
+FString UOTGHelperSubsystem::AssistantPhotosDir(const FString& CourseName)
+{
+	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Course photos"), CourseFolderName(CourseName));
+}
+
+void UOTGHelperSubsystem::OpenAssistantPhotos(const FString& CourseName)
+{
+	const FString D = AssistantPhotosDir(CourseName);
+	IFileManager::Get().MakeDirectory(*D, true);
+	FPlatformProcess::ExploreFolder(*D);
+}
+
+FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& CourseName, const FString& Thing) const
+{
+	if (What == 3)
+		return TEXT("Connect Blender's official MCP server to Claude Code on this computer, so you can build 3D models in Blender for me. Ask me before you install anything.\n\n")
+			TEXT("1. Check that Blender 5.1 or newer, Python 3.10 or newer and Git are installed. If one is missing, tell me where to get it and wait.\n")
+			TEXT("2. Make a Python virtual environment in a folder of its own in my user folder, and install the server there: pip install \"git+https://projects.blender.org/lab/blender_mcp.git#subdirectory=mcp\"\n")
+			TEXT("3. Add it to Claude Code for all my projects under the name blender: the command is blender-mcp in that virtual environment, with BLENDER_PATH set to the full path of blender.exe.\n")
+			TEXT("4. Tell me how to install its add-on in Blender: drag the install link on https://www.blender.org/lab/mcp-server/ into the Blender window, once to add Blender Lab's extensions and again to install it. Blender's Preferences > Add-ons > MCP should then say the server is running (localhost, port 9876).\n")
+			TEXT("5. Check the connection, and tell me if I need to start Claude Code again.\n\n")
+			TEXT("Use only this one, from Blender Lab. Other Blender MCP servers have similar names.");
+	if (What == 4)
+	{
+		FString Photos = AssistantPhotosDir(CourseName), Mod = FPaths::Combine(otg::mods::Folder(), CourseFolderName(CourseName));
+		for (FString* P : { &Photos, &Mod }) { FPaths::NormalizeFilename(*P); FPaths::CollapseRelativeDirectories(*P); }
+		const FString Course = CourseName.IsEmpty() ? FString(TEXT("my course")) : CourseName, What3D = Thing.TrimStartAndEnd().IsEmpty() ? FString(TEXT("what my photos show")) : Thing.TrimStartAndEnd();
+		return FString::Printf(TEXT("Build this in Blender from my photos and put it on %s in Big Splash Golf: %s\n\n"), *Course, *What3D)
+			+ FString::Printf(TEXT("My photos are attached to this message or in this folder: %s\nLook at them all first. If you can't see any, or don't have both the openteegolf and the blender tools, stop and tell me.\n\n"), *Photos)
+			+ TEXT("1. Find it on the course with get_course and view_course_area: where its middle is, which way its front faces, and its width and depth in metres from the aerial photo. Work out its heights from the photos. If you can't tell where it goes, ask me.\n")
+			+ TEXT("2. Show me with mark_spot, tell me to check the little map in the game, and wait. When I say I've checked it, read my answer in get_course (spots) and use that place and direction.\n")
+			+ TEXT("3. Build it in Blender in a new scene, leaving anything I have open alone. Work in metres at its real size, with its middle at the origin, its base at height 0 and its front facing -Y. Keep it under 100,000 triangles and its pictures at 2048 pixels or less. Don't model trees or the ground.\n")
+			+ TEXT("4. Render it from where my photos were taken, compare, and fix what differs. Show me, and tell me which sides you had to guess, before you go on.\n")
+			+ FString::Printf(TEXT("5. Export it as a .glb (glTF Binary, modifiers applied, no compression, no animation), with a short name in small letters and no spaces. A building goes in %s/buildings, where the game stands it level on a foundation. A sign, statue or anything small goes in %s/objects, where it stands on the lowest ground under it. Make the folder if it isn't there, and don't replace a file you didn't make.\n"), *Mod, *Mod)
+			+ TEXT("6. Find its id with get_course, then put it up at the spot I agreed to with place_model in edit_course. Set replace_building if the map has a building of its own there.\n")
+			+ TEXT("7. Tell me which hole it's near and what to look at. I'll load the course again and send you a screenshot if something needs fixing.");
+	}
 	if (What == 2)
 		return FString::Printf(TEXT("Make %s in Big Splash Golf look more like the real course. Find photos of it, go through it a hole at a time, and fix the trees, tall grass, buildings and water where the photos show a difference. Record anything the game can't build, and tell me what you changed."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
 	FString Node, Script, Courses;
 	if (!AssistantProgram(Node, Script, Courses)) return FString();
+	// (the game's own folders too: Documents may be on OneDrive, or the courses moved, and the program can't tell)
+	const UOTGCourseSubsystem* C = GetGameInstance() ? GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
+	FString Game = C ? C->CoursesFolder() : UOTGCourseSubsystem::DefaultCoursesFolder(), Mods = otg::mods::Folder();
 	// (forward slashes: Node and both apps take them on Windows, and JSON needs no escaping)
-	for (FString* P : { &Node, &Script, &Courses }) { FPaths::NormalizeFilename(*P); FPaths::CollapseRelativeDirectories(*P); }
+	for (FString* P : { &Node, &Script, &Courses, &Game, &Mods }) { FPaths::NormalizeFilename(*P); FPaths::CollapseRelativeDirectories(*P); }
 	if (What == 0)
-		return FString::Printf(TEXT("claude mcp add --transport stdio --scope user --env \"OTG_COURSES_DIR=%s\" openteegolf -- \"%s\" \"%s\""), *Courses, *Node, *Script);
-	return FString::Printf(TEXT("{\n  \"mcpServers\": {\n    \"openteegolf\": {\n      \"command\": \"%s\",\n      \"args\": [\"%s\"],\n      \"env\": { \"OTG_COURSES_DIR\": \"%s\" }\n    }\n  }\n}\n"), *Node, *Script, *Courses);
+		// (the options last: --env takes every word up to the next option, the server's name too if it
+		// comes after, and PowerShell may drop a bare -- on its way to a script)
+		return FString::Printf(TEXT("claude mcp add openteegolf \"%s\" \"%s\" --transport stdio --scope user --env \"OTG_COURSES_DIR=%s\" --env \"OTG_GAME_COURSES=%s\" --env \"OTG_MODS_DIR=%s\""), *Node, *Script, *Courses, *Game, *Mods);
+	return FString::Printf(TEXT("{\n  \"mcpServers\": {\n    \"openteegolf\": {\n      \"command\": \"%s\",\n      \"args\": [\"%s\"],\n      \"env\": {\n        \"OTG_COURSES_DIR\": \"%s\",\n        \"OTG_GAME_COURSES\": \"%s\",\n        \"OTG_MODS_DIR\": \"%s\"\n      }\n    }\n  }\n}\n"), *Node, *Script, *Courses, *Game, *Mods);
 }
 
 // Where the helper keeps its downloads and the queue (as Launch tells it)

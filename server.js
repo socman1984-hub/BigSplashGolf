@@ -891,16 +891,17 @@ const httpServer = http.createServer(async (req, res) => {
   const p = decodeURIComponent(url.pathname);
   try {
     if (p === '/mcp') return await serveMcp(courseMcp, req, res, readBody);
-    const am = p.match(/^\/api\/courses\/([\w-]+)\/assistant(?:\/(undo|approve|decide|one|archive|wishlist))?$/);
+    const am = p.match(/^\/api\/courses\/([\w-]+)\/assistant(?:\/(undo|approve|decide|one|archive|wishlist|spot))?$/);
     if (am) {
       // What the player's AI assistant did to the course, for the course editors (lib/coursemcp.js):
-      //   GET  assistant           { approve, sets: [{ id, at, by, note, changes, undone? }], pending }
+      //   GET  assistant           { approve, sets: [{ id, at, by, note, changes, undone? }], pending, spots, holes?, photoShift? }
       //   POST assistant/undo      { id }: that change set taken back, and those after it
       //   POST assistant/approve   { on }: the assistant's changes wait for the player's yes
       //   POST assistant/decide    { answers: [{ id, do: 'apply' | 'skip' }] } for those waiting
       //   POST assistant/one       { set, change: index | 'look', do: 'keep' | 'remove' }: one change made
       //                            (change 'all', do 'keep': every change of the set not yet decided)
       //   POST assistant/archive   { id, on }: a set put away from the list, or back (id 'undone': those taken back)
+      //   POST assistant/spot      { id, do: 'right' | 'move' | 'remove', x?, z?, facing? }: where something will go
       //   DELETE (or POST) assistant/wishlist  the wish list emptied (GET assistant has it: { count, parts })
       try {
         const ed = courseMcp.editors, b = req.method === 'POST' ? await readBody(req, 1e6) : {};
@@ -910,6 +911,7 @@ const httpServer = http.createServer(async (req, res) => {
         if (am[2] === 'decide' && req.method === 'POST') return json(res, ed.decide(am[1], b.answers));
         if (am[2] === 'one' && req.method === 'POST') return json(res, ed.one(am[1], b));
         if (am[2] === 'archive' && req.method === 'POST') return json(res, ed.archive(am[1], b));
+        if (am[2] === 'spot' && req.method === 'POST') return json(res, ed.spot(am[1], b));
         if (am[2] === 'wishlist' && (req.method === 'DELETE' || req.method === 'POST')) return json(res, ed.clearWishlist(am[1]));
         return notFound(res);
       } catch (err) { return json(res, { error: err.message }, 400); }

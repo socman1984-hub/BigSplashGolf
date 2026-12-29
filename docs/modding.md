@@ -76,6 +76,10 @@ Models need version 0.46.1 or newer.
 - **The ball** bounces off the model's outline seen from above, up to its full height. It can't go
   through an archway unless you set `solid` to `false`, which lets it through all of the model.
 
+**No 3D skills?** Claude can build the model from your photos with Blender and put it on the course: see
+[Build something from your photos](https://bigsplashgolf.com/course-guide.html#photos). It needs version 0.46.2
+or newer.
+
 ## Add trees
 
 Trees need version 0.46.1 or newer.

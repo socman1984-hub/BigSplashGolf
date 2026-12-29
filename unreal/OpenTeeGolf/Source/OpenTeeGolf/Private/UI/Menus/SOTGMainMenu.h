@@ -160,6 +160,7 @@ private:
 	int32 GuideLesson = 0, GuideStep = 0;
 	FString GuideCourse;        // (the course a step's button opens in the editor or plays)
 	float GuideWrap = 0;        // (the steps' words' width, as last laid out)
+	FString GuideThing;         // (what to build from photos, as the player typed it: the last lesson)
 	FString GuideNote;          // (what a step's Copy button did: said under it)
 	TSharedRef<SWidget> PracticePage();
 	// Saved shots (SOTGMainMenuShots.cpp): the shots saved in rounds (OTGShotRecord.h), each drawn from

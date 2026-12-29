@@ -9,6 +9,7 @@
 // saved. Save won't write over changes the assistant made after the editor opened the course.
 
 #include "UI/Editor/SOTGCourseEditor.h"
+#include "UI/Editor/SOTGSpotMap.h"
 
 #include "UI/OTGUi.h"
 #include "Course/OTGTextures.h"
@@ -518,6 +519,39 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 	}
 	const bool bConnectFirst = !AssistSets.Num() && !AssistPending.Num();
 	if (bConnectFirst) Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Connect your assistant"), K)];
+
+	// ---- something in the player's photos built in Blender and put up here (How to has every step)
+	{
+		const FString Name = bLoaded ? Src.Name : Id;
+		TSharedRef<SVerticalBox> Ph = SNew(SVerticalBox);
+		Ph->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Claude can turn photos of a real clubhouse, barn or sign into a 3D model and put it on this course. It needs Blender, which is free, connected to Claude as well as the game: the guide shows how."))];
+		Ph->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Open the guide"), []() { FPlatformProcess::LaunchURL(TEXT("https://bigsplashgolf.com/course-guide.html#photos"), nullptr, nullptr); }, 12)];
+		Ph->AddSlot().AutoHeight()[Note(TEXT("What it is, and where it stands:"))];
+		Ph->AddSlot().AutoHeight().Padding(0, 2, 0, 6)
+		[
+			SNew(SEditableTextBox).Font(Font(12)).Text(FText::FromString(PhotoThing))
+			.HintText(FText::FromString(TEXT("the red barn left of the 7th green")))
+			.OnTextChanged_Lambda([this](const FText& T) { PhotoThing = T.ToString(); })
+		];
+		Ph->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Copy the request"), [this, Name]() {
+				UOTGHelperSubsystem* H = Helper();
+				const FString T = H ? H->AssistantSetupText(4, Name, PhotoThing) : FString();
+				if (!T.IsEmpty()) FPlatformApplicationMisc::ClipboardCopy(*T);
+				PhotoCopied = T.IsEmpty() ? TEXT("Couldn't copy it: the course helper isn't running.") : TEXT("Copied. With Blender open, paste it to Claude and send it with your photos.");
+				Changed();
+			}, 12, true)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Open the photos folder"), [Name]() { UOTGHelperSubsystem::OpenAssistantPhotos(Name); }, 12)]
+		];
+		Ph->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TEXT("Claude Code finds your photos in that folder. For Claude Desktop, attach them to the message. Load the course again to see the model."))];
+		if (!PhotoCopied.IsEmpty()) Ph->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(PhotoCopied, 12, FSlateColor(PhotoCopied.StartsWith(TEXT("Copied")) ? FLinearColor(0.40f, 0.86f, 0.48f, 1.f) : Warn), true, 400.f)];
+		// (where Claude thinks it goes, to check before it's built)
+		Ph->AddSlot().AutoHeight().Padding(0, 12, 0, 6)[Wrap(TEXT("Where Claude thinks it goes"), 13, FSlateColor(Ink), true, 400.f)];
+		Ph->AddSlot().AutoHeight()[SNew(SOTGSpotMap).CourseId(Id).GameDir(GameDir).Helper(Helper()).Width(400).Height(260)];
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Build something from your photos"), Ph)];
+	}
 
 	// ---- waiting for the player
 	if (AssistPending.Num())
