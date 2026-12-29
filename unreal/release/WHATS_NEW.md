@@ -9,6 +9,7 @@ and GitHub put them in order by label. The newest version should have a title on
 
 ## 0.46.2 - not out yet
 - [New] **More for launch monitor apps.** An app that sends your shots to the game can now ask where your ball, the pin and your aim are, the slope you're standing on, and where each shot finished. If you make one, the guide is at https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/connectors.md
+- [New] **Your AI assistant can place your models.** If you use an AI assistant with your courses, it can now put up the buildings and objects from your mods folder, turn and size them, and take them down again. Load the course again to see them.
 - [Improved] **Your own lidar goes with a shared course.** If you built a course with your own lidar heights, Share this course now puts them in the file, so your friend gets the same ground as you. You both need this version. Share it again if you sent one before.
 
 ## 0.46.1 - 28 December 2026

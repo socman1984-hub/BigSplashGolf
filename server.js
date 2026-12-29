@@ -883,7 +883,7 @@ const updating = new Set();   // (courses being built again from the map: not pu
 // The courses as tools for the player's own AI assistant (lib/coursemcp.js): POST /mcp
 const courseMcp = createCourseMcp({
   coursesDir: BUILT_DIR, version: VERSION, log: (m) => console.log(`[mcp] ${m}`),
-  exportToGame: (id) => startExport(id, HTTP_PORT), exportState: jobState, history: courseHistory,
+  exportToGame: (id) => startExport(id, HTTP_PORT), exportState: jobState, history: courseHistory, gameDir: GAME_COURSES,
 });
 
 const httpServer = http.createServer(async (req, res) => {

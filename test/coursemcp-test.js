@@ -350,6 +350,69 @@ assert.ok(mcp.editors.state(ID).sets.every((q) => !!q.archived === !!q.undone));
 assert.throws(() => mcp.editors.archive(ID, { id: 'nope' }), /No such change set/);
 assert.equal(fs.readFileSync(`${base}.real.json`, 'utf8'), courseBefore, 'the course is untouched');
 
+// ---- the player's own models, put up on the course in the game (its structures.json)
+const gameDir = path.join(dir, 'game', 'Courses'), sfile = path.join(gameDir, ID, 'structures.json');
+const put = () => JSON.parse(fs.readFileSync(sfile, 'utf8'));
+const glb = (nodes, min, max) => {
+  const j = Buffer.from(JSON.stringify({ scenes: [{ nodes: [0] }], nodes, meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ min, max }] })), h = Buffer.alloc(20);
+  h.writeUInt32LE(0x46546c67, 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(20 + j.length, 8); h.writeUInt32LE(j.length, 12); h.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([h, j]);
+};
+const mod = path.join(dir, 'game', 'Mods', 'Village');
+for (const d of ['buildings', 'objects']) fs.mkdirSync(path.join(mod, d), { recursive: true });
+fs.writeFileSync(path.join(mod, 'buildings', 'Pro_Shop.glb'), glb([{ children: [1] }, { mesh: 0, scale: [2, 2, 2], translation: [5, 0, 0] }], [-2, 0, -1], [2, 1.5, 1]));
+fs.writeFileSync(path.join(mod, 'objects', 'arch.glb'), glb([{ mesh: 0, rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] }], [-1, 0, -0.5], [1, 3, 0.5]));
+fs.writeFileSync(path.join(mod, 'objects', 'broken.glb'), 'not a model');
+fs.writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Village set', models: { pro_shop: { name: 'Pro shop' }, arch: { solid: false, height: 6 } } }));
+r = await tool('edit_course', { course: ID, note: 'no game', changes: [{ type: 'place_model', model: 'mod:Village/arch', x: 0, z: 0 }] });
+assert.match(r.text, /isn't in the game yet/);
+const gm = createCourseMcp({ coursesDir: dir, gameDir });
+const gtool = async (name, args) => (await gm.call(name, args, 'tester')).content[0].text;
+assert.match(await gtool('edit_course', { course: ID, note: 'not there', changes: [{ type: 'place_model', model: 'mod:Village/arch', x: 0, z: 0 }] }), /isn't in the game yet/);
+fs.mkdirSync(path.join(gameDir, ID), { recursive: true });
+fs.writeFileSync(path.join(gameDir, ID, 'play.json'), '{}');
+fs.writeFileSync(sfile, JSON.stringify({ version: 1, buildings: [{ id: 'mine', type: 'shed', x: 50, z: 50, yaw: 0, width: 4, depth: 4, seed: 7, style: 'Own' }], lines: [{ id: 'f', kind: 'fence', pts: [[0, 0], [5, 0]] }] }));
+let info = JSON.parse(await gtool('get_course', { course: ID }));
+assert.deepEqual(info.the_players_models, [
+  { model: 'mod:Village/pro_shop', name: 'Pro shop', mod: 'Village set', kind: 'building', width_m: 8, depth_m: 4, height_m: 3 },
+  { model: 'mod:Village/arch', name: 'arch', mod: 'Village set', kind: 'object', width_m: 2, depth_m: 4, height_m: 6 },
+]);
+let said = await gtool('edit_course', { course: ID, note: 'a pro shop', changes: [
+  { type: 'place_model', model: 'mod:Village/pro_shop', x: 200, z: -100, facing_deg: -90, replace_building: true },
+  { type: 'place_model', model: 'mod:Village/arch', x: 20, z: 30, size_percent: 50 },
+  { type: 'place_model', model: 'mod:Village/arch', x: 20.1, z: 30 },
+  { type: 'place_model', model: 'mod:Village/none', x: 20, z: 30 },
+  { type: 'remove_model', x: 48, z: 50 },
+  { type: 'remove_model', x: -300, z: 50 },
+] });
+assert.match(said, /3 made, 3 left out/);
+let pj = put();
+assert.deepEqual(pj.gone, ['200,-100']);
+assert.deepEqual(pj.buildings.map(({ id, ...b }) => b), [
+  { type: 'mod:Village/pro_shop', x: 200, z: -100, yaw: 270, width: 8, depth: 4, seed: 1, tall: 0.375, solid: true, object: false },
+  { type: 'mod:Village/arch', x: 20, z: 30, yaw: 0, width: 1, depth: 2, seed: 1, tall: 3, solid: false, object: true },
+]);
+assert.equal(pj.lines.length, 1, 'the player\'s fence is left alone');
+// (put up by the player since: kept when the assistant's changes are taken back)
+pj.buildings.push({ id: 'later', type: 'barn', x: 9, z: 9 });
+fs.writeFileSync(sfile, JSON.stringify(pj));
+gm.editors.one(ID, { set: gm.editors.state(ID).sets[0].id, change: 1, do: 'remove' });
+assert.deepEqual(put().buildings.map((b) => b.type), ['mod:Village/pro_shop', 'barn']);
+await gtool('undo_changes', { course: ID });
+pj = put();
+assert.deepEqual(pj.buildings.map((b) => b.id).sort(), ['later', 'mine']);
+assert.equal(pj.buildings.find((b) => b.id === 'mine').style, 'Own', 'as it was, all of it');
+assert.ok(!pj.gone);
+// (waiting for a yes: nothing put up till then)
+await gtool('edit_course', { course: ID, note: 'ask', mode: 'suggest', changes: [{ type: 'place_model', model: 'mod:Village/arch', x: 0, z: 100, facing_deg: 45 }] });
+assert.equal(put().buildings.length, 2);
+gm.editors.decide(ID, [{ id: gm.editors.state(ID).pending.at(-1).id, do: 'apply' }]);
+assert.equal(put().buildings.at(-1).yaw, 45);
+// (a file that can't be read is never written over)
+fs.writeFileSync(sfile, '{ half');
+assert.match(await gtool('edit_course', { course: ID, note: 'x', changes: [{ type: 'place_model', model: 'mod:Village/arch', x: 0, z: 0 }] }), /failed/);
+assert.equal(fs.readFileSync(sfile, 'utf8'), '{ half');
+
 // ---- over stdio
 const child = spawn(process.execPath, [path.join(ROOT, 'mcp-stdio.js')], { env: { ...process.env, OTG_COURSES_DIR: dir }, stdio: ['pipe', 'pipe', 'inherit'] });
 let outText = '';

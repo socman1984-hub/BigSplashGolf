@@ -66,10 +66,16 @@ photo you found.
 | `view_course_area` | A north-up picture of a hole or any part: the aerial photo, or what the simulator has built there |
 | `list_reference_photos`, `view_reference_photo` | The photos of the real course kept for it |
 | `find_reference_photos`, `add_reference_photo`, `place_reference_photo` | Bring photos in from Wikimedia Commons, the course's website or any web address, and say where one was taken |
-| `edit_course` | Trees and stands of trees (species, size, height), trees taken out, tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
+| `edit_course` | Trees and stands of trees (species, size, height), trees taken out, tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). It can also put up your own 3D models and take them down (below). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
 | `list_changes`, `undo_changes` | Every `edit_course` call is a change set, kept with each of its changes; any can be taken back, with those after it |
 | `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the Big Splash Golf Discord. In the game it's on the course editor's AI assistant tab, Wish list for the developers, with Copy for Discord |
 | `put_course_in_game`, `game_export_status` | Write the course out for the Unreal game (over the address only, not the stdio program) |
+
+**Your own models.** `get_course` lists the buildings and objects in your mods folder ([make a mod](modding.md))
+and what is put up on the course already. `place_model` in `edit_course` puts one up at a spot, turned and
+sized as you ask, in place of the map's own building there if you want; `remove_model` takes one down.
+These go straight into the game's copy of the course, so load the course again to see them. The course has
+to be in the game first. This needs version 0.46.2 or newer.
 
 It cannot reshape the ground or move greens, bunkers, fairways and tees. That is the course
 editor's work.

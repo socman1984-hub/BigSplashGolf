@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 // (its changes in one colour no tool of the editor's draws in; what it took out in red; what waits dashed)
 const MADE = '#ff5fd2', GONE = '#ff5a48', WAITS = '#ffd24a';
-const takesOut = (t) => t === 'remove_trees' || t === 'clear_tall_grass';
+const takesOut = (t) => t === 'remove_trees' || t === 'clear_tall_grass' || t === 'remove_model';
 const when = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); };
 const cap = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
 
