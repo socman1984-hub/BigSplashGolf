@@ -48,7 +48,8 @@ struct FOTGHelperJob
 	UPROPERTY() FString Kind;        // build, update or export
 	UPROPERTY() FString Id;          // the build's job id, the exported course's id
 	UPROPERTY() FString State;       // start, run, done, failed
-	UPROPERTY() float Frac = 0;      // 0..1 (an export's; a build says only its step)
+	UPROPERTY() float Frac = 0;      // 0..1 (of the step it's on)
+	UPROPERTY() float Whole = 0;     // 0..1 (of everything: built, and got ready for the game)
 	UPROPERTY() FString Message;
 	UPROPERTY() FString CourseId;    // a finished build's course
 	UPROPERTY() int32 Seconds = 0;

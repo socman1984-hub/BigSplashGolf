@@ -183,13 +183,23 @@ TSharedRef<SWidget> SOTGCourseBuilder::VersionCard(const UOTGSharedCourses::FVer
 		// (being built: what it's doing, as the queue further down has it)
 		const FString C = Have->Id;
 		const TWeakPtr<SOTGCourseBuilder> Weak = SharedThis(this);
-		Row->AddSlot().FillWidth(bNamed ? 2 : 4).VAlign(VAlign_Center).Padding(Have->bInGame ? 10 : 0, 0, 0, 0)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Green).WrapTextAt(bNamed ? 110 : Have->bInGame ? 180 : 280)
-			.Text_Lambda([Weak, C]() {
-				const TSharedPtr<SOTGCourseBuilder> Self = Weak.Pin();
-				const UOTGHelperSubsystem* H = Self.IsValid() ? Self->Helper() : nullptr;
-				const FOTGHelperJob* J = H ? H->ActiveFor(C) : nullptr;
-				return FText::FromString(J ? TEXT("Being built: ") + (J->Message.IsEmpty() ? FString(TEXT("waiting its turn")) : J->Message) : FString(TEXT("You have this one")));
-			})];
+		auto Job = [Weak, C]() -> const FOTGHelperJob* {
+			const TSharedPtr<SOTGCourseBuilder> Self = Weak.Pin();
+			const UOTGHelperSubsystem* H = Self.IsValid() ? Self->Helper() : nullptr;
+			return H ? H->ActiveFor(C) : nullptr;
+		};
+		// (one line of it, cut short where it's long: the messages come every few seconds, and the card would grow and shrink with them)
+		Row->AddSlot().FillWidth(1).VAlign(VAlign_Center).Padding(Have->bInGame ? 10 : 0, 0, 0, 0)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Green).WrapTextAt(bNamed ? 110 : Have->bInGame ? 180 : 280)
+				.Text_Lambda([Job]() { const FOTGHelperJob* J = Job(); return FText::FromString(J ? FString::Printf(TEXT("Being built: %d%%"), FMath::FloorToInt32(J->Whole * 100)) : FString(TEXT("You have this one"))); })]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(18).Visibility_Lambda([Job]() { return Job() ? EVisibility::Visible : EVisibility::Collapsed; })
+				[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds)
+					.Text_Lambda([Job]() { const FOTGHelperJob* J = Job(); return FText::FromString(!J ? FString() : J->Message.IsEmpty() ? FString(TEXT("Waiting its turn")) : J->Message); })]]
+		];
+		V->AddSlot().AutoHeight().HAlign(HAlign_Left)[SNew(SBox).Padding(FMargin(0, 10, 0, 0)).Visibility_Lambda([Job]() { return Job() ? EVisibility::Visible : EVisibility::Collapsed; })
+			[BuildBar([Job]() { const FOTGHelperJob* J = Job(); return J ? J->Whole : 0.f; }, [Job]() { const FOTGHelperJob* J = Job(); return J && J->IsRunning(); }, 384, SharedLime())]];
 		if (bNamed && !S.bTooNew) Put(SharedMain(TEXT("Get new name"), [this, S, On]() { AskGet(S, On); }, true), 8);
 	}
 	else if (S.bTooNew) Put(SharedPara(TEXT("It needs a newer version of the game."), 12, Gold, 250));
@@ -198,7 +208,12 @@ TSharedRef<SWidget> SOTGCourseBuilder::VersionCard(const UOTGSharedCourses::FVer
 		Put(SharedMain(TEXT("Get this one"), [this, S, On]() { AskGet(S, On); }, bLime));
 		Put(Text(SharedMb(S.Bytes), 12, Soft), 10);
 	}
-	if (!L->IsGetting(Id)) Row->AddSlot().FillWidth(1).HAlign(HAlign_Right).VAlign(VAlign_Center)[SharedQuiet(TEXT("Report"), [this, Id]() { AskReport(Id); })];
+	// (what's said beside it gives way, not the button: it was cut off)
+	if (!L->IsGetting(Id))
+	{
+		if (!Have) Row->AddSlot().FillWidth(1)[SNullWidget::NullWidget];
+		Put(SharedQuiet(TEXT("Report"), [this, Id]() { AskReport(Id); }), 4);
+	}
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Row];
 	static const FSlateRoundedBoxBrush Edge(FLinearColor(1, 1, 1, 0.05f), 10.f, FLinearColor(1, 1, 1, 0.14f), 1.f), Lit(FLinearColor(1, 1, 1, 0.07f), 10.f, SharedLime(), 1.f);
 	return SNew(SBorder).BorderImage(bLime ? &Lit : &Edge).Padding(FMargin(14, 10))[V];

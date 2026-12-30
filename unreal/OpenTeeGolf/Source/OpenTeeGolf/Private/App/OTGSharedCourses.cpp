@@ -414,8 +414,7 @@ void UOTGSharedCourses::Next(FGet& G)
 			{
 				if (Status != 200 || Res->GetContent().Num() != X->Files[At].Size) return Self->Again(*X, TEXT("The download stopped."));
 				X->Files[At].Data = Res->GetContent();
-				X->Files[At].bHere = true;
-				Self->Changed();
+				X->Files[At].bHere = true;   // (the page looks up how much is here for itself)
 				return;
 			}
 			const TSharedPtr<FJsonObject> Said = Status ? GetParse(Res->GetContentAsString()) : nullptr;

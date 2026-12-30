@@ -168,7 +168,7 @@ TSharedRef<SWidget> SOTGMainMenu::SharePage()
 			]
 			+ SHorizontalBox::Slot().FillWidth(0.64f)[Box]);
 	};
-	Field(TEXT("Name to show"), TEXT("Any name you like. It doesn't have to be your own."),
+	Field(TEXT("Your name or nickname"), TEXT("Shown as who made this version, so you get the credit. Not the course's name."),
 		SNew(SEditableTextBox).Style(&SearchStyle()).Font(Font(16)).Text(FText::FromString(ShareBy))
 			.MaximumLength(UOTGCourseLibrary::MostBy)
 			.OnTextChanged_Lambda([this](const FText& T) { ShareBy = T.ToString(); }));

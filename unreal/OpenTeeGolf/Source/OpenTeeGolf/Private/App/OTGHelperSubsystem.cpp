@@ -646,6 +646,9 @@ void UOTGHelperSubsystem::PollJob()
 			Jb.Kind = I->GetStringField(TEXT("stage")) == TEXT("export") ? FString(TEXT("export")) : I->GetStringField(TEXT("kind"));
 			Jb.State = I->GetStringField(TEXT("state"));
 			Jb.Frac = float(I->GetNumberField(TEXT("frac")));
+			double Whole = Jb.Frac;
+			I->TryGetNumberField(TEXT("whole"), Whole);
+			Jb.Whole = float(Whole);
 			I->TryGetStringField(TEXT("msg"), Jb.Message);
 			I->TryGetStringField(TEXT("courseId"), Jb.CourseId);
 			I->TryGetBoolField(TEXT("needsReview"), Jb.bNeedsReview);

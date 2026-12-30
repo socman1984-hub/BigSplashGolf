@@ -306,11 +306,12 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 	// other players' versions: the list here, or one on its way got further
 	if (const UOTGSharedCourses* L = Lib(); L && L->GetRevision() != SharedSeen) { SharedSeen = L->GetRevision(); Rebuild(); }
 	SharedTest();
-	// the queue: its card kept up to date
+	// the queue: its card made again when one comes, goes or gets to another step. (What they say and how far they are, the
+	// cards look up for themselves: made again with every message, the page would flash and scroll back to its top)
 	if (UOTGHelperSubsystem* H = Helper())
 	{
-		FString Now = H->GetJob().State + H->GetJob().Message;
-		for (const FOTGHelperJob& J : H->GetQueue()) Now += J.QueueId + J.Kind + J.State + J.Message + FString::FromInt(FMath::RoundToInt(J.Frac * 100));
+		FString Now = H->GetJob().State + (H->GetQueue().Num() ? FString() : H->GetJob().Message);
+		for (const FOTGHelperJob& J : H->GetQueue()) Now += J.QueueId + J.Kind + J.State + (J.IsActive() ? FString() : J.Message) + J.CourseId;
 		if (Now != JobShown) { JobShown = Now; Rebuild(); }
 	}
 	return EActiveTimerReturnType::Continue;

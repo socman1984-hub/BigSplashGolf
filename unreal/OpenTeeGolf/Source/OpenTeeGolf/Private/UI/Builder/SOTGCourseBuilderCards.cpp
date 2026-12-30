@@ -64,6 +64,11 @@ TSharedRef<SWidget> SOTGCourseBuilder::JobCard()
 		const FOTGHelperJob& J = Q[i];
 		const FString QId = J.QueueId, CourseId = J.CourseId;
 		const bool bRun = J.IsRunning(), bFailed = J.State == TEXT("failed"), bDone = J.State == TEXT("done");
+		// (as it is each time it's drawn)
+		auto Now = [QId]() -> const FOTGHelperJob* {
+			const UOTGHelperSubsystem* H2 = HelperSub();
+			return H2 ? H2->GetQueue().FindByPredicate([&](const FOTGHelperJob& X) { return X.QueueId == QId; }) : nullptr;
+		};
 		// (somebody's version, being built where it goes)
 		const bool bTheirs = J.Kind == TEXT("update") && FPaths::FileExists(FPaths::Combine(H->SourcesDir(), CourseId, CourseId + TEXT(".shared.json")));
 		const FString Step = J.Kind == TEXT("export") ? FString(TEXT("getting it ready for the game")) : J.Kind == TEXT("update") && !bTheirs ? FString(TEXT("updating from OpenStreetMap")) : FString(TEXT("building"));
@@ -74,39 +79,34 @@ TSharedRef<SWidget> SOTGCourseBuilder::JobCard()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(bFailed ? Warn : bDone ? Green : Ink).WrapTextAt(330)
 				.Text(FText::FromString(J.Name + (bRun ? TEXT(": ") + Step : bDone && !J.bNeedsReview ? FString(TEXT(": in the game")) : bFailed ? FString(TEXT(": it didn't work")) : FString())))]
-			+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Soft).Text_Lambda([this, QId]() {
-				const UOTGHelperSubsystem* H2 = Helper();
-				const FOTGHelperJob* Jn = H2 ? H2->GetQueue().FindByPredicate([&](const FOTGHelperJob& X) { return X.QueueId == QId; }) : nullptr;
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Soft).Text_Lambda([Now]() {
+				const FOTGHelperJob* Jn = Now();
 				if (!Jn || !Jn->StartedAt) return FText::GetEmpty();
 				const int32 S = FMath::Max(0, FMath::RoundToInt32((Jn->IsActive() ? FPlatformTime::Seconds() : Jn->EndedAt) - Jn->StartedAt));
 				return FText::FromString(FString::Printf(TEXT("%d:%02d"), S / 60, S % 60));
 			})]
 		];
-		if (J.Kind == TEXT("export") && bRun)
-		{
-			R->AddSlot().AutoHeight().Padding(0, 4, 0, 2)
-			[
-				SNew(SBox).HeightOverride(6)
-				[
-					SNew(SOverlay)
-					+ SOverlay::Slot()[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.15f))]
-					+ SOverlay::Slot().HAlign(HAlign_Left)[SNew(SBox).WidthOverride(400.f * FMath::Clamp(J.Frac, 0.f, 1.f))[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Green)]]
-				]
-			];
-		}
-		if (!J.Message.IsEmpty() && !(bDone && J.Message == TEXT("In the game")))
-			R->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Font(Font(11, bRun ? "Bold" : "Regular")).ColorAndOpacity(bFailed ? Warn : bRun ? Ink : Soft).WrapTextAt(400).Text(FText::FromString(J.Message))];
-		// (a running one: what it did just before)
 		if (bRun)
-		{
-			const int32 From = FMath::Max(0, J.Log.Num() - 4);
-			for (int32 k = J.Log.Num() - 2; k >= From; k--)
-				if (!J.Log[k].IsEmpty() && J.Log[k] != J.Message)
-					R->AddSlot().AutoHeight().Padding(0, 1, 0, 0)[SNew(STextBlock).Font(Font(10)).ColorAndOpacity(FLinearColor(0.8f, 0.84f, 0.78f, 0.7f)).WrapTextAt(400).Text(FText::FromString(J.Log[k]))];
-			if (J.Message.Contains(TEXT("OpenStreetMap")))
-				R->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Soft).WrapTextAt(400)
-					.Text(FText::FromString(TEXT("OpenStreetMap's public servers are busy at times: it tries the next one, then the main OpenStreetMap site.")))];
-		}
+			R->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 2)[BuildBar([Now]() {
+				const FOTGHelperJob* Jn = Now();
+				return Jn ? Jn->Whole : 0.f;
+			}, []() { return true; }, 400, Green)];
+		// (one that's going or waiting: a line for what it's doing, and three for what a going one did before, each cut short
+		// where it's long and there even when empty. The page below would jump with every message)
+		auto Line = [&R](TFunction<FString()> Says, const FSlateFontInfo& F, const FLinearColor& Ink2, float High) {
+			R->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(High)[SNew(STextBlock).Font(F).ColorAndOpacity(Ink2).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text_Lambda([Says]() { return FText::FromString(Says()); })]];
+		};
+		if (J.IsActive()) Line([Now]() { const FOTGHelperJob* Jn = Now(); return Jn ? Jn->Message : FString(); }, Font(11, bRun ? "Bold" : "Regular"), bRun ? Ink : Soft, 19);
+		else if (!J.Message.IsEmpty() && !(bDone && J.Message == TEXT("In the game")))
+			R->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(bFailed ? Warn : Soft).WrapTextAt(400).Text(FText::FromString(J.Message))];
+		if (bRun) for (int32 n = 0; n < 3; n++)
+			Line([Now, n]() {
+				const FOTGHelperJob* Jn = Now();
+				int32 At = 0;
+				if (Jn) for (int32 k = Jn->Log.Num() - 2; k >= FMath::Max(0, Jn->Log.Num() - 4); k--)
+					if (!Jn->Log[k].IsEmpty() && Jn->Log[k] != Jn->Message && At++ == n) return Jn->Log[k];
+				return FString();
+			}, Font(10), FLinearColor(0.8f, 0.84f, 0.78f, 0.7f), 17);
 		// what can be done with it
 		TSharedRef<SHorizontalBox> B = SNew(SHorizontalBox);
 		auto Add = [&](const TCHAR* L, TFunction<void()> F, bool bMain = false) { B->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(L, MoveTemp(F), 11, bMain)]; };
@@ -146,7 +146,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 	if (!M.BuiltId.IsEmpty())
 	{
 		const FBuilt* B = Here;
-		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Green).WrapTextAt(400).Text(FText::FromString((bOnlyTheirs ? Here->By + TEXT("'s version: ") : FString()) + (B && B->bInGame ? TEXT("Built, and in the game.") : TEXT("Built (not in the game yet)."))))];
+		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Green).WrapTextAt(400).Text(FText::FromString((bOnlyTheirs ? Here->By + TEXT("'s version: ") : FString()) + (B && B->bInGame ? FString(TEXT("Built, and in the game.")) : bBusy ? FString(TEXT("On its way into the game.")) : FString(TEXT("Built (not in the game yet).")))))];
 		TSharedRef<SHorizontalBox> Btns = SNew(SHorizontalBox);
 		const FString Id = M.BuiltId;
 		// (a course in the game is changed from the Play page - pick it, Edit this course - not here)
@@ -159,7 +159,11 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Btns];
 		if (B && B->bInGame) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text_Lambda([]() { return FText::FromString(otg::addons::On(TEXT("editor")) ? TEXT("To change it, pick it on the Play page and choose Edit this course.") : TEXT("To change it, turn on Course editing on the Add-ons page.")); })];
-		if (Queued) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
+		// (somebody's version says it on its own card)
+		if (Queued && !(bOnlyTheirs && SharedCount(M))) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text_Lambda([QId = Queued->QueueId]() {
+			const UOTGHelperSubsystem* H2 = HelperSub();
+			const FOTGHelperJob* Jn = H2 ? H2->GetQueue().FindByPredicate([&](const FOTGHelperJob& X) { return X.QueueId == QId; }) : nullptr;
+			return FText::FromString(TEXT("In the queue: ") + (Jn ? Jn->Message : FString())); })];
 		SharedBox(V, M);
 		if (!bOnlyTheirs)
 		{
@@ -300,7 +304,10 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		V->AddSlot().AutoHeight()[Offer];
 		// (Build opens the box to choose what's built; there, it builds)
 		TSharedRef<SHorizontalBox> Go = SNew(SHorizontalBox);
-		if (bBusy) Go->AddSlot().AutoWidth()[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
+		if (bBusy) Go->AddSlot().FillWidth(1)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text_Lambda([QId = Queued->QueueId]() {
+			const UOTGHelperSubsystem* H2 = HelperSub();
+			const FOTGHelperJob* Jn = H2 ? H2->GetQueue().FindByPredicate([&](const FOTGHelperJob& X) { return X.QueueId == QId; }) : nullptr;
+			return FText::FromString(TEXT("In the queue: ") + (Jn ? Jn->Message : FString())); })];
 		else if (!bChoosing)
 		{
 			auto Build = [this]() { if (OwnArea.IsValid()) OpenArea(); else StartBuild(); };
@@ -321,6 +328,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 void SOTGCourseBuilder::Rebuild()
 {
 	if (!Lower.IsValid()) return;
+	UE_LOG(LogTemp, Verbose, TEXT("builder: page made again"));
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	// what the search found
 	if (Found.Num())

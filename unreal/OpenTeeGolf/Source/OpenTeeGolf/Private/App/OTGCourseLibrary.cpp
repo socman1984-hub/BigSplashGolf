@@ -513,7 +513,7 @@ int64 UOTGCourseLibrary::BytesWith(const TSet<FString>& Ticked) const
 FString UOTGCourseLibrary::Wrong(const FString& InBy, const FString& InNote)
 {
 	const FString B = InBy.TrimStartAndEnd(), N = InNote.TrimStartAndEnd();
-	if (B.IsEmpty()) return TEXT("Type a name to show first.");
+	if (B.IsEmpty()) return TEXT("Type your name or a nickname first.");
 	if (B.Len() > MostBy) return FString::Printf(TEXT("The name can be %d letters at most."), MostBy);
 	if (N.Len() > MostNote) return FString::Printf(TEXT("The note can be %d letters at most."), MostNote);
 	return FString();
