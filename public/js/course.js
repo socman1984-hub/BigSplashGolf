@@ -147,6 +147,59 @@ export function pointInPoly(poly, x, z) {
   return inside;
 }
 
+// pointInPoly for an outline asked about over and over (the export asks for the surface at millions of
+// points): its edges sorted into strips 2 m deep, so a point only looks at those level with it. The
+// same sum on the same edges: the same answer, to the last bit
+const STRIP = 2;
+function polyTester(poly) {
+  let z0 = Infinity, z1 = -Infinity;
+  for (const p of poly) { z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
+  const strip = (z) => Math.floor((z - z0) / STRIP), lists = Array.from({ length: strip(z1) + 1 }, () => []);
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if (zi === zj) continue;   // (level: never crossed)
+    for (let s = strip(Math.min(zi, zj)); s <= strip(Math.max(zi, zj)); s++) lists[s].push(xi, zi, xj, zj);
+  }
+  const strips = lists.map((l) => Float64Array.from(l));
+  return (x, z) => {
+    if (!(z >= z0 && z <= z1)) return false;
+    const e = strips[strip(z)];
+    let inside = false;
+    for (let k = 0; k < e.length; k += 4) {
+      const zi = e[k + 1], zj = e[k + 3];
+      if (zi > z !== zj > z && x < ((e[k + 2] - e[k]) * (z - zi)) / (zj - zi) + e[k]) inside = !inside;
+    }
+    return inside;
+  };
+}
+
+// Whether a point is within r metres of an outline's edge, again for one asked about over and over: its
+// edges sorted into 4 m tiles, each with every edge that could be near enough to a point in it
+const NEAR_TILE = 4;
+function nearTester(poly, r) {
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const pad = r + 0.01;   // (rounding)
+  x0 -= pad; z0 -= pad; x1 += pad; z1 += pad;
+  const ti = (x) => Math.floor((x - x0) / NEAR_TILE), tj = (z) => Math.floor((z - z0) / NEAR_TILE);
+  const w = ti(x1) + 1, tiles = new Map();
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const e = [poly[j][0], poly[j][1], poly[i][0], poly[i][1]];
+    for (let b = tj(Math.min(e[1], e[3]) - pad); b <= tj(Math.max(e[1], e[3]) + pad); b++)
+      for (let a = ti(Math.min(e[0], e[2]) - pad); a <= ti(Math.max(e[0], e[2]) + pad); a++) {
+        const k = b * w + a;
+        if (!tiles.has(k)) tiles.set(k, []);
+        tiles.get(k).push(e);
+      }
+  }
+  return (x, z) => {
+    if (!(x >= x0 && x <= x1 && z >= z0 && z <= z1)) return false;
+    const list = tiles.get(tj(z) * w + ti(x));
+    if (list) for (const e of list) if (segDist(x, z, e[0], e[1], e[2], e[3]).d < r) return true;
+    return false;
+  };
+}
+
 // For big outlines: their edges sorted into 16 m tiles, so the distance to the edge near a point
 // only looks at the edges close by (beyond max metres: Infinity)
 const EDGE_TILE = 16;
@@ -254,6 +307,7 @@ export function buildCourse(courseData, real = null) {
     hazards.push({ poly: oob, coords: courseData.pOOB.coords, level: 0, innerOOB: true, dropZone: null });
     oob = null;
   }
+  const inOob = oob && polyTester(oob);
 
   // ---- bounds
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, cell = CELL, nx, nz;
@@ -385,17 +439,17 @@ export function buildCourse(courseData, real = null) {
     const xs = p.pts.map((q) => q[0]), zs = p.pts.map((q) => q[1]);
     return { poly: p.pts, bbox: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
   });
-  const poolCells = new Map();
+  const poolCells = new Map(), poolCell = (gx, gz) => gx * 1e6 + gz;
   pools.forEach((p, i) => {
     for (let gx = Math.floor(p.bbox[0] / 20); gx <= Math.floor(p.bbox[2] / 20); gx++)
       for (let gz = Math.floor(p.bbox[1] / 20); gz <= Math.floor(p.bbox[3] / 20); gz++) {
-        const k = `${gx},${gz}`;
+        const k = poolCell(gx, gz);
         if (!poolCells.has(k)) poolCells.set(k, []);
         poolCells.get(k).push(i);
       }
   });
   const poolAt = (x, z) => {
-    for (const i of poolCells.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`) || []) {
+    for (const i of poolCells.get(poolCell(Math.floor(x / 20), Math.floor(z / 20))) || []) {
       const p = pools[i];
       if (x >= p.bbox[0] && x <= p.bbox[2] && z >= p.bbox[1] && z <= p.bbox[3] && pointInPoly(p.poly, x, z)) return p;
     }
@@ -412,7 +466,7 @@ export function buildCourse(courseData, real = null) {
         if (hz.mask ? maskAt(hz.mask, x, z) : pointInPoly(hz.poly, x, z)) return hz.innerOOB ? 'oob' : 'water';
       }
     }
-    if (oob && !pointInPoly(oob, x, z)) return 'oob';
+    if (oob && !inOob(x, z)) return 'oob';
     if (poolCells.size && poolAt(x, z)) return 'water';
     if (!b) return 'rough';
     if (real) return realSurface(b, x, z);
@@ -430,6 +484,12 @@ export function buildCourse(courseData, real = null) {
     return best;
   }
 
+  // (greens within 1.5 m, fairways within 2: one distance each. Made when first asked for, and again if the
+  // outline is another by then)
+  const nearEdge = (f, x, z, r) => {
+    if (f.near?.poly !== f.poly) f.near = { poly: f.poly, test: nearTester(f.poly, r) };
+    return f.near.test(x, z);
+  };
   function realSurface(b, x, z) {
     const inside = {}, cut = {};
     for (const i of b.feats) {
@@ -460,7 +520,7 @@ export function buildCourse(courseData, real = null) {
       const f = feats[i];
       if (f.surface !== 'green' || f.inner) continue;
       if (x < f.bbox[0] - 1.5 || x > f.bbox[2] + 1.5 || z < f.bbox[1] - 1.5 || z > f.bbox[3] + 1.5) continue;
-      if (distToPolyEdge(f.poly, x, z) < 1.5) return 'fringe';
+      if (nearEdge(f, x, z, 1.5)) return 'fringe';
     }
     if (has('tee')) return 'tee';
     if (has('fairway')) return 'fairway';
@@ -471,7 +531,7 @@ export function buildCourse(courseData, real = null) {
       const f = feats[i];
       if (f.surface !== 'fairway' || f.inner) continue;
       if (x < f.bbox[0] - 2 || x > f.bbox[2] + 2 || z < f.bbox[1] - 2 || z > f.bbox[3] + 2) continue;
-      if (distToPolyEdge(f.poly, x, z) < 2) return 'firstcut';
+      if (nearEdge(f, x, z, 2)) return 'firstcut';
     }
     if (overlay && (overlayAt(x + 2, z) === 1 || overlayAt(x - 2, z) === 1 || overlayAt(x, z + 2) === 1 || overlayAt(x, z - 2) === 1)) return 'firstcut';
     if (ov === 2) return 'deeprough';
