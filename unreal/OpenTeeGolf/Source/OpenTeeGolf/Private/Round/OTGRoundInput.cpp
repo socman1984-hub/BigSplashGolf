@@ -3,6 +3,7 @@
 
 #include "Round/OTGRound.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGKeys.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
@@ -61,7 +62,7 @@ void AOTGRound::AimBy(double Degrees)
 void AOTGRound::ChangeClub(int32 Step)
 {
 	if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();   // (the range: a new ball for the new club)
-	if (Phase != EPhase::Ready) return;
+	if (Phase != EPhase::Ready || IsMovingOnTee()) return;   // (its keys move the ball: the controller's tick)
 	if (bMini) { HudView.Toast(TEXT("Putt-putt: putter only"), 1.2f); return; }
 	// (through the clubs the player carries, longer or shorter; the one in hand may not be one of them - a
 	// drill's, kept from before the bag was changed. No putter on the range)
@@ -286,6 +287,7 @@ void AOTGRound::Continue()
 	}
 	if (Replay.bWatch && !Replay.bOn && Phase == EPhase::Ready) { Replay.StartLast(); return; }
 	if (Flyover.bOn) { Flyover.Stop(true); return; }   // (the hole's flyover skipped: to the ball)
+	if (IsMovingOnTee()) { TeeMoveKey(); return; }
 	if (Phase == EPhase::Flying) AnimT = 1e9;
 	else if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
 	else if (Penalty.bOn && Phase == EPhase::Resting) PickPenalty(Penalty.Picked);   // (the lit choice)
@@ -433,7 +435,17 @@ void AOTGRound::AimAt(double X, double Z)
 void AOTGRound::AimAlongRay(const FVector& Origin, const FVector& Dir)
 {
 	FVector Hit;
-	if (GroundAlongRay(Origin, Dir, Hit)) AimAtWorld(Hit);
+	if (!GroundAlongRay(Origin, Dir, Hit)) return;
+	if (IsMovingOnTee())
+	{
+		// (on the tee: the ball there. Off it: said so, the aim left alone)
+		const FVector C = Data->WorldToCourse(Hit);
+		const double Sn = FMath::Sin(Heading), Cs = FMath::Cos(Heading), DX = C.X - Ball.x, DZ = C.Z - Ball.z;
+		if (OnOwnTee(C.X, C.Z)) MoveOnTee(DX * Sn + DZ * Cs, DX * Cs - DZ * Sn);
+		else HudView.Toast(TEXT("That's off your tee: click on the tee box, level with the markers or behind them"), 4.f);
+		return;
+	}
+	AimAtWorld(Hit);
 }
 
 bool AOTGRound::GroundAlongRay(const FVector& Origin, const FVector& Dir, FVector& Out) const
@@ -509,16 +521,18 @@ void AOTGRound::ToggleScorecard()
 	HudView.ShowScorecard(!bScorecard);
 }
 
-// An unplayable lie (the U key) - a ball in thick bushes that won't come out: one stroke, and a drop
-// within two club lengths, no nearer the hole, on playable ground clear of the bushes; none there,
-// back along the line from the hole through the ball (as far as 60 m); none there either, from where
-// the last shot was played (stroke and distance). Not online yet: the others' games would need telling
+// An unplayable lie (the U key) - a ball in thick bushes, or in the trees with no way out: one stroke (none,
+// with otg::prefs::FreeDrops), and a drop on playable ground no nearer the hole, clear of the bushes and with a
+// shot from it: within two club lengths; none there, back on the line from the hole or the nearest open ground,
+// whichever's closer (as far as 60 m); none there either, the best spot without the clear shot; and last from
+// where the last shot was played (stroke and distance). Not online yet: the others' games would need telling
 void AOTGRound::DropUnplayable()
 {
 	if (Phase == EPhase::Flying && !bRange && !bMini && !Replay.bWatch) { HudView.Toast(TEXT("The ball's still moving: Enter skips to where it stops"), 2.5f); return; }
 	if (bRange || bMini || Phase != EPhase::Ready || Replay.bWatch) return;
 	if (Online.bOn) { HudView.Toast(TEXT("No drops in an online game yet"), 2.f); return; }
 	if (Lie == otg::Surface::Green) { HudView.Toast(TEXT("On the green: putt it"), 2.f); return; }
+	if (CanMoveOnTee()) { HudView.Toast(otg::keys::Get(TEXT("tee_move")).Num() ? FString::Printf(TEXT("On the tee: %s moves the ball"), *otg::keys::Names(TEXT("tee_move"))) : FString(TEXT("On the tee: move the ball from the menu")), 3.f); return; }
 	const otg::V3 P = Pin();
 	const double D0 = Dist(Ball, P);
 	auto Good = [&](double X, double Z) {
@@ -530,37 +544,202 @@ void AOTGRound::DropUnplayable()
 	bool bFound = false;
 	double BX = 0, BZ = 0;
 	FString How;
-	// within two club lengths (about 2.3 m): the nearest good spot
-	for (double R = 0.5; R <= 2.3 && !bFound; R += 0.2)
-		for (int32 K = 0; K < 32; K++)
-		{
-			const double A = K / 32.0 * UE_DOUBLE_TWO_PI, X = Ball.x + FMath::Cos(A) * R, Z = Ball.z + FMath::Sin(A) * R;
-			if (Good(X, Z)) { bFound = true; BX = X; BZ = Z; How = TEXT("dropped within two club lengths"); break; }
-		}
-	// back on the line from the hole
-	if (!bFound && D0 > 0.1)
+	auto Take = [&](double X, double Z, const TCHAR* Text) { bFound = true; BX = X; BZ = Z; How = Text; };
+	const double Ux = D0 > 0.1 ? (Ball.x - P.x) / D0 : 0, Uz = D0 > 0.1 ? (Ball.z - P.z) / D0 : 0;
+	// (with room to play from first - in the trees, two club lengths is still in the trees - then with any shot
+	// at all, then without)
+	for (const int32 Want : { 2, 1, 0 })
 	{
-		const double Ux = (Ball.x - P.x) / D0, Uz = (Ball.z - P.z) / D0;
-		for (double R = 1; R <= 60 && !bFound; R += 0.5)
-			if (Good(Ball.x + Ux * R, Ball.z + Uz * R)) { bFound = true; BX = Ball.x + Ux * R; BZ = Ball.z + Uz * R; How = TEXT("dropped back on the line from the hole"); }
+		const bool bShot = Want > 0;
+		const double Reach = Want == 2 ? 40 : 60;
+		auto Ok = [&](double X, double Z) { return Good(X, Z) && (!bShot || ShotClear(X, Z, Want == 2)); };
+		// within two club lengths (about 2.3 m): the nearest good spot
+		for (double R = 0.5; R <= 2.3 && !bFound; R += 0.2)
+			for (int32 K = 0; K < 32; K++)
+			{
+				const double A = K / 32.0 * UE_DOUBLE_TWO_PI, X = Ball.x + FMath::Cos(A) * R, Z = Ball.z + FMath::Sin(A) * R;
+				if (Ok(X, Z)) { Take(X, Z, TEXT("dropped within two club lengths")); break; }
+			}
+		// back on the line from the hole, or out to the nearest open ground
+		for (double R = 2.5; R <= Reach && !bFound; R += 0.5)
+		{
+			if (D0 > 0.1 && Ok(Ball.x + Ux * R, Ball.z + Uz * R)) { Take(Ball.x + Ux * R, Ball.z + Uz * R, TEXT("dropped back on the line from the hole")); break; }
+			if (!bShot) continue;
+			const int32 N = FMath::Clamp(FMath::CeilToInt32(R * UE_DOUBLE_TWO_PI), 16, 96);
+			for (int32 K = 0; K < N; K++)
+			{
+				const double A = double(K) / N * UE_DOUBLE_TWO_PI, X = Ball.x + FMath::Cos(A) * R, Z = Ball.z + FMath::Sin(A) * R;
+				if (Ok(X, Z)) { Take(X, Z, TEXT("dropped on the nearest open ground")); break; }
+			}
+		}
+		if (bFound) break;
 	}
 	otg::V3 To;
 	if (bFound) To = OnGround(BX, BZ);
 	else if (Undo && Undo->SideIdx == Turns.SideIdx) { To = Undo->Ball; How = TEXT("replay from the last shot's spot"); }
 	else { HudView.Toast(TEXT("Nowhere clear to drop"), 2.5f); return; }
-	UE_LOG(LogTemp, Display, TEXT("Unplayable: %s, %.1f m from where it lay (in a bush there: %s), stroke %d next"), *How, Dist(Ball, To), ClearOfBushes(Ball.x, Ball.z, 0.0) ? TEXT("no") : TEXT("yes"), Strokes + 2);
-	Strokes++;
+	const bool bFree = otg::prefs::FreeDrops();
+	UE_LOG(LogTemp, Display, TEXT("Unplayable: %s, %.1f m from where it lay (in a bush there: %s, a clear shot there: %s, here: %s), stroke %d next"), *How, Dist(Ball, To), ClearOfBushes(Ball.x, Ball.z, 0.0) ? TEXT("no") : TEXT("yes"),
+		ShotClear(Ball.x, Ball.z) ? TEXT("yes") : TEXT("no"), ShotClear(To.x, To.z) ? TEXT("yes") : TEXT("no"), Strokes + (bFree ? 1 : 2));
+	if (!bFree) Strokes++;
+	bClearView = false;
 	Ball = To;
 	Lie = Course.SurfaceAt(Ball.x, Ball.z);
 	if (!Playable(Lie)) Lie = otg::Surface::Rough;
 	PlaceBall(Ball);
-	HudView.Banner(TEXT("Unplayable"), FString::Printf(TEXT("+1 stroke: %s, in the %s"), *How, *SurfaceDisplay(Lie).ToLower()), 2.6f);
+	HudView.Banner(TEXT("Taking a drop"), FString::Printf(TEXT("%s: %s, in the %s"), bFree ? TEXT("No penalty") : TEXT("+1 stroke"), *How, *SurfaceDisplay(Lie).ToLower()), 2.6f);
 	if (Strokes >= MaxStrokes()) return HoleOut(true, TEXT("Maximum strokes reached: picked up"));
 	ResetAim(true);
 	ShowAim();
 	Camera.AddressView(true);
 	HudView.UpdateHudInfo();
 	TellLaunchMonitor(true);
+}
+
+// (bRoom: a spot worth dropping on - a shot out that needn't be a high one, with space beside it, and no trunk
+// or bush within a swing of the ball, nor water, sand or tall grass beside it)
+bool AOTGRound::ShotClear(double X, double Z, bool bRoom) const
+{
+	const otg::V3 P = Pin();
+	const double L = std::hypot(P.x - X, P.z - Z);
+	if (L < 1) return true;
+	const double Dx = (P.x - X) / L, Dz = (P.z - Z) / L, Y0 = OnGround(X, Z).y, Far = FMath::Min(25.0, L);
+	// (a low, a middling and a high one: any that gets away)
+	bool bOut[3] = { true, true, true };
+	const double Climb[3] = { FMath::Tan(FMath::DegreesToRadians(10.0)), FMath::Tan(FMath::DegreesToRadians(19.0)), FMath::Tan(FMath::DegreesToRadians(30.0)) };
+	std::vector<const otg::Tree*> Near;
+	if (bRoom)
+	{
+		bOut[2] = false;
+		if (!ClearOfBushes(X, Z, 1.5)) return false;
+		for (int32 K = 0; K < 16; K++)
+		{
+			const double A = K / 8.0 * UE_DOUBLE_TWO_PI, R = K < 8 ? 1.2 : 2.5;
+			const otg::Surface S = Course.SurfaceAt(X + FMath::Cos(A) * R, Z + FMath::Sin(A) * R);
+			if (!Playable(S) || S == otg::Surface::Native || S == otg::Surface::DeepRough || S == otg::Surface::Sand) return false;
+		}
+		Trees.Near(X, Z, Near);
+		for (const otg::Tree* Tr : Near) if (!Tr->bush && std::hypot(X - Tr->x, Z - Tr->z) < Tr->trunkR + 2.0) return false;
+	}
+	const double Beside = bRoom ? 0.9 : 0.25;
+	for (double T = 0.5; T <= Far; T += 0.5)
+	{
+		const double Px = X + Dx * T, Pz = Z + Dz * T;
+		Near.clear();
+		Trees.Near(Px, Pz, Near);
+		if (Near.empty()) continue;
+		for (const otg::Tree* Tr : Near)
+		{
+			const double R = std::hypot(Px - Tr->x, Pz - Tr->z);
+			const double Foot = Tr->bush ? Tr->cy : OnGround(Tr->x, Tr->z).y;
+			for (int32 k = 0; k < 3; k++)
+			{
+				if (!bOut[k]) continue;
+				const double Y = Y0 + Climb[k] * T;
+				if (!Tr->bush && R < Tr->trunkR + Beside && Y < Tr->trunkTop) bOut[k] = false;
+				else if (Tr->cone) { if (Y > Tr->coneBase && Y < Tr->coneBase + Tr->coneH && R < Tr->coneR * (1 - (Y - Tr->coneBase) / FMath::Max(0.1, Tr->coneH))) bOut[k] = false; }
+				else if (Tr->rh > 0 && Tr->rv > 0 && Y > Foot && FMath::Square(R / Tr->rh) + FMath::Square((Y - Tr->cy) / Tr->rv) < 1) bOut[k] = false;
+			}
+		}
+		if (!bOut[0] && !bOut[1] && !bOut[2]) return false;
+	}
+	return true;
+}
+
+bool AOTGRound::InTrouble() const
+{
+	if (bRange || bMini || Phase != EPhase::Ready || Replay.bWatch || Strokes == 0) return false;
+	if (Lie == otg::Surface::Green || Lie == otg::Surface::Fringe || Lie == otg::Surface::Fairway || Lie == otg::Surface::Tee) return false;
+	return !ClearOfBushes(Ball.x, Ball.z, 0.0) || !ShotClear(Ball.x, Ball.z);
+}
+
+void AOTGRound::SayDrop()
+{
+	if (!InTrouble() || !Online.MayHit()) return;
+	TArray<FString> Say;
+	if (!Online.bOn && otg::keys::Get(TEXT("unplayable")).Num()) Say.Add(otg::keys::Names(TEXT("unplayable")) + (otg::prefs::FreeDrops() ? TEXT(": take a free drop") : TEXT(": take a drop, +1 stroke")));
+	if (otg::keys::Get(TEXT("clear_view")).Num()) Say.Add(otg::keys::Names(TEXT("clear_view")) + TEXT(": hide the plants in the way"));
+	if (Say.Num()) HudView.Toast(TEXT("In the trees?  ") + FString::Join(Say, TEXT("  ·  ")), 6.f);
+}
+
+void AOTGRound::ClearViewKey()
+{
+	if (bRange || bMini || Phase != EPhase::Ready || Replay.bWatch) return;
+	if (OnGreen()) { HudView.Toast(TEXT("On the green: nothing in the way"), 2.f); return; }
+	bClearView = !bClearView;
+	HudView.Toast(bClearView ? TEXT("Clear view: plants in the way hidden till you hit. The ball still meets them") : TEXT("The plants are back"), 3.f);
+}
+
+// ------------------------------------------------------------------ moving the ball on the tee
+
+bool AOTGRound::CanMoveOnTee() const
+{
+	return !bRange && !bMini && !Replay.bWatch && !Replay.bOn && !DrillShot() && !PracticeSpot && Phase == EPhase::Ready && Strokes == 0 && Lie == otg::Surface::Tee && Online.MayHit();
+}
+
+void AOTGRound::TeeMoveKey()
+{
+	if (IsMovingOnTee())
+	{
+		bMovingOnTee = false;
+		HudView.Toast(TEXT("Ball set"), 1.2f);
+		TellLaunchMonitor(true);
+		return;
+	}
+	bMovingOnTee = false;
+	if (bRange || bMini || Replay.bWatch) return;
+	if (!CanMoveOnTee()) { HudView.Toast(TEXT("The ball only moves on the tee, before your tee shot"), 2.5f); return; }
+	if (Flyover.bOn) Flyover.Stop(true);
+	Camera.OverviewLeft = 0;
+	Camera.AddressView(true);
+	bMovingOnTee = true;
+	HudView.Toast(FString::Printf(TEXT("Moving the ball: the aim and club keys slide it, or click on the tee  ·  %s: done"), *otg::keys::Names(TEXT("tee_move"))), 12.f);
+}
+
+// On this side's tee, from its markers' line back: the tee box its spot is on, as far as it runs (up to 30 m
+// back and 15 m across). A spot the map has off any tee box: a couple of metres round it
+bool AOTGRound::OnOwnTee(double X, double Z) const
+{
+	const FOTGSide& S = Turns.Game->Sides[Turns.SideIdx];
+	const FString Own = S.Members.Num() == 1 ? Turns.Game->Players[S.Members[0]].Tee : FString();
+	const FOTGHole& H = Hole();
+	const otg::V3 T = TeeOf(H, Own);
+	// (down the hole as the markers have it: PlaceCourseMarks)
+	double TX = H.GreenCenter.X, TZ = H.GreenCenter.Z;
+	for (const FVector& A : H.Aims)
+		if (FMath::Square(A.X - T.x) + FMath::Square(A.Z - T.z) > 40.0 * 40.0) { TX = A.X; TZ = A.Z; break; }
+	const double Hd = HeadingTo(T, TX, TZ), Sn = FMath::Sin(Hd), Cs = FMath::Cos(Hd);
+	const double DX = X - T.x, DZ = Z - T.z, On = DX * Sn + DZ * Cs, Across = DX * Cs - DZ * Sn;
+	if (On > 0.4 || On < -30 || FMath::Abs(Across) > 15) return false;   // (the markers are half a metre ahead of the spot)
+	if (Course.SurfaceAt(T.x, T.z) != otg::Surface::Tee) return On > -2.5 && FMath::Abs(Across) < 2.3 && Playable(Course.SurfaceAt(X, Z));
+	const double L = std::hypot(DX, DZ);
+	for (double R = 0; R < L; R += 0.5)
+		if (Course.SurfaceAt(T.x + DX / L * R, T.z + DZ / L * R) != otg::Surface::Tee) return false;
+	return Course.SurfaceAt(X, Z) == otg::Surface::Tee;
+}
+
+void AOTGRound::MoveOnTee(double Forward, double Right)
+{
+	if (!CanMoveOnTee()) return;
+	const double Sn = FMath::Sin(Heading), Cs = FMath::Cos(Heading);
+	// (at the edge, along it)
+	for (const FVector2D& M : { FVector2D(Forward, Right), FVector2D(Forward, 0), FVector2D(0, Right) })
+	{
+		if (M.IsNearlyZero(1e-6)) continue;
+		const double X = Ball.x + Sn * M.X + Cs * M.Y, Z = Ball.z + Cs * M.X - Sn * M.Y;
+		if (!OnOwnTee(X, Z)) continue;
+		const otg::V3 A = AimPoint();
+		Ball = PrevBall = OnGround(X, Z);
+		PlaceBall(Ball);
+		Turns.SaveSide();
+		// (still aimed at the same spot)
+		Heading = HeadingTo(Ball, A.x, A.z);
+		AimDist = FMath::Max(1.0, Dist(Ball, A));
+		ShowAim();
+		Camera.AddressView(true);
+		HudView.UpdateHudInfo();
+		return;
+	}
 }
 
 bool AOTGRound::ClearOfBushes(double X, double Z, double Margin) const

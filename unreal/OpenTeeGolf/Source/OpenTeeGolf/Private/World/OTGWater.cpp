@@ -868,13 +868,42 @@ FOTGCourseWater::EPond FOTGCourseWater::PondKind(int32 Pond) const
 	return Type == TEXT("clean") || bOwnGround ? EPond::Bare : EPond::Natural;
 }
 
+FString FOTGCourseWater::PondColour(int32 Pond) const
+{
+	const FOTGWaterDesign& D = Course->WaterDesign();
+	for (const FOTGPondLook& L : D.Ponds)
+		if (Course->PondAt(L.X, L.Z) == Pond) return L.Colour;
+	return D.Colour;
+}
+
 void FOTGCourseWater::ApplyPondTypes(bool bPlant)
 {
+	static const FString Own(TEXT("own"));
 	TArray<EPond> Now;
-	for (int32 k = 0; k < PondOutlines.Num(); k++) Now.Add(PondKind(k));
-	if (bPlant && Now == PondKinds) return;
+	TArray<FString> Colours;
+	for (int32 k = 0; k < PondOutlines.Num(); k++) { Now.Add(PondKind(k)); Colours.Add(PondColour(k)); }
+	// (the creeks: the course's colour, or each as it was made)
+	const FString Creek = Course->WaterDesign().Colour;
+	if (Creek != CreekColour)
+	{
+		FLinearColor Scatter, Absorb;
+		const bool bColour = FOTGWaterDesign::ColourOf(Creek, Scatter, Absorb);
+		const float Light = FMath::Max(0.f, CVarWaterBright.GetValueOnGameThread());
+		for (ATidewrightRiver* R : Rivers)
+		{
+			if (!IsValid(R) || PondWaters.ContainsByPredicate([R](const auto& W) { return W.Value.Get() == R; })) continue;
+			const TPair<FLinearColor, FLinearColor> Made = CreekOwn.FindOrAdd(R, { R->River.ScatterColor, R->River.Absorption });
+			R->River.ScatterColor = bColour ? FLinearColor(Scatter.R * Light, Scatter.G * Light, Scatter.B * Light, 1.f) : Made.Key;
+			R->River.Absorption = bColour ? FLinearColor(Absorb.R * .88f, Absorb.G * .88f, Absorb.B * .88f, 1.f) : Made.Value;
+		}
+		CreekColour = Creek;
+	}
+	const bool bSameKinds = Now == PondKinds;
+	if (bPlant && bSameKinds && Colours == PondTints) return;
 	const TArray<EPond> Was = MoveTemp(PondKinds);
+	const TArray<FString> WasColour = MoveTemp(PondTints);
 	PondKinds = MoveTemp(Now);
+	PondTints = MoveTemp(Colours);
 	const FOTGShoreline Swamp = FOTGShoreline::Swamp();
 	int32 Swamps = 0;
 	for (const TPair<int32, TWeakObjectPtr<AActor>>& W : PondWaters)
@@ -882,9 +911,19 @@ void FOTGCourseWater::ApplyPondTypes(bool bPlant)
 		if (!W.Value.IsValid() || !PondKinds.IsValidIndex(W.Key)) continue;
 		const bool bSwamp = PondKinds[W.Key] == EPond::Swamp;
 		Swamps += bSwamp;
-		// (one that isn't a swamp and wasn't: as it was made)
-		if (!bSwamp && !(Was.IsValidIndex(W.Key) && Was[W.Key] == EPond::Swamp)) continue;
+		// (one that isn't a swamp or coloured and wasn't: as it was made)
+		FLinearColor Scatter, Through;
+		const bool bColour = FOTGWaterDesign::ColourOf(PondTints[W.Key], Scatter, Through);
+		const bool bWasColour = WasColour.IsValidIndex(W.Key) && WasColour[W.Key] != Own;
+		if (!bSwamp && !bColour && !bWasColour && !(Was.IsValidIndex(W.Key) && Was[W.Key] == EPond::Swamp)) continue;
 		const FOTGShoreline* Look = bSwamp ? &Swamp : Shore.Get();
+		FOTGShoreline Coloured;
+		if (bColour)
+		{
+			if (Look) Coloured = *Look;
+			Coloured.Scatter = Scatter; Coloured.Absorption = Through; Coloured.bColoured = true;
+			Look = &Coloured;
+		}
 		const FLinearColor Absorb = Look ? Look->Absorption : PondAbsorption;
 		if (ATidewrightRiver* R = Cast<ATidewrightRiver>(W.Value.Get()))
 		{
@@ -900,7 +939,7 @@ void FOTGCourseWater::ApplyPondTypes(bool bPlant)
 		else TintEwsPond(W.Value.Get(), Look);
 	}
 	if (Swamps || bPlant) UE_LOG(LogOTGWater, Display, TEXT("Ponds: %d of %d swamps"), Swamps, PondWaters.Num());
-	if (bPlant && Shore) BuildShorelines({}, true);
+	if (bPlant && !bSameKinds && Shore) BuildShorelines({}, true);   // (a colour alone: the banks as they are)
 }
 
 // A pond's water as a sheet: a metre a square over the whole rounded outline (Round, cm in the level's

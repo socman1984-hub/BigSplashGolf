@@ -45,7 +45,7 @@ public:
 private:
 	AOTGRound* Round();
 	TWeakObjectPtr<AOTGRound> Cached;
-	TArray<FKey> HeldAimLeft, HeldAimRight, HeldFast;   // (the held keys, as the player has them: OTGKeys.h)
+	TArray<FKey> HeldUp, HeldDown, HeldAimLeft, HeldAimRight, HeldFast;   // (the held keys, as the player has them: OTGKeys.h)
 	TArray<FKey> HeldTalk;       // (the caddie listens while one is down)
 	bool bTalkDown = false;
 	// The gamepad (its add-on: OTGAddOns.h): the sticks as they are, without the engine's dead zone

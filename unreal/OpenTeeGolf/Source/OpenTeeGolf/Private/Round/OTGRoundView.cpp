@@ -92,6 +92,12 @@ FVector AOTGRound::BallWorld(const otg::V3& P) const
 void AOTGRound::PlaceBall(const otg::V3& P)
 {
 	BallShown = P;
+	// (its peg under it on the tee shot, wherever on the tee it was put - its own player's tee, too)
+	if (TeeMesh && TeeHeadMesh && !bMini && !bRange && !PracticeSpot && Strokes == 0 && Lie == otg::Surface::Tee && Dist(P, Ball) < 0.01)
+	{
+		TeeMesh->SetWorldLocation(World(P) + FVector(0, 0, 1.5));
+		TeeHeadMesh->SetWorldLocation(World(P) + FVector(0, 0, 3.0));
+	}
 	BallMesh->SetWorldLocation(BallWorld(P));
 }
 

@@ -345,9 +345,11 @@ Everything the golf needs runs inside the game, in C++.
   launch monitor's status, banners and the scorecard.
 
   Keys: Left/Right aim (Shift: faster), Up/Down club, Space test shot, Enter skip / next hole,
-  Tab scorecard, Backspace mulligan, U unplayable (a drop for a stroke: within two club lengths no
-  nearer the hole, clear of bushes; else back on the line from the hole; else from the last shot's spot.
-  Not online yet). A shot played from in or against a bush isn't held by that bush (the club clears it).
+  Tab scorecard, Backspace mulligan, U a drop (a stroke, or none: `FreeDrops`; no nearer the hole, clear of
+  bushes and with a shot from it - `AOTGRound::ShotClear` - within two club lengths, else back on the line
+  from the hole or the nearest open ground, up to 60 m; else the same without the clear shot; else from the
+  last shot's spot. Not online yet), N moves the ball on the tee (`OnOwnTee`: the tee box, from the markers
+  back), B the clear view (every plant in the way hidden till the shot's hit). A shot played from in or against a bush isn't held by that bush (the club clears it).
   The flight camera starts after the ball `OTG.Camera.ChaseAfterApex` s after its top, `OTG.Camera.ChaseSide`
   cm to the side it curves to. Trees and bushes in the way while aiming fade (Settings: Plants in the
   way, on/off and how see-through: per-instance data 3, build_course.py `see_through`). Console: `OTG.Round.TestShot`, `OTG.Round.Aim <deg>`,

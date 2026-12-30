@@ -119,6 +119,8 @@ namespace otg
 		const TArray<FGrassKind>& Kinds() const { return KindList; }
 		// The grass drawn in cells within R cm of At (world cm): OTG.Look.Bake
 		TArray<UPrimitiveComponent*> ComponentsNear(const FVector& At, double R) const;
+		// (the tall kinds' cells within 120 m of the camera's last place: the clear view hides them)
+		void TallComponents(TArray<UInstancedStaticMeshComponent*>& Out) const;
 		// (a kind's first mesh's height, cm, at scale 1; 0 if it has none)
 		float MeshHeightCm(int32 Kind) const;
 		// How wide the first cut is (m: its BandM), or 0 when it's off - the rough grows to the fairway then

@@ -16,6 +16,7 @@ struct FOTGShoreline
 	bool bDesigned = false;
 
 	bool bSwamp = false;    // (a pond made a swamp in the course designer: Swamp)
+	bool bColoured = false; // (its Scatter and Absorption a colour picked there: FOTGWaterDesign::ColourOf)
 
 	// A swamp's, whatever the course's region: water thick with silt and tannin, hardly a stone, its
 	// shallows full of reeds and cattails, dead wood lying about

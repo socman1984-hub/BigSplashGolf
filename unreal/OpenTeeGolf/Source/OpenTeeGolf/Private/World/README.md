@@ -365,7 +365,8 @@ planting skips ponds with an edge or bottom of their own and leaves space
 for placed plants and retaining walls.
 
 The course designer's Water tab sets each pond's type, or every pond's
-(`type` in `water_design.json`, and the fifth value of each pond there):
+(`type` in `water_design.json`, and the fifth value of each pond there; `color`, and the sixth value, is
+the water's color, `FOTGWaterDesign::ColourOf` - the course's is the creeks' too, never the sea's):
 
 | Type | Pond |
 | --- | --- |

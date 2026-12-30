@@ -24,6 +24,7 @@ struct FOTGScenery
 	static void DressFurniture(class UInstancedStaticMeshComponent* Group,FLinearColor Timber=FLinearColor(.117f,.054f,.023f),FLinearColor Enamel=FLinearColor(.011f,.047f,.035f));
 	void Build();
 	void Replant();
+	const TArray<TWeakObjectPtr<UActorComponent>>& Undergrowth() const { return Plants; }
 	void Tick(float Dt);
 	static void Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,int32 SampleCount);
 	static void Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing);

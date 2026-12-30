@@ -6,6 +6,7 @@
 //  - what kind of pond it is: natural (plants, stones and pads scattered along its banks as the course's
 //    region has them), clean (nothing but its edge: the grass and the water) or a swamp (murky water, duckweed,
 //    cattails and reeds standing in it, dead trees - FOTGCourseWater::ApplyPondTypes, BuildShorelines);
+//  - what colour the ponds and streams are (clear, blue, brown ...), whatever kind they are;
 //  - the plants put in and round the water: lily pads on open water, cattails and reeds in the shallows
 //    and on the bank (each where it stands, course metres; drawn by AOTGRuntimeCourse, OTGCourseWaterPlants.cpp).
 
@@ -34,8 +35,8 @@ struct FOTGWaterPlant
 struct FOTGPondLook
 {
 	float X = 0, Z = 0;
-	FString Edge = TEXT("mud"), Bottom = TEXT("silt"), Type = TEXT("natural");
-	bool operator==(const FOTGPondLook& O) const { return X == O.X && Z == O.Z && Edge == O.Edge && Bottom == O.Bottom && Type == O.Type; }
+	FString Edge = TEXT("mud"), Bottom = TEXT("silt"), Type = TEXT("natural"), Colour = TEXT("own");
+	bool operator==(const FOTGPondLook& O) const { return X == O.X && Z == O.Z && Edge == O.Edge && Bottom == O.Bottom && Type == O.Type && Colour == O.Colour; }
 };
 
 struct OPENTEEGOLF_API FOTGWaterDesign
@@ -43,10 +44,11 @@ struct OPENTEEGOLF_API FOTGWaterDesign
 	FString Edge = TEXT("mud");       // (EdgeKeys)
 	FString Bottom = TEXT("silt");    // (BottomKeys)
 	FString Type = TEXT("natural");   // (TypeKeys: the ponds'; streams stay as they are)
+	FString Colour = TEXT("own");     // (ColourKeys: the ponds' and the streams', not the sea's)
 	TArray<FOTGWaterPlant> Plants;
-	TArray<FOTGPondLook> Ponds;       // (ponds other than Edge, Bottom, Type - the rest of the course's water)
+	TArray<FOTGPondLook> Ponds;       // (ponds other than Edge, Bottom, Type, Colour - the rest of the course's water)
 
-	bool operator==(const FOTGWaterDesign& O) const { return Edge == O.Edge && Bottom == O.Bottom && Type == O.Type && Plants == O.Plants && Ponds == O.Ponds; }
+	bool operator==(const FOTGWaterDesign& O) const { return Edge == O.Edge && Bottom == O.Bottom && Type == O.Type && Colour == O.Colour && Plants == O.Plants && Ponds == O.Ponds; }
 	bool operator!=(const FOTGWaterDesign& O) const { return !(*this == O); }
 	static FOTGWaterDesign Load(const FString& Dir);
 	bool Save(const FString& Dir) const;   // (as the course had it: the file taken away)
@@ -56,7 +58,12 @@ struct OPENTEEGOLF_API FOTGWaterDesign
 	static const TArray<FString>& BottomKeys();   // silt, mud, gravel, sand
 	static const TArray<FString>& TypeKeys();     // natural, clean, swamp
 	static FString TypeLabel(const FString& Key);
-	// (anything set but the ponds' types: the course's own ground round its water, not its region's)
+	static const TArray<FString>& ColourKeys();   // own, clear, blue, deepblue, turquoise, green, brown, dark
+	static FString ColourLabel(const FString& Key);
+	// (a colour's water: the light it scatters back and how much of each it takes, a metre - FOTGShoreline's.
+	// False for "own": the course's region's, or a swamp's)
+	static bool ColourOf(const FString& Key, FLinearColor& OutScatter, FLinearColor& OutAbsorption);
+	// (anything set but the ponds' types and colours: the course's own ground round its water, not its region's)
 	bool HasGround() const;
 	static FString EdgeLabel(const FString& Key);
 	static FString BottomLabel(const FString& Key);

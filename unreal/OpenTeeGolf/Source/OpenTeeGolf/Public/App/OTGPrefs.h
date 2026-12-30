@@ -684,6 +684,20 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// What a drop from a bad lie costs (the U key, AOTGRound::DropUnplayable): a stroke, as the Rules have it, or nothing
+	inline bool FreeDrops()
+	{
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("FreeDrops"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetFreeDrops(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("FreeDrops"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Trees and bushes in the way of a shot being lined up drawn see-through (FOTGCourseTrees::SeeThrough),
 	// and how see-through: 0.1 (barely) to 0.9 (nearly gone) - the share of their pixels not drawn
 	inline bool SeeThrough()

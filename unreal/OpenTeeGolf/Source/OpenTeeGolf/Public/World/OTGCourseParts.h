@@ -178,6 +178,10 @@ struct FOTGCourseWater
 	static void TintEwsPond(AActor* Pond, const struct FOTGShoreline* Look);
 	TArray<TPair<int32, TWeakObjectPtr<AActor>>> PondWaters;   // (each pond, by its place in PondOutlines, and its water)
 	TArray<EPond> PondKinds;                                   // (as last applied)
+	FString PondColour(int32 Pond) const;                      // (its colour in the design: FOTGWaterDesign::ColourKeys)
+	TArray<FString> PondTints;                               // (as last applied)
+	FString CreekColour = TEXT("own");
+	TMap<TWeakObjectPtr<ATidewrightRiver>, TPair<FLinearColor, FLinearColor>> CreekOwn;   // (each creek's scatter and absorption as it was made)
 	TArray<TWeakObjectPtr<UActorComponent>> PondBanks;         // (what's scattered round the ponds: planted again when a type changes)
 	int32 ShoreChannels = 0;                                   // (the streams BuildShorelines walked before the ponds)
 	void RiverAroundRocks(ATidewrightRiver* River, TArray<FRiverRock>& Obstacles, bool bWhitewater);
@@ -251,7 +255,15 @@ struct FOTGCourseTrees
 	void MarkForests(const TArray<int32>& Which);
 	// The trees standing in a strip From to To (the level's cm; HalfWidth either side) hidden from view - only from
 	// view: the ball's trees are the course data's - and the ones hidden before shown again. From == To: none hidden
-	void SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm = -1);   // (Far: the strip widening to it at To - a wedge, the view's spread)
+	void SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm = -1, bool bAll = false);   // (Far: the strip widening to it at To - a wedge, the view's spread. bAll: nearly gone, whatever the settings' amount, and the brush and tall grass with them - the clear view key)
+	// (bAll's brush: plants with no see-through of their own - undergrowth, reeds, tall grass - over ankle height
+	// in the strip, shrunk to nothing where they stand till the strip moves on)
+	struct FBrush { TWeakObjectPtr<UInstancedStaticMeshComponent> C; int32 I = 0; FTransform Was; };
+	TArray<FBrush> BrushHidden;
+	void HideBrush(TFunctionRef<bool(const FVector&, double)> InStrip, bool bBushesOnly = false);
+	double BrushLookAt = 0;   // (the clear view: when the grass grown since is looked for next, and how much there was)
+	int32 BrushGrass = 0;
+	void ShowBrush();
 	static bool CanSeeThrough(class UMeshComponent* C);
 	void UpdateMarks();   // (each frame: the marks gone once the designer stops marking; the marker bobbing)
 	void AddReferencedObjects(FReferenceCollector& Collector);
@@ -446,6 +458,7 @@ struct FOTGCourseTurf
 	TArray<FString> GrassPlants() const;
 	float GrassHeightCm(const FString& Kind) const;
 	int32 GrassInstances() const;
+	void TallGrass(TArray<UInstancedStaticMeshComponent*>& Out) const;   // (the grown cells' plants that aren't mown or rough)
 	TArray<otg::FGrassKind> SavedGrassKinds() const;
 	FOTGTurfLook TurfLook(const FString& Surface) const { const FOTGTurfLook* L = TurfLooks.Find(Surface); return L ? *L : FOTGTurfLook(); }
 	void SetTurfLook(const FString& Surface, const FOTGTurfLook& Look);

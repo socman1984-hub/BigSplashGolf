@@ -1012,6 +1012,7 @@ void AOTGRound::StartHole(int32 Index)
 	if (Replay.Share != FOTGRoundReplay::EShare::None) Replay.EndShare(FString());
 	Replay.Stop();
 	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
+	bMovingOnTee = bClearView = false;
 	HoleIndex = Index;
 	HolesStarted.Add(Index);
 	Flyover.Stop(false);
@@ -1261,7 +1262,7 @@ void AOTGRound::Tick(float Dt)
 	// see the ball and where you're aiming - only from view: the ball still meets them; back as the ball's hit)
 	if (AOTGRuntimeCourse* SeeRC = CourseOf(GetWorld()))
 	{
-		if (Phase == EPhase::Ready && !Camera.bFreeView && !Flyover.bOn && !OnGreen() && !bMini && otg::prefs::SeeThrough())
+		if (Phase == EPhase::Ready && !Camera.bFreeView && !Flyover.bOn && !OnGreen() && !bMini && (bClearView || otg::prefs::SeeThrough()))
 		{
 			const FVector Bw = World(Ball);
 			const FVector Dir(FMath::Sin(Heading), -FMath::Cos(Heading), 0);
@@ -1270,7 +1271,9 @@ void AOTGRound::Tick(float Dt)
 			// (no further than 3 m past the ball: a tree ahead of it is in the shot's way and stays drawn.
 			// To 40 m along the aim, the trees a shot was about to hit were the very ones hidden - a clear
 			// view down the line, and the ball knocked down by a tree that wasn't on the screen)
-			if (Camera.OverviewLeft > 0) SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 300, 600, 2800);
+			// (the clear view: asked for, so 45 m on past the ball too, widening with the view)
+			if (bClearView) SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 4500, 400, 1800, true);
+			else if (Camera.OverviewLeft > 0) SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 300, 600, 2800);
 			else SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 300, 400);
 		}
 		else SeeRC->SeeThrough(FVector::ZeroVector, FVector::ZeroVector, 0);

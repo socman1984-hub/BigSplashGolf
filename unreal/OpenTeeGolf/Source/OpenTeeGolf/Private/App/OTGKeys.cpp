@@ -27,7 +27,9 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("save_shot"), TEXT("Save the last shot"), { EKeys::K } },
 		{ TEXT("replays"), TEXT("Replays on this course"), { EKeys::H } },
 		{ TEXT("flyover"), TEXT("Watch the hole's flyover (again: skip it)"), { EKeys::O } },
-		{ TEXT("unplayable"), TEXT("Unplayable: drop (+1 stroke)"), { EKeys::U } },
+		{ TEXT("unplayable"), TEXT("Take a drop (unplayable lie)"), { EKeys::U } },
+		{ TEXT("tee_move"), TEXT("Move the ball on the tee"), { EKeys::N } },
+		{ TEXT("clear_view"), TEXT("Clear view: hide the plants in the way"), { EKeys::B } },
 		{ TEXT("caddie_talk"), TEXT("Talk to the caddie (hold)"), { EKeys::C }, true, true, TEXT("caddie") },
 		{ TEXT("menu"), TEXT("Menu (and out of the free view)"), { EKeys::Escape }, false, true },
 		{ TEXT("shot_panel"), TEXT("Test shot panel"), { EKeys::T } },
@@ -212,7 +214,7 @@ namespace
 FString otg::keys::HudLine()
 {
 	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("continue"), TEXT("skip / continue") },
-		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("flyover"), TEXT("flyover") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") }, { TEXT("slope_grid"), TEXT("green slopes") },
+		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("tee_move"), TEXT("move on the tee") }, { TEXT("clear_view"), TEXT("clear view") }, { TEXT("flyover"), TEXT("flyover") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") }, { TEXT("slope_grid"), TEXT("green slopes") },
 		{ TEXT("weather"), TEXT("weather") }, { TEXT("designer"), TEXT("designer") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } },
 		TEXT("Click the ground or the map to aim     ") + StickHelp() + AimAndClubs(TEXT("fine aim")));
 }
@@ -272,6 +274,8 @@ FString otg::keys::PadLine(EPlace Where)
 			Add(TEXT("mulligan"), TEXT("mulligan"));
 			Add(TEXT("replay"), TEXT("replay"));
 			Add(TEXT("unplayable"), TEXT("drop"));
+			Add(TEXT("tee_move"), TEXT("move on the tee"));
+			Add(TEXT("clear_view"), TEXT("clear view"));
 			Add(TEXT("flyover"), TEXT("flyover"));
 			Add(TEXT("slope_grid"), TEXT("green slopes"));
 		}

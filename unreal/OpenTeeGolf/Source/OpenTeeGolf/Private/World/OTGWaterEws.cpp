@@ -244,7 +244,7 @@ namespace
 		// EWS divides intensity by the square of each channel's travel distance.
 		const FString AbsorbColor=CVarEwsPondAbsorbColor.GetValueOnGameThread();
 		FLinearColor Carries(.8f,1.f,.6f);
-		if (Look && (Look->bSwamp || AbsorbColor==TEXT("0.8,1.0,0.6")))
+		if (Look && (Look->bSwamp || Look->bColoured || AbsorbColor==TEXT("0.8,1.0,0.6")))
 		{
 			const auto& Coeff=Look->Absorption;
 			Carries=FLinearColor(FMath::Sqrt(Coeff.G/Coeff.R),1.f,FMath::Sqrt(Coeff.G/Coeff.B));

@@ -993,11 +993,11 @@ void FOTGCourseTrees::MarkPicked(const FOTGPicked& P)
 	PickCone->SetVisibility(true);
 }
 
-void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm)
+void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm, bool bAll)
 {
 	if (HalfWidthFarCm < 0) HalfWidthFarCm = HalfWidthCm;
 	// (how see-through: the settings' - Plants in the way. Changed: every faded one drawn so at once)
-	const float Amount = otg::prefs::SeeThroughAmount();
+	const float Amount = bAll ? 0.93f : otg::prefs::SeeThroughAmount();
 	if (!FMath::IsNearlyEqual(Amount, SeeThroughNow))
 	{
 		SeeThroughNow = Amount;
@@ -1017,24 +1017,40 @@ void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double 
 		for (UHierarchicalInstancedStaticMeshComponent* C : Redo) C->MarkRenderStateDirty();
 	}
 	// (worked out again only when the strip moves more than a metre)
-	const FString Key = From.Equals(To, 1.0) ? FString() : FString::Printf(TEXT("%.0f %.0f %.0f %.0f %.0f %.0f"), From.X / 100, From.Y / 100, To.X / 100, To.Y / 100, HalfWidthCm / 100, HalfWidthFarCm / 100);
-	if (Key == SeeThroughKey) return;
-	SeeThroughKey = Key;
+	const FString Key = From.Equals(To, 1.0) ? FString() : FString::Printf(TEXT("%d %.0f %.0f %.0f %.0f %.0f %.0f"), int32(bAll), From.X / 100, From.Y / 100, To.X / 100, To.Y / 100, HalfWidthCm / 100, HalfWidthFarCm / 100);
 	const FVector2D A(From), B(To);
 	auto InStrip = [&](const FDrawn& D) {
 		const FVector2D P(D.Base), AB = B - A;
 		const double T = FMath::Clamp(FVector2D::DotProduct(P - A, AB) / FMath::Max(AB.SizeSquared(), 1.0), 0.0, 1.0);
-		return FVector2D::Distance(P, A + AB * T) < FMath::Lerp(HalfWidthCm, HalfWidthFarCm, T) + D.R * 0.5;
+		return FVector2D::Distance(P, A + AB * T) < FMath::Lerp(HalfWidthCm, HalfWidthFarCm, T) + D.R * (bAll ? 1.0 : 0.5);
 	};
+	auto InBrush = [&](const FVector& At, double R) { FDrawn D; D.Base = At; D.R = R; return InStrip(D); };
+	if (Key == SeeThroughKey)
+	{
+		// (the clear view: the grass that has grown in round there since, hidden too)
+		if (bAll && !Key.IsEmpty() && FPlatformTime::Seconds() > BrushLookAt)
+		{
+			BrushLookAt = FPlatformTime::Seconds() + 0.7;
+			if (Course->Turf.GrassInstances() != BrushGrass) HideBrush(InBrush);
+		}
+		return;
+	}
+	SeeThroughKey = Key;
 	TSet<int32> Want, WantBushes;
 	if (!Key.IsEmpty())
 	{
+		// (the clear view: the bushes gone altogether - HideBrush)
 		for (int32 i = 0; i < DrawnTrees.Num(); i++)
 			if (DrawnTrees[i].Instance != INDEX_NONE && InStrip(DrawnTrees[i])) Want.Add(i);
 		// (bushes too, those whose models can be drawn see-through - the others stay: the ball meets them)
-		for (int32 i = 0; i < DrawnBushes.Num(); i++)
+		for (int32 i = 0; i < DrawnBushes.Num() && !bAll; i++)
 			if (DrawnBushes[i].Instance != INDEX_NONE && BushSeeThroughMeshes.Contains(DrawnBushes[i].Mesh) && InStrip(DrawnBushes[i])) WantBushes.Add(i);
 	}
+	ShowBrush();
+	if (bAll && !Key.IsEmpty())
+		HideBrush(InBrush);
+	else if (!Key.IsEmpty())   // (a bush the camera is in: gone, a leaf of it against the lens is the whole picture)
+		HideBrush([&](const FVector& At, double R) { return FVector2D::Distance(FVector2D(At), A) < R * 2 + 80; }, true);
 	TSet<UHierarchicalInstancedStaticMeshComponent*> Touched;
 	// (those faded before and not now: back as they were)
 	for (auto It = SeeThroughHidden.CreateIterator(); It; ++It)
@@ -1092,6 +1108,56 @@ void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double 
 	}
 	for (UHierarchicalInstancedStaticMeshComponent* C : Touched) C->MarkRenderStateDirty();
 	if (Touched.Num()) UE_LOG(LogTemp, Display, TEXT("See-through (%.0f%%): %d trees and %d bushes in the way"), Amount * 100, SeeThroughHidden.Num(), SeeThroughBushes.Num());
+}
+
+void FOTGCourseTrees::ShowBrush()
+{
+	TSet<UInstancedStaticMeshComponent*> Touched;
+	for (const FBrush& B : BrushHidden)
+		if (UInstancedStaticMeshComponent* C = B.C.Get(); C && C->IsValidInstance(B.I))
+		{ C->UpdateInstanceTransform(B.I, B.Was, true, false, true); Touched.Add(C); }
+	for (UInstancedStaticMeshComponent* C : Touched) C->MarkRenderStateDirty();
+	BrushHidden.Reset();
+}
+
+void FOTGCourseTrees::HideBrush(TFunctionRef<bool(const FVector&, double)> InStrip, bool bBushesOnly)
+{
+	const double T0 = FPlatformTime::Seconds();
+	const int32 Before = BrushHidden.Num();
+	BrushLookAt = T0 + 0.7;
+	BrushGrass = Course->Turf.GrassInstances();
+	TArray<UInstancedStaticMeshComponent*> From;
+	auto Add = [&](UActorComponent* A) { if (auto* C = Cast<UInstancedStaticMeshComponent>(A)) From.AddUnique(C); };
+	if (!bBushesOnly)
+	{
+		if (Course->Scenery) for (const auto& C : Course->Scenery->Undergrowth()) Add(C.Get());
+		for (const auto& C : Course->Water.PondBanks) Add(C.Get());
+		for (const auto& C : Course->WaterPlantParts) Add(C);
+		Course->Turf.TallGrass(From);
+	}
+	for (const auto& B : BushMeshComps) Add(B.Value);
+	for (UInstancedStaticMeshComponent* C : From)
+	{
+		if (!IsValid(C) || !C->GetStaticMesh()) continue;
+		const FBox Box = C->GetStaticMesh()->GetBoundingBox();
+		const double R = 0.25 * FMath::Max(Box.GetSize().X, Box.GetSize().Y);
+		bool bAny = false;
+		for (int32 i = 0; i < C->GetInstanceCount(); i++)
+		{
+			FTransform Was;
+			if (!C->GetInstanceTransform(i, Was, true)) continue;
+			const FVector S = Was.GetScale3D();
+			// (over ankle height: the mown and rough blades stay, and the pads on the water)
+			if (Box.Max.Z * S.Z < 25.0 || !InStrip(Was.GetLocation(), R * FMath::Max(S.X, S.Y))) continue;
+			BrushHidden.Add({ C, i, Was });
+			FTransform Gone = Was;
+			Gone.SetScale3D(FVector(0.001));
+			C->UpdateInstanceTransform(i, Gone, true, false, true);
+			bAny = true;
+		}
+		if (bAny) C->MarkRenderStateDirty();
+	}
+	if (BrushHidden.Num() > Before) UE_LOG(LogTemp, Display, TEXT("%s: %d plants of the brush out of the way (%d groups looked at, %.0f ms)"), bBushesOnly ? TEXT("Round the camera") : TEXT("Clear view"), BrushHidden.Num(), From.Num(), (FPlatformTime::Seconds() - T0) * 1000);
 }
 
 void FOTGCourseTrees::MarkForests(const TArray<int32>& Which)

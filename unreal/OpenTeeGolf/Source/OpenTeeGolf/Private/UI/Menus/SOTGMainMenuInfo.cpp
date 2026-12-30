@@ -384,6 +384,11 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 						[](const FString& V) { return V == TEXT("0") ? FString(TEXT("Off")) : FString::Printf(TEXT("+%s%% ball speed"), *V); },
 						[this](const FString& V) { otg::prefs::SetClubBoost(FCString::Atof(*V)); Rebuild(); }, 14)
 				]));
+			// a drop from a bad lie (the U key): the Rules' stroke, or none
+			C.Add(TEXT("Taking a drop"), TEXT("Stuck in the trees or a bush? Press the Take a drop key (U unless you changed it), or use the round's menu. The ball goes to the nearest spot with a clear shot, no nearer the hole. Not in online games yet."),
+				SetDrop(Dropdown({ TEXT("stroke"), TEXT("free") }, otg::prefs::FreeDrops() ? TEXT("free") : TEXT("stroke"),
+					[](const FString& V) { return V == TEXT("free") ? FString(TEXT("Costs nothing")) : FString(TEXT("Costs one stroke")); },
+					[this](const FString& V) { otg::prefs::SetFreeDrops(V == TEXT("free")); Rebuild(); }, 14)));
 			// playing: the scorecard after each hole, or straight on
 			C.Add(TEXT("Skip the scorecard between holes"), TEXT("Go straight to the next hole after holing out. Tab shows the scorecard any time; off, it shows after each hole, counting down to the next."),
 				SetTick([]() { return otg::prefs::SkipScorecard(); }, [](bool b) { otg::prefs::SetSkipScorecard(b); }));
@@ -398,7 +403,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag over it")) : M == TEXT("none") ? FString(TEXT("Nothing (find it yourself)")) : FString(TEXT("An outline round the ball")); },
 					[this](const FString& M) { otg::prefs::SetBallMarker(M); Rebuild(); }, 14)));
 			// trees and bushes in the way of a shot: see-through, and how much (it changes at once)
-			C.Add(TEXT("See through plants in the way"), TEXT("Trees and bushes between you and where you're aiming fade while you line up a shot. Only how they look: the ball still meets them."),
+			C.Add(TEXT("See through plants in the way"), TEXT("Trees and bushes between you and where you're aiming fade while you line up a shot. Only how they look: the ball still meets them. In thick brush, the Clear view key (B unless you changed it) hides everything in the way until you hit."),
 				SetTick([]() { return otg::prefs::SeeThrough(); }, [](bool b) { otg::prefs::SetSeeThrough(b); }));
 			C.Add(TEXT("How see-through"), FString(),
 				SNew(SBox).WidthOverride(SetControlW)

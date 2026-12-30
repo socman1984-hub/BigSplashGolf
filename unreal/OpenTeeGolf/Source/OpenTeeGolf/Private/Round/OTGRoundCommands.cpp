@@ -65,6 +65,8 @@ namespace
 	FAutoConsoleCommand HeatStrengthCmd(TEXT("OTG.Round.HeatStrength"), TEXT("OTG.Round.HeatStrength <10..100>: how strong the slope heatmap's colours are (the menus' slider)"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (A.Num()) otg::prefs::SetHeatStrength(FCString::Atof(*A[0]) / 100); }));
 	FAutoConsoleCommandWithWorldAndArgs UnplayableCmd(TEXT("OTG.Round.Unplayable"), TEXT("An unplayable lie: a drop for a stroke (the U key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->DropUnplayable(); }));
+	FAutoConsoleCommandWithWorldAndArgs TeeMoveCmd(TEXT("OTG.Round.TeeMove"), TEXT("OTG.Round.TeeMove [<forward> <right>]: the ball moved on the tee, metres; nothing given: the N key"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) { if (A.Num() >= 2) { R->MoveOnTee(FCString::Atod(*A[0]), FCString::Atod(*A[1])); UE_LOG(LogTemp, Display, TEXT("On the tee: ball at %s"), *R->BallWorld().ToString()); } else R->TeeMoveKey(); } }));
+	FAutoConsoleCommandWithWorldAndArgs ClearViewCmd(TEXT("OTG.Round.ClearView"), TEXT("The plants in the way hidden, or back (the B key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ClearViewKey(); }));
 	FAutoConsoleCommandWithWorldAndArgs MulliganCmd(TEXT("OTG.Round.Mulligan"), TEXT("A mulligan: the last shot taken back (the Backspace key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->Mulligan(); }));
 	FAutoConsoleCommandWithWorldAndArgs PenaltyCmd(TEXT("OTG.Round.Penalty"), TEXT("OTG.Round.Penalty <1|2>: after out of bounds or the water, that choice (the buttons)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->PickPenalty(FCString::Atoi(*A[0]) - 1); }));
 	FAutoConsoleCommandWithWorldAndArgs HoleCmd(TEXT("OTG.Round.Hole"), TEXT("OTG.Round.Hole <number>: (testing) straight to that hole"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->TestHole(FCString::Atoi(*A[0])); }));
@@ -285,7 +287,7 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 4) R->WaterDesigner()->PlantAt(A[0], FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? FCString::Atod(*A[4]) : 2.0);
 		}));
-	FAutoConsoleCommandWithWorldAndArgs WaterLookCmd(TEXT("OTG.Water.Look"), TEXT("OTG.Water.Look edge|bottom|type <key>: (testing) the water's edge (mud, grass, sand, stones), the pond bottom (silt, mud, gravel, sand) or the ponds' type (natural, clean, swamp)"),
+	FAutoConsoleCommandWithWorldAndArgs WaterLookCmd(TEXT("OTG.Water.Look"), TEXT("OTG.Water.Look edge|bottom|type|color <key>: (testing) the water's edge (mud, grass, sand, stones), the pond bottom (silt, mud, gravel, sand) the ponds' type (natural, clean, swamp) or the water's color (own, clear, blue, deepblue, turquoise, green, brown, dark)"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 2) R->WaterDesigner()->SetLook(A[0], A[1]);
 		}));

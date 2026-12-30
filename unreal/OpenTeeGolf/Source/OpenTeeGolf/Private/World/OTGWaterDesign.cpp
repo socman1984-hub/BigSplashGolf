@@ -43,10 +43,42 @@ FString FOTGWaterDesign::TypeLabel(const FString& K)
 	return TEXT("Natural pond (the game's own)");
 }
 
+const TArray<FString>& FOTGWaterDesign::ColourKeys()
+{
+	static const TArray<FString> K = { TEXT("own"), TEXT("clear"), TEXT("blue"), TEXT("deepblue"), TEXT("turquoise"), TEXT("green"), TEXT("brown"), TEXT("dark") };
+	return K;
+}
+
+FString FOTGWaterDesign::ColourLabel(const FString& K)
+{
+	if (K == TEXT("clear")) return TEXT("Clear");
+	if (K == TEXT("blue")) return TEXT("Blue");
+	if (K == TEXT("deepblue")) return TEXT("Deep blue");
+	if (K == TEXT("turquoise")) return TEXT("Turquoise");
+	if (K == TEXT("green")) return TEXT("Green");
+	if (K == TEXT("brown")) return TEXT("Brown");
+	if (K == TEXT("dark")) return TEXT("Dark, almost black");
+	return TEXT("Natural (the game's own)");
+}
+
+bool FOTGWaterDesign::ColourOf(const FString& K, FLinearColor& S, FLinearColor& A)
+{
+	if (K == TEXT("clear")) { S = FLinearColor(.0016f, .0036f, .0040f); A = FLinearColor(.42f, .20f, .19f); }
+	else if (K == TEXT("blue")) { S = FLinearColor(.0032f, .0160f, .0380f); A = FLinearColor(2.6f, 1.05f, .62f); }
+	else if (K == TEXT("deepblue")) { S = FLinearColor(.0012f, .0066f, .0200f); A = FLinearColor(4.6f, 2.3f, 1.35f); }
+	else if (K == TEXT("turquoise")) { S = FLinearColor(.0050f, .0420f, .0430f); A = FLinearColor(1.9f, .52f, .54f); }
+	else if (K == TEXT("green")) { S = FLinearColor(.0100f, .0360f, .0090f); A = FLinearColor(2.4f, 1.05f, 2.1f); }
+	else if (K == TEXT("brown")) { S = FLinearColor(.1150f, .0660f, .0130f); A = FLinearColor(1.7f, 2.4f, 4.4f); }
+	else if (K == TEXT("dark")) { S = FLinearColor(.0006f, .0008f, .0008f); A = FLinearColor(5.0f, 4.7f, 4.7f); }
+	else return false;
+	return true;
+}
+
 bool FOTGWaterDesign::HasGround() const
 {
 	FOTGWaterDesign D = *this;
 	D.Type = FOTGWaterDesign().Type;
+	D.Colour = FOTGWaterDesign().Colour;
 	D.Ponds.RemoveAll([this](const FOTGPondLook& L) { return L.Edge == Edge && L.Bottom == Bottom; });
 	return D != FOTGWaterDesign();
 }
@@ -124,6 +156,7 @@ FOTGWaterDesign FOTGWaterDesign::Load(const FString& Dir)
 	if (J->TryGetStringField(TEXT("edge"), S) && EdgeKeys().Contains(S)) Out.Edge = S;
 	if (J->TryGetStringField(TEXT("bottom"), S) && BottomKeys().Contains(S)) Out.Bottom = S;
 	if (J->TryGetStringField(TEXT("type"), S) && TypeKeys().Contains(S)) Out.Type = S;
+	if (J->TryGetStringField(TEXT("color"), S) && ColourKeys().Contains(S)) Out.Colour = S;
 	const TArray<TSharedPtr<FJsonValue>>* Plants = nullptr;
 	if (J->TryGetArrayField(TEXT("plants"), Plants))
 		for (const TSharedPtr<FJsonValue>& V : *Plants)
@@ -147,6 +180,7 @@ FOTGWaterDesign FOTGWaterDesign::Load(const FString& Dir)
 			P.Edge = (*A)[2]->AsString(); P.Bottom = (*A)[3]->AsString();
 			// (a file from before there were types: the course's)
 			P.Type = A->Num() > 4 && TypeKeys().Contains((*A)[4]->AsString()) ? (*A)[4]->AsString() : Out.Type;
+			P.Colour = A->Num() > 5 && ColourKeys().Contains((*A)[5]->AsString()) ? (*A)[5]->AsString() : Out.Colour;
 			if (EdgeKeys().Contains(P.Edge) && BottomKeys().Contains(P.Bottom)) Out.Ponds.Add(P);
 		}
 	return Out;
@@ -158,8 +192,8 @@ bool FOTGWaterDesign::Save(const FString& Dir) const
 	const FString Path = PathIn(Dir);
 	if (*this == FOTGWaterDesign()) return !IFileManager::Get().FileExists(*Path) || IFileManager::Get().Delete(*Path);
 	FString S = TEXT("{\n  \"version\": 1,\n");
-	S += TEXT("  \"about\": \"The water as the course designer's Water tab has it: the edge's and the pond bottom's look, the ponds' type (natural, clean, swamp), each plant - kind, x, z (course metres), yaw (degrees), scale - and the ponds looking otherwise - x, z (a point in the pond), edge, bottom, type\",\n");
-	S += FString::Printf(TEXT("  \"edge\": \"%s\",\n  \"bottom\": \"%s\",\n  \"type\": \"%s\",\n  \"plants\": ["), *Edge, *Bottom, *Type);
+	S += TEXT("  \"about\": \"The water as the course designer's Water tab has it: the edge's and the pond bottom's look, the ponds' type (natural, clean, swamp), the water's color, each plant - kind, x, z (course metres), yaw (degrees), scale - and the ponds looking otherwise - x, z (a point in the pond), edge, bottom, type, color\",\n");
+	S += FString::Printf(TEXT("  \"edge\": \"%s\",\n  \"bottom\": \"%s\",\n  \"type\": \"%s\",\n  \"color\": \"%s\",\n  \"plants\": ["), *Edge, *Bottom, *Type, *Colour);
 	for (int32 k = 0; k < Plants.Num(); k++)
 	{
 		const FOTGWaterPlant& P = Plants[k];
@@ -167,7 +201,7 @@ bool FOTGWaterDesign::Save(const FString& Dir) const
 	}
 	S += Plants.Num() ? TEXT("\n  ],\n  \"ponds\": [") : TEXT("],\n  \"ponds\": [");
 	for (int32 k = 0; k < Ponds.Num(); k++)
-		S += FString::Printf(TEXT("%s\n    [%.2f,%.2f,\"%s\",\"%s\",\"%s\"]"), k ? TEXT(",") : TEXT(""), Ponds[k].X, Ponds[k].Z, *Ponds[k].Edge, *Ponds[k].Bottom, *Ponds[k].Type);
+		S += FString::Printf(TEXT("%s\n    [%.2f,%.2f,\"%s\",\"%s\",\"%s\",\"%s\"]"), k ? TEXT(",") : TEXT(""), Ponds[k].X, Ponds[k].Z, *Ponds[k].Edge, *Ponds[k].Bottom, *Ponds[k].Type, *Ponds[k].Colour);
 	S += Ponds.Num() ? TEXT("\n  ]\n}\n") : TEXT("]\n}\n");
 	return FFileHelper::SaveStringToFile(S, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }

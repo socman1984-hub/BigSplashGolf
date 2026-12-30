@@ -1371,6 +1371,11 @@ TArray<otg::FGrassKind> FOTGCourseTurf::SavedGrassKinds() const
 	return Course->Data ? otg::FGrass::LoadKinds(Course->Data->ExportDir) : otg::FGrass::DefaultKinds();
 }
 
+void FOTGCourseTurf::TallGrass(TArray<UInstancedStaticMeshComponent*>& Out) const
+{
+	if (Grass.IsValid()) Grass->TallComponents(Out);
+}
+
 int32 FOTGCourseTurf::GrassInstances() const
 {
 	return Grass.IsValid() ? Grass->Instances() : 0;

@@ -85,6 +85,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 			// ---- this hole
 			Section(TEXT("This hole"));
 			if (!bMini) Btn(otg::keys::Get(TEXT("flyover")).Num() ? FString::Printf(TEXT("Watch the hole's flyover (%s)"), *otg::keys::Names(TEXT("flyover"))) : FString(TEXT("Watch the hole's flyover")), Closed([](AOTGRound& R) { R.WatchFlyover(); }), Phase == EPhase::Ready);
+			if (CanMoveOnTee()) Btn(TEXT("Move the ball on the tee"), Closed([](AOTGRound& R) { R.TeeMoveKey(); }));
+			else if (CanDrop()) Btn(otg::prefs::FreeDrops() ? TEXT("Take a drop (no penalty)") : TEXT("Take a drop (+1 stroke)"), Closed([](AOTGRound& R) { R.DropUnplayable(); }));
 			// finishing it: the strokes it would likely take from here, and a penalty stroke (practice: nothing to score)
 			if (!bPractice)
 			{
@@ -180,6 +182,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 		}
 		Row(Online.bOn ? TEXT("Sloped lies (always on online)") : TEXT("Sloped lies"), Check(TEXT("Slopes change the shot"), otg::prefs::SlopedLies() || Online.bOn,
 			[Again](bool b) { otg::prefs::SetSlopedLies(b); Again(); }, 14), !Online.bOn);
+		Row(Online.bOn ? TEXT("Taking a drop (not online yet)") : TEXT("Taking a drop"), Dropdown({ TEXT("stroke"), TEXT("free") }, otg::prefs::FreeDrops() ? TEXT("free") : TEXT("stroke"),
+			[](const FString& V) { return V == TEXT("free") ? FString(TEXT("Costs nothing")) : FString(TEXT("Costs one stroke")); },
+			[Again](const FString& V) { otg::prefs::SetFreeDrops(V == TEXT("free")); Again(); }, 14), !Online.bOn);
 		if (otg::addons::On(TEXT("gamepad")))
 			Row(TEXT("Stick swing"), Dropdown({ TEXT("easy"), TEXT("normal"), TEXT("hard") }, otg::prefs::StickForgive(), [](const FString& V) { return otg::prefs::StickForgiveLabel(V); },
 				[Again](const FString& V) { otg::prefs::SetStickForgive(V); Again(); }, 14));

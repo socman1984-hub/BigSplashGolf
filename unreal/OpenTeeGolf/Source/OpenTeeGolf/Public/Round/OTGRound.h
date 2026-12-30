@@ -87,7 +87,23 @@ public:
 	void Mulligan();
 	double Stimp() const;              // (the greens' speed played: the settings', or the course's - OTGRoundInput.cpp)
 	double BoostFactor() const;        // (Settings > Club boost on this shot's ball speed: 1 when off, putting, or in the putt-putt)
-	void DropUnplayable();             // (an unplayable lie: +1 stroke, a drop within two club lengths - OTGRoundInput.cpp)
+	void DropUnplayable();             // (an unplayable lie: +1 stroke - or none, otg::prefs::FreeDrops - and a drop with a shot from it - OTGRoundInput.cpp)
+	bool CanDrop() const { return !bRange && !bMini && !Replay.bWatch && !Online.bOn && Phase == EPhase::Ready && Lie != otg::Surface::Green && !CanMoveOnTee(); }
+	bool ShotClear(double X, double Z, bool bRoom = false) const;   // (a lofted shot toward the pin from there gets away: no trunk, crown or bush in its first 25 m)
+	bool InTrouble() const;            // (the ball in a bush, or in the trees with nothing clear ahead)
+	void SayDrop();                    // (in trouble: a line saying which keys help)
+	// The ball moved about on its tee before the tee shot (the N key: OTGRoundInput.cpp): anywhere on the tee
+	// box from the markers' line back. The aim and club keys slide it, a click puts it there; the key again,
+	// Enter or the shot ends it
+	void TeeMoveKey();
+	bool CanMoveOnTee() const;
+	bool IsMovingOnTee() const { return bMovingOnTee && CanMoveOnTee(); }
+	void MoveOnTee(double Forward, double Right);   // (metres, down the hole and across it)
+	bool OnOwnTee(double X, double Z) const;
+	bool bMovingOnTee = false;
+	// The clear view (the B key): every plant between the camera and well past the ball out of sight, till the shot's hit
+	void ClearViewKey();
+	bool bClearView = false;
 	void DropNearPin(double Yards);    // (testing)
 	// (where the map has that tee, or the closest one in the standard order on a hole without it; null: no tees)
 	static const FVector* TeeSpot(const struct FOTGHole& H, const FString& Tee);

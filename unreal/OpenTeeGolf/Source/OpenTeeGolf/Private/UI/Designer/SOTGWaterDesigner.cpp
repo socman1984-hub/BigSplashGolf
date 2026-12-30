@@ -229,12 +229,12 @@ void SOTGWaterDesigner::SetLook(const FString& Which, const FString& Key)
 {
 	if (!Course.IsValid()) return;
 	FOTGWaterDesign D = Course->WaterDesign();
-	const bool bEdge = Which == TEXT("edge"), bType = Which == TEXT("type");
-	if (!(bType ? FOTGWaterDesign::TypeKeys() : bEdge ? FOTGWaterDesign::EdgeKeys() : FOTGWaterDesign::BottomKeys()).Contains(Key)) return;
+	const bool bEdge = Which == TEXT("edge"), bType = Which == TEXT("type"), bColour = Which == TEXT("color");
+	if (!(bColour ? FOTGWaterDesign::ColourKeys() : bType ? FOTGWaterDesign::TypeKeys() : bEdge ? FOTGWaterDesign::EdgeKeys() : FOTGWaterDesign::BottomKeys()).Contains(Key)) return;
 	if (!Picked.Num())
 	{
 		// every pond without a look of its own
-		(bType ? D.Type : bEdge ? D.Edge : D.Bottom) = Key;
+		(bColour ? D.Colour : bType ? D.Type : bEdge ? D.Edge : D.Bottom) = Key;
 		Change(D);
 		return;
 	}
@@ -245,10 +245,10 @@ void SOTGWaterDesigner::SetLook(const FString& Which, const FString& Key)
 		for (int32 k = 0; k < D.Ponds.Num(); k++) if (Course->PondAt(D.Ponds[k].X, D.Ponds[k].Z) == Picked[p]) { Have = k; break; }
 		FOTGPondLook L;
 		if (Have != INDEX_NONE) L = D.Ponds[Have];
-		else { L.X = float(PickedAt[p].X); L.Z = float(PickedAt[p].Y); L.Edge = D.Edge; L.Bottom = D.Bottom; L.Type = D.Type; }
-		(bType ? L.Type : bEdge ? L.Edge : L.Bottom) = Key;
+		else { L.X = float(PickedAt[p].X); L.Z = float(PickedAt[p].Y); L.Edge = D.Edge; L.Bottom = D.Bottom; L.Type = D.Type; L.Colour = D.Colour; }
+		(bColour ? L.Colour : bType ? L.Type : bEdge ? L.Edge : L.Bottom) = Key;
 		if (Have != INDEX_NONE) D.Ponds.RemoveAt(Have);
-		if (L.Edge != D.Edge || L.Bottom != D.Bottom || L.Type != D.Type) D.Ponds.Add(L);
+		if (L.Edge != D.Edge || L.Bottom != D.Bottom || L.Type != D.Type || L.Colour != D.Colour) D.Ponds.Add(L);
 	}
 	Change(D);
 }
@@ -259,7 +259,7 @@ FOTGPondLook SOTGWaterDesigner::LookOf(int32 Pond) const
 	for (const FOTGPondLook& L : D.Ponds)
 		if (Course->PondAt(L.X, L.Z) == Pond) return L;
 	FOTGPondLook Own;
-	Own.Edge = D.Edge; Own.Bottom = D.Bottom; Own.Type = D.Type;
+	Own.Edge = D.Edge; Own.Bottom = D.Bottom; Own.Type = D.Type; Own.Colour = D.Colour;
 	return Own;
 }
 
@@ -329,6 +329,9 @@ void SOTGWaterDesigner::Rebuild()
 	Row(TEXT("Pond type"), SNew(SBox).WidthOverride(280).HAlign(HAlign_Left)[Dropdown(FOTGWaterDesign::TypeKeys(), Show.Type,
 		[](const FString& K) { return FOTGWaterDesign::TypeLabel(K); },
 		[this](const FString& K) { SetLook(TEXT("type"), K); })]);
+	Row(TEXT("Water color"), SNew(SBox).WidthOverride(280).HAlign(HAlign_Left)[Dropdown(FOTGWaterDesign::ColourKeys(), Show.Colour,
+		[](const FString& K) { return FOTGWaterDesign::ColourLabel(K); },
+		[this](const FString& K) { SetLook(TEXT("color"), K); })]);
 	Row(TEXT("Water's edge"), SNew(SBox).WidthOverride(280).HAlign(HAlign_Left)[Dropdown(FOTGWaterDesign::EdgeKeys(), Show.Edge,
 		[](const FString& K) { return FOTGWaterDesign::EdgeLabel(K); },
 		[this](const FString& K) { SetLook(TEXT("edge"), K); })]);
@@ -337,8 +340,8 @@ void SOTGWaterDesigner::Rebuild()
 		[this](const FString& K) { SetLook(TEXT("bottom"), K); })]);
 	V->AddSlot().AutoHeight().Padding(18, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(460).Text(FText::FromString(
 		bPicking ? TEXT("Click a pond to pick it, Shift+click to pick more or drop one: picked ponds are ringed in blue, and the choices above are theirs alone. Clicks pick ponds while this is ticked, rather than planting.")
-		: Picked.Num() ? TEXT("The picked ponds (ringed in blue): what kind each is, the ground round it, and what shows through its shallows. Pick none to set every other pond's.")
-		: TEXT("Every pond on the course: a swamp has murky water, duckweed, reeds and dead trees. The edge and bottom are the streams' too. Tick Pick ponds to give some ponds a look of their own.")))];
+		: Picked.Num() ? TEXT("The picked ponds (ringed in blue): what kind each is, its color, the ground round it, and what shows through its shallows. Pick none to set every other pond's.")
+		: TEXT("Every pond on the course: a swamp has murky water, duckweed, reeds and dead trees. The color, edge and bottom are the streams' too. Tick Pick ponds to give some ponds a look of their own.")))];
 
 	// the plants
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Plants"), 15, Gold, "Bold")];

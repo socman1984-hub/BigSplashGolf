@@ -111,6 +111,7 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		HudView.Toast(TEXT("Hole finished: Enter for the next one"));
 		return;
 	}
+	bMovingOnTee = bClearView = false;
 	LastShot = Shot;
 	// (the lie, and the club in hand: a long one loses more from a bad lie)
 	const otg::LieEffect Fx = otg::LieEffectFor(Lie, LieVla(ClubIndex(Club)));
@@ -530,7 +531,7 @@ void AOTGRound::NextShot()
 		PendingShot.Reset();
 		OnShot(S);
 	}
-	else CaddieTalk.ShotReady();   // (its thoughts on this one, if wanted unasked)
+	else { SayDrop(); CaddieTalk.ShotReady(); }   // (its thoughts on this one, if wanted unasked)
 }
 
 // The nearest point off the cart path (searching outward), not closer to the hole

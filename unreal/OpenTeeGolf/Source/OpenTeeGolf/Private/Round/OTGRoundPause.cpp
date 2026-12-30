@@ -3,6 +3,7 @@
 #include "Round/OTGRoundTee.h"
 #include "Round/OTGRoundShared.h"
 #include "App/OTGAddOns.h"
+#include "App/OTGPrefs.h"
 #include "Course/OTGTextures.h"
 #include "UI/Menus/OTGMenuTheme.h"
 #include "UI/OTGUi.h"
@@ -362,6 +363,14 @@ TSharedRef<SWidget> AOTGRound::PauseHome()
 		const bool CanFinish = Phase == EPhase::Ready && Mine && !Replay.bOn && !Turns.Game->Sides[Turns.SideIdx].bHoled;
 		Card(Art.Tile(TEXT("FlagTriangleRight"),TEXT("Finish hole"),CanFinish ? TEXT("Review your score first") : !Mine ? TEXT("Only on your turn") : TEXT("Unavailable for this shot"),
 			Art.Get(TEXT("Round/round-cup.png")),PauseAction(this,[](AOTGRound& R){ R.SetMenuDialog(EMenuDialog::Finish); })),CanFinish);
+	}
+	if (CanMoveOnTee() || CanDrop())
+	{
+		const bool bTee = CanMoveOnTee();
+		auto Act = Action(bTee ? TEXT("Move the ball on the tee") : otg::prefs::FreeDrops() ? TEXT("Take a drop (no penalty)") : TEXT("Take a drop (+1 stroke)"),
+			PauseAction(this,[bTee](AOTGRound& R){ if (bTee) R.TeeMoveKey(); else R.DropUnplayable(); },true),false,13);
+		Act->SetContentPadding(FMargin(14,6));
+		ActionHeader->AddSlot().AutoWidth().Padding(20,0,0,0)[Act];
 	}
 	if (!bMini && otg::addons::On(TEXT("editor")) && !Online.bOn)
 	{

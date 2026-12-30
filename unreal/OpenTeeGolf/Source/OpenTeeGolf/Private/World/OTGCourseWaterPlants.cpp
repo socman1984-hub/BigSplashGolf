@@ -1315,7 +1315,7 @@ void AOTGRuntimeCourse::MarkPonds(const TArray<int32>& Ponds)
 
 void AOTGRuntimeCourse::SetWaterDesign(const FOTGWaterDesign& D)
 {
-	const bool bLook = D.Edge != WaterLook.Edge || D.Bottom != WaterLook.Bottom || D.Type != WaterLook.Type || D.Ponds != WaterLook.Ponds, bPlants = D.Plants != WaterLook.Plants;
+	const bool bLook = D.Edge != WaterLook.Edge || D.Bottom != WaterLook.Bottom || D.Type != WaterLook.Type || D.Colour != WaterLook.Colour || D.Ponds != WaterLook.Ponds, bPlants = D.Plants != WaterLook.Plants;
 	WaterLook = D;
 	if (bLook) { DrawWaterLook(); Water.ApplyPondTypes(true); }
 	if (bPlants) BuildWaterPlants();

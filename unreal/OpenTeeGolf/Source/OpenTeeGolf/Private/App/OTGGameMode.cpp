@@ -305,6 +305,8 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("save_shot"), [](AOTGRound* R) { R->SaveLastShot(); });
 	Action(TEXT("replays"), [](AOTGRound* R) { R->ToggleReplays(); });
 	Action(TEXT("unplayable"), [](AOTGRound* R) { R->DropUnplayable(); });
+	Action(TEXT("tee_move"), [](AOTGRound* R) { R->TeeMoveKey(); });
+	Action(TEXT("clear_view"), [](AOTGRound* R) { R->ClearViewKey(); });
 	Action(TEXT("flyover"), [](AOTGRound* R) { R->FlyoverKey(); });
 	Action(TEXT("menu"), [](AOTGRound* R) { R->MenuKey(); });
 	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });
@@ -318,6 +320,8 @@ void AOTGPlayerController::SetupInputComponent()
 	// (Esc always leaves the free view and opens the menu, whatever the menu's key is: never stuck)
 	if (!otg::keys::Get(TEXT("menu")).Contains(EKeys::Escape))
 		Bind(EKeys::Escape, [](AOTGRound* R) { R->MenuKey(); }, true);
+	HeldUp = Held(TEXT("club_up"));
+	HeldDown = Held(TEXT("club_down"));
 	HeldAimLeft = Held(TEXT("aim_left"));
 	HeldAimRight = Held(TEXT("aim_right"));
 	HeldFast = Held(TEXT("aim_fast"));
@@ -503,6 +507,17 @@ void AOTGPlayerController::PlayerTick(float Dt)
 	auto AnyDown = [this](const TArray<FKey>& Keys) { for (const FKey& K : Keys) if (IsInputKeyDown(K)) return true; return false; };
 	const bool bLeft = AnyDown(HeldAimLeft);
 	const bool bRight = AnyDown(HeldAimRight);
+	// (moving the ball on the tee: the aim and club keys, or the left stick, slide it instead)
+	if (AOTGRound* R = Round(); R && R->IsMovingOnTee())
+	{
+		auto Stick = [this](const FKey& K) { const double V = bPad ? PadAxis(K) : 0.0; return FMath::Abs(V) < 0.25 ? 0.0 : V; };
+		const double Side = (bRight ? 1 : 0) - (bLeft ? 1 : 0) + Stick(EKeys::Gamepad_LeftX);
+		const double On = (AnyDown(HeldUp) ? 1 : 0) - (AnyDown(HeldDown) ? 1 : 0) + Stick(EKeys::Gamepad_LeftY);
+		const double Rate = (AnyDown(HeldFast) ? 4.0 : 1.2) * FMath::Min(Dt, 0.1f);
+		if (Side != 0 || On != 0) R->MoveOnTee(On * Rate, Side * Rate);
+		if (bPad) R->DropStick();
+		return;
+	}
 	if (bLeft != bRight)
 		if (AOTGRound* R = Round())
 		{

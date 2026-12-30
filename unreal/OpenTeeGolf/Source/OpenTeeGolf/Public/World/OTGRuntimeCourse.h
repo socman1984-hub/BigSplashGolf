@@ -141,7 +141,7 @@ public:
 	// frame while it's picked - not called for a moment, the marks go
 	void MarkPicked(const FOTGPicked& P) { Trees.MarkPicked(P); }
 	void MarkForests(const TArray<int32>& Which) { Trees.MarkForests(Which); }
-	void SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm = -1) { Trees.SeeThrough(From, To, HalfWidthCm, HalfWidthFarCm); }
+	void SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm = -1, bool bAll = false) { Trees.SeeThrough(From, To, HalfWidthCm, HalfWidthFarCm, bAll); }
 	// The bridge designer's view (SOTGBridgeDesigner, OTGCourseBridges.cpp): the course's bridges
 	// drawn again with a design (the course data's, which the ball's decks follow too:
 	// AOTGRound::RefreshBridges), saved for the course (bridges.json), the bridge along a line from

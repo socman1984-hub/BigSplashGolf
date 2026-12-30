@@ -856,6 +856,18 @@ bool otg::FGrass::FindNear(const FString& Name, const FVector& From, FVector& Ou
 	return false;
 }
 
+void otg::FGrass::TallComponents(TArray<UInstancedStaticMeshComponent*>& Out) const
+{
+	for (const auto& C : Cells)
+	{
+		if (!KindList.IsValidIndex(C.Key.Kind)) continue;
+		const FGrassKind& K = KindList[C.Key.Kind];
+		if (K.bMown || K.bOnOwn || !(K.Fab.Num() || K.Masks.Contains(TEXT("native")))) continue;   // (and the tall clumps in the rough)
+		if (SearchCentre && FVector2D::Distance(*SearchCentre, FVector2D((C.Key.X + .5) * K.CellM, (C.Key.Y + .5) * K.CellM) * 100.) > 12000) continue;
+		for (UInstancedStaticMeshComponent* I : C.Value.Comps) if (I && I->IsRegistered()) Out.Add(I);
+	}
+}
+
 TArray<UPrimitiveComponent*> otg::FGrass::ComponentsNear(const FVector& At, double R) const
 {
 	TArray<UPrimitiveComponent*> Out;

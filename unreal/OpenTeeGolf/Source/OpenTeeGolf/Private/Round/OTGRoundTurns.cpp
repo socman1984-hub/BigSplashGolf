@@ -298,6 +298,7 @@ void FOTGRoundTurns::BeginTurn(int32 I, bool bSameSpot)
 		Round->PendingShot.Reset();
 		Round->OnShot(S);
 	}
+	else Round->SayDrop();
 }
 
 // Each player's round kept with their profile
