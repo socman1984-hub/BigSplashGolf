@@ -970,7 +970,7 @@ void AOTGRound::PlaceCourseMarks()
 			if (auto* Mesh=FOTGScenery::TeeMarker(CourseOf(GetWorld()),TeeColour(T.Key)))
 			{
 				C->SetStaticMesh(Mesh);
-				C->SetMaterial(0,Mesh->GetMaterial(0));
+				for (int32 I=0;I<Mesh->GetStaticMaterials().Num();++I) C->SetMaterial(I,Mesh->GetMaterial(I));
 				C->SetReceivesDecals(false);
 			}
 		}
@@ -981,6 +981,7 @@ void AOTGRound::PlaceCourseMarks()
 				At.SetScale3D(FVector(.12));
 			}
 		C->AddInstances(T.Value, false, true);
+		FOTGScenery::PaintMarkers(CourseOf(GetWorld()),C,TeeColour(T.Key));
 	}
 }
 

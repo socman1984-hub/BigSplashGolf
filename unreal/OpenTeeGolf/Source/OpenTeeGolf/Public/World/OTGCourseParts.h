@@ -219,6 +219,10 @@ struct FOTGCourseWater
 // above it)
 struct FOTGCourseTrees
 {
+	// Trees with no course round them (the putt-putt): where each stands (level cm) and how tall (cm). False: no models
+	// in the game, or its Simple look, and the caller draws its own
+	struct FPlain { FVector Foot; double Height = 0; bool bConifer = false; };
+	static bool Plant(class AActor* Owner, const TArray<FPlain>& Trees);
 	AOTGRuntimeCourse* Course = nullptr;
 
 	void BuildTrees();

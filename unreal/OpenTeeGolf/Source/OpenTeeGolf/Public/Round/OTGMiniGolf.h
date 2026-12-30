@@ -9,7 +9,9 @@
 //    anywhere off the felt is out), the boards, posts and blocks as solids of kind "bumper"
 //  - AOTGMiniGolf: draws it in L_Course (procedural meshes and the engine's basic shapes, coloured
 //    with its basic material), turns the windmill and tells the ball where its sails are
-//    (AddMovers: otg::ShotOptions::movers)
+//    (AddMovers: otg::ShotOptions::movers). Its things are the Big Splash models (SM_BS_Mini*:
+//    design/course-furniture/puttputt.py, unreal/make_furniture.py), gathered by Put and stood by
+//    StandAll; the basic shapes where the game hasn't got them
 //
 // AOTGRound plays it as any course, every shot a putt (OTGRound.cpp: bMini). Open it with
 // -minigolf [-minigolfcourse=lakeside|gauntlet] (or -course=minigolf_lakeside) on the command line,
@@ -65,6 +67,12 @@ private:
 	UStaticMeshComponent* Shape(UStaticMesh* Mesh, const FVector& CentreW, const FVector& SizeCm, const FRotator& Rot, const FLinearColor& C, USceneComponent* Parent = nullptr);
 	UProceduralMeshComponent* NewProc();
 	void Sign(double X, double Z, double FaceX, double FaceZ, const TArray<FString>& Lines, double Wm, double Hm, double Lift, const FLinearColor& Stripe);
+
+	// One of the Big Splash pieces, its enamel in a colour; false where the game hasn't got it. Q: which way its front faces
+	bool Put(const FString& Name, const FVector& At, const FQuat& Q, const FLinearColor& Enamel = FLinearColor(.011f, .047f, .035f), const FVector& Scale = FVector(1));
+	void StandAll();
+	struct FPieces { UStaticMesh* Mesh = nullptr; FLinearColor Enamel; TArray<FTransform> Xfs; };
+	TMap<FString, FPieces> Pieces;
 
 	void BuildLawn();
 	void BuildLanes();

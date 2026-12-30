@@ -159,6 +159,7 @@ void AOTGMiniGolf::Build(UOTGCourseData* D)
 	BuildBoards();
 	BuildFeatures();
 	BuildSurroundings();
+	StandAll();
 	UE_LOG(LogOTGMiniGolf, Display, TEXT("Putt-putt drawn in %.0f ms (%d materials)"), (FPlatformTime::Seconds() - T0) * 1000, Mats.Num());
 }
 

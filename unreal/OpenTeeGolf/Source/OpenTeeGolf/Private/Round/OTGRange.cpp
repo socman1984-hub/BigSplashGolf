@@ -1,10 +1,12 @@
 // See OTGRange.h.
 
 #include "Round/OTGRange.h"
+#include "World/OTGScenery.h"
 
 #include "Course/OTGCourseData.h"
 
 #include "Async/ParallelFor.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
@@ -508,14 +510,70 @@ void AOTGRangeProps::Build(const UOTGCourseData* D)
 	};
 	const FLinearColor White(0.85f, 0.85f, 0.82f), Dark(0.02f, 0.02f, 0.02f), Post(0.20f, 0.16f, 0.12f);
 
+	// The Big Splash bays (design/course-furniture/range.py, unreal/make_furniture.py): +X down the range, a bay
+	// every 4 m, 1 to 13 from the left, the ball's tee at the middle of its mat
+	const FVector Down = (At(0, 10) - At(0, 0)).GetSafeNormal2D();
+	const FQuat Q = FRotationMatrix::MakeFromXZ(Down, FVector::UpVector).ToQuat();
+	TMap<FString, TArray<FTransform>> Put;
+	TArray<FTransform> Digits[10];
+	// a number standing on something (On: +X its front, the number's middle at C, its figures Tall m high)
+	auto Figures = [&Digits](const FTransform& On, const FVector& C, int32 Value, double Tall) {
+		const FString S = FString::FromInt(Value);
+		for (int32 i = 0; i < S.Len(); i++)
+			Digits[S[i] - TEXT('0')].Add(FTransform(FQuat::Identity, C - FVector(0, (i - (S.Len() - 1) * 0.5) * Tall * 76, 0), FVector(0.10, Tall, Tall)) * On);
+	};
+	auto Bay = [&](double X, double Back) { return FTransform(Q, At(X, -Back)); };
+	auto Stand = [&](const FString& Name, const TArray<FTransform>& Xf, const FLinearColor* Paint = nullptr) {
+		UStaticMesh* M = Xf.Num() ? FOTGScenery::Furniture(Name) : nullptr;
+		if (!M) return;
+		UInstancedStaticMeshComponent* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);   // (each its own detail by its distance)
+		C->SetStaticMesh(M);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetReceivesDecals(false);
+		C->SetNumCustomDataFloats(6);
+		C->SetupAttachment(RootComponent);
+		C->RegisterComponent();
+		C->AddInstances(Xf, false, true);
+		if (Paint) FOTGScenery::DressFurniture(C, FLinearColor(.117f, .054f, .023f), *Paint);
+		else FOTGScenery::DressFurniture(C);
+		Parts.Add(C);
+	};
+	const FLinearColor Cream(0.72f, 0.65f, 0.44f);
+	const bool bBays = FOTGScenery::Furniture(TEXT("RangeBay")) && FOTGScenery::Furniture(TEXT("Digit0"));
+	const bool bBoards = bBays && FOTGScenery::Furniture(TEXT("RangeBoard"));
+	if (bBays)
+	{
+		for (int32 k = -6; k <= 6; k++)
+		{
+			const double X = k * 4.0;
+			Put.FindOrAdd(TEXT("RangeBay")).Add(Bay(X, 0));
+			Put.FindOrAdd(TEXT("RangeBasket")).Add(FTransform(FRotator(0, k * 77, 0), FVector(25, 170, 0.8)) * Bay(X, 0));
+			if (k % 3 == 0) Put.FindOrAdd(TEXT("RangeBag")).Add(FTransform(FRotator(0, k * 5, 0), FVector(-145, -158, 0.8)) * Bay(X, 0));
+			if (k % 3 == 1 || k % 3 == -2) Put.FindOrAdd(TEXT("Bench")).Add(Bay(X, 2.5));
+		}
+		for (int32 k = 0; k <= 13; k++)
+		{
+			const FTransform T = Bay(k * 4.0 - 26.0, 0);
+			Put.FindOrAdd(TEXT("RangeDivider")).Add(T);
+			// (each bay's number on the divider to its left, read from behind)
+			if (k < 13) Figures(FTransform(FRotator(0, 180, 0), FVector(-157.1, 0, 96)) * T, FVector::ZeroVector, k + 1, 0.10);
+		}
+		Put.FindOrAdd(TEXT("Bin")).Add(Bay(-26.9, 1.2));
+		Put.FindOrAdd(TEXT("BallWasher")).Add(Bay(26.9, 1.2));
+		for (const auto& P : Put) Stand(P.Key, P.Value);
+	}
+
 	// the hitting mats along the tee line (the middle one is the player's: the ball's teed on it)
-	for (int32 k = -6; k <= 6; k++)
+	for (int32 k = -6; k <= 6 && !bBays; k++)
 	{
 		const double X = k * 4.0;
 		Box(CubeMesh, FLinearColor(0.012f, 0.045f, 0.016f), At(X, -0.1, 0.5), FRotator::ZeroRotator, FVector(150, 150, 2));
 		// (a strip of rubber to stand on, beside it)
 		Box(CubeMesh, FLinearColor(0.012f, 0.012f, 0.012f), At(X - 1.05, -0.1, 0.5), FRotator::ZeroRotator, FVector(55, 150, 2.2));
 	}
+
+	for (int32 d = 0; d < 10; d++) Stand(FString::Printf(TEXT("Digit%d"), d), Digits[d], &Cream);
 
 	// a flag on each target green (the 150's is the round's own: it blows in the wind and you can hit it)
 	for (const otg::range::FTarget& T : otg::range::Targets())
@@ -546,6 +604,17 @@ void AOTGRangeProps::Build(const UOTGCourseData* D)
 			Face = Face.GetSafeNormal();
 			const FVector Right = FVector::CrossProduct(FVector::UpVector, -Face);   // (as you look at it)
 			const FRotator R = FRotationMatrix::MakeFromXZ(Face, FVector::UpVector).Rotator();
+			if (bBoards)
+			{
+				const FTransform On(R, Foot);
+				const FLinearColor C = T ? T->Colour * 0.8f : FLinearColor(0.03f, 0.035f, 0.04f);
+				Stand(TEXT("RangeBoard"), { On }, &C);
+				for (TArray<FTransform>& A : Digits) A.Reset();
+				Figures(On, FVector(4.6, 0, 163), Yd, 0.92);
+				const FLinearColor Ink = C.GetLuminance() > 0.3f ? Dark : FLinearColor(0.80f, 0.79f, 0.74f);
+				for (int32 d = 0; d < 10; d++) Stand(FString::Printf(TEXT("Digit%d"), d), Digits[d], &Ink);
+				continue;
+			}
 			for (int32 p : { -1, 1 }) Box(CylinderMesh, Post, Foot + Right * (p * 120.0) + FVector(0, 0, 130), FRotator::ZeroRotator, FVector(12, 12, 260));
 			const FVector Mid = Foot + FVector(0, 0, 180);
 			Box(CubeMesh, White, Mid, R, FVector(12, 320, 160));

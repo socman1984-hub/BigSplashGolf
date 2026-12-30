@@ -5,6 +5,22 @@
 
 namespace otg::scenery
 {
+	// The Big Splash set, made in Blender (design/course-furniture, unreal/make_furniture.py): front +X, on
+	// the ground at 0, six numbers each - the timber's colour and the enamel's. The plain shapes below stand
+	// in without it (a copy of the project with no BigSplashFurniture folder), or with -oldfurniture.
+	static UStaticMesh* Ours(const FString& Name)
+	{
+		static const bool bOld=FParse::Param(FCommandLine::Get(),TEXT("oldfurniture"));
+		return bOld ? nullptr : LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/BigSplashFurniture/Meshes/SM_BS_%s.SM_BS_%s"),*Name,*Name),nullptr,LOAD_NoWarn|LOAD_Quiet);
+	}
+
+	static void Dress(UInstancedStaticMeshComponent* Group,C Timber,C Enamel)
+	{
+		for (int32 I=0;I<Group->GetInstanceCount();++I)
+			Group->SetCustomData(I,{Timber.R,Timber.G,Timber.B,Enamel.R,Enamel.G,Enamel.B},false);
+		Group->MarkRenderStateDirty();
+	}
+
 	// Front is +X. Inlaid numerals stay readable without a font atlas or per-hole textures.
 	static FModel Sign(int32 Number,int32 Par,C WoodTone,C Enamel,bool Alpine)
 	{
@@ -194,6 +210,7 @@ UStaticMesh* FOTGScenery::TeeMarker(AOTGRuntimeCourse* Owner,FLinearColor Colour
 	using namespace otg::scenery;
 	if (!Owner || !Owner->Scenery) return nullptr;
 	const FOTGScenery& Site=*Owner->Scenery;
+	if (UStaticMesh* Ball=Ours(TEXT("TeeMarker"))) return Ball;   // (its colour: PaintMarkers)
 	auto* Finish=Load<UMaterialInterface>(TEXT("M_TeeFinish"));
 	if (!Finish) return nullptr;
 	const C Paint=Colour*(Colour+C(.13f,.13f,.13f))*.24f, Brass(.115f,.065f,.021f);
@@ -244,15 +261,142 @@ UStaticMesh* FOTGScenery::TeeMarker(AOTGRuntimeCourse* Owner,FLinearColor Colour
 	return Mesh;
 }
 
+// The colours of the set by where the course is, linear: the timber, then the enamel.
+TPair<FLinearColor,FLinearColor> FOTGScenery::FurnitureColours() const
+{
+	using namespace otg::scenery;
+	return {IsLinks() ? C(.126f,.102f,.071f) : IsDry() ? C(.158f,.057f,.023f) : IsAlpine() ? Wood*.49f : IsWarm() ? C(.189f,.102f,.043f) : Wood*.73f,
+		IsLinks() ? C(.012f,.032f,.079f) : IsDry() ? C(.105f,.031f,.012f) : IsWarm() ? C(.012f,.084f,.068f) : Pine*.68f};
+}
+
+UStaticMesh* FOTGScenery::Furniture(const FString& Name) { return otg::scenery::Ours(Name); }
+void FOTGScenery::DressFurniture(UInstancedStaticMeshComponent* Group,FLinearColor Timber,FLinearColor Enamel)
+{
+	if (Group->NumCustomDataFloats!=6) Group->SetNumCustomDataFloats(6);
+	otg::scenery::Dress(Group,Timber,Enamel);
+}
+
+// The tee markers' balls in their tee's colour (after they're all in the group).
+void FOTGScenery::PaintMarkers(AOTGRuntimeCourse* Owner,UInstancedStaticMeshComponent* Group,FLinearColor Colour)
+{
+	using namespace otg::scenery;
+	if (!Owner || !Owner->Scenery || Group->GetStaticMesh()!=Ours(TEXT("TeeMarker"))) return;
+	if (Group->NumCustomDataFloats!=6) Group->SetNumCustomDataFloats(6);
+	Dress(Group,Owner->Scenery->FurnitureColours().Key,Colour*(Colour+C(.13f,.13f,.13f))*.5f);
+}
+
+// A row of carts ready to go out, side by side at the edge of the cart path by the clubhouse, their
+// noses to it; with no path there, along a car park. Each one's place and way it points. None where
+// the course has no clubhouse the game knows of, or no clear straight stretch near it.
+void FOTGScenery::ClubhouseRow(TArray<TPair<V2,V2>>& Out) const
+{
+	const auto& D=*Course.Data;
+	using FPoly=TArray<V2>;
+	auto Local=[&](const FPoly& Pts)
+	{
+		FPoly Q;
+		for (const V2& P : Pts) Q.Emplace(P.X-D.HeightX0,D.HeightZ1-P.Y);
+		return Q;
+	};
+	auto Line=[](V2 P,V2 A,V2 B)
+	{
+		const V2 E=B-A;
+		return (P-A-E*FMath::Clamp(((P-A)|E)/FMath::Max(E.SizeSquared(),1e-9),0.,1.)).Size();
+	};
+	// (0 inside it)
+	auto Far=[&](const FPoly& Q,V2 P)
+	{
+		bool In=false;
+		double Best=1e9;
+		for (int32 I=0,J=Q.Num()-1;I<Q.Num();J=I++)
+		{
+			if ((Q[I].Y>P.Y)!=(Q[J].Y>P.Y) && P.X<(Q[J].X-Q[I].X)*(P.Y-Q[I].Y)/(Q[J].Y-Q[I].Y)+Q[I].X) In=!In;
+			Best=FMath::Min(Best,Line(P,Q[J],Q[I]));
+		}
+		return In ? 0. : Best;
+	};
+	// The player's own clubhouse, else the biggest of the map's.
+	FPoly Club;
+	for (const auto& B : D.Structures.Buildings)
+		if (B.Type==TEXT("clubhouse")) { Club=Local(B.Footprint()); break; }
+	if (Club.IsEmpty())
+	{
+		double Most=0.;
+		for (const auto& M : Course.Props.MapBuildings)
+			if (M.Type==TEXT("clubhouse") && M.Pts.Num()>2 && M.Box.GetArea()>Most) { Most=M.Box.GetArea(); Club=Local(M.Pts); }
+	}
+	if (Club.Num()<3) return;
+	constexpr double Reach=45.,Apart=1.65;
+	const FBox2D Around=FBox2D(Club).ExpandBy(Reach);
+	// What stands near it: buildings, parked cars, and all the player has put there.
+	TArray<FPoly> Placed,Things;
+	D.Structures.NoTrees(Placed);
+	for (const auto& S : D.Solids) if (!D.SolidGone(S)) Placed.Add(S.Footprint);
+	for (const FPoly& P : Placed)
+	{
+		FPoly Q=Local(P);
+		if (Q.Num()>2 && FBox2D(Q).Intersect(Around)) Things.Add(MoveTemp(Q));
+	}
+	TArray<V2> Doors;
+	for (const auto& Walk : Course.Props.MapWalks) Doors.Emplace(Walk.Door.X-D.HeightX0,D.HeightZ1-Walk.Door.Y);
+	auto InPlay=[&](V2 P)
+	{
+		for (const FOTGHole& H : D.Holes)
+		{
+			auto XY=[&](FVector A){return V2(A.X-D.HeightX0,D.HeightZ1-A.Z);};
+			if ((XY(H.GreenCenter)-P).Size()<14.) return true;
+			for (const auto& Tee : H.Tees) if ((XY(Tee.Value)-P).Size()<14.) return true;
+			for (int32 I=1;I<H.Path.Num();++I) if (Line(P,XY(H.Path[I-1]),XY(H.Path[I]))<18.) return true;
+		}
+		return false;
+	};
+	// (1 a cart path, 2 a road or car park)
+	auto Paving=[&](V2 P){return Mask(TEXT("path"),P)>128 ? 1 : Mask(TEXT("road"),P)>128 ? 2 : 0;};
+	double Best=1e9;
+	V2 At=V2::ZeroVector,Nose=V2::ZeroVector;
+	int32 Count=0;
+	for (int32 N : {8,6,5,4})
+		for (double Y=Around.Min.Y;Y<Around.Max.Y;Y+=1.) for (double X=Around.Min.X;X<Around.Max.X;X+=1.)
+		{
+			const V2 P(X,Y);
+			if (Paving(P)) continue;
+			const double Off=Far(Club,P);
+			if (Off<2.5 || Off>Reach || Off+(8-N)*4.>=Best) continue;
+			for (int32 A=0;A<24;++A)
+			{
+				const V2 F(FMath::Cos(A*UE_DOUBLE_PI/12.),FMath::Sin(A*UE_DOUBLE_PI/12.)),Side(-F.Y,F.X);
+				const int32 Kind=Paving(P+F*2.4);
+				// (a car park goes on past its edge: not the verge of a road)
+				if (!Kind || (Kind==2 && (Paving(P+F*9.)!=2 || Paving(P+F*14.)!=2))) continue;
+				const double Score=Off+(Kind==2 ? 18.:0.)+(8-N)*4.;
+				if (Score>=Best) continue;
+				bool Clear=true;
+				for (int32 I=0;I<N && Clear;++I)
+				{
+					const V2 C=P+Side*((I-(N-1)*.5)*Apart);
+					Clear=Paving(C+F*2.3)==Kind && Free(C-F*.75,.7) && Free(C+F*.45,.7) && !Paving(C+F*1.2)
+						&& FMath::Abs(Height(C+F*1.2)-Height(C-F*1.2))<.35
+						&& !Things.ContainsByPredicate([&](const FPoly& Q){return Far(Q,C)<2.2;})
+						&& !Doors.ContainsByPredicate([&](V2 Q){return (Q-C).SizeSquared()<9.;});
+				}
+				if (!Clear || InPlay(P)) continue;
+				Best=Score; At=P; Nose=F; Count=N;
+			}
+		}
+	for (int32 I=0;I<Count;++I)
+	{
+		// (parked by people: a few centimetres and a degree or so out of line)
+		const double Out1=((I*37+Seed)&7)/7.-.5,Out2=((I*53+(Seed>>3))&7)/7.-.5;
+		Out.Emplace(At+V2(-Nose.Y,Nose.X)*((I-(Count-1)*.5)*Apart+Out2*.08)+Nose*(Out1*.22),Nose.GetRotated(Out2*2.6));
+	}
+}
+
 void FOTGScenery::Amenities()
 {
 	using namespace otg::scenery;
 	const auto& D=*Course.Data;
 	auto XY=[&](V P){return V2(P.X-D.HeightX0,D.HeightZ1-P.Z);};
-	const C Timber=IsLinks() ? C(.126f,.102f,.071f) : IsDry() ? C(.158f,.057f,.023f)
-		: IsAlpine() ? Wood*.49f : IsWarm() ? C(.189f,.102f,.043f) : Wood*.73f;
-	const C Enamel=IsLinks() ? C(.012f,.032f,.079f) : IsDry() ? C(.105f,.031f,.012f)
-		: IsWarm() ? C(.012f,.084f,.068f) : Pine*.68f;
+	const C Timber=FurnitureColours().Key,Enamel=FurnitureColours().Value;
 	// DBuffer decals follow the ground without displacing the playing
 	// surface. Colour encodes the material variant, opacity and noise seed.
 	auto* WearMat=Load<UMaterialInterface>(TEXT("M_TeeWear"));
@@ -341,6 +485,26 @@ void FOTGScenery::Amenities()
 	};
 	// A single mesh and instance group per repeated prop, including
 	// courses with hundreds of bunkers. Signs carry individual hole numbers.
+	// (ours: false if it isn't here)
+	auto Set=[&](const FString& Name,const TArray<FTransform>& Items,int32 Range,const C* Paint=nullptr)
+	{
+		UStaticMesh* Mesh=Ours(Name);
+		if (!Mesh) return false;
+		if (Items.IsEmpty()) return true;
+		auto* Group=Course.Instances(Mesh,Items,Range*75,Range*100,6);
+		Group->SetReceivesDecals(false);
+		Dress(Group,Timber,Paint ? *Paint : Enamel);
+		return true;
+	};
+	const bool bSigns=Ours(TEXT("TeeSign")) && Ours(TEXT("Digit0"));
+	TArray<FTransform> Signs,Digits[10];
+	// A number on a sign's face: its middle that far to the reader's left, that high, its figures that tall (m).
+	auto Figures=[&](const FTransform& On,int32 Value,double Left,double H,double Tall)
+	{
+		const FString S=FString::FromInt(Value);
+		for (int32 I=0;I<S.Len();++I)
+			Digits[S[I]-'0'].Add(FTransform(FQuat::Identity,V(3.,(Left-(I-(S.Len()-1)*.5)*Tall*.76)*100.,H*100.),V(.10,Tall,Tall))*On);
+	};
 	TArray<FTransform> Carts,Benches,Washers,Baskets,Tools,Posts[3];
 	auto Batch=[&](const FModel& M,const TArray<FTransform>& Items,int32 Range,bool Station=true)
 	{
@@ -354,7 +518,19 @@ void FOTGScenery::Amenities()
 			C->DestroyComponent();
 		}
 	};
-	auto* Cart=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/KerbsideCars/Meshes/SM_KS_GolfCart2.SM_KS_GolfCart2"));
+	// (our own golf cart: unreal/make_cars.py, 2.46 m long)
+	auto* Cart=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/BigSplashCars/Meshes/SM_BS_GolfCart.SM_BS_GolfCart"),nullptr,LOAD_NoWarn|LOAD_Quiet);
+	auto Park=[&](V2 P,V2 Along)
+	{
+		const FBox Box=Cart->GetBoundingBox();
+		const double Scale=245./FMath::Max(1.,FMath::Max(Box.GetSize().X,Box.GetSize().Y));
+		const V2 Right(-Along.Y,Along.X);
+		const V2 Slope=Along*((Height(P+Along)-Height(P-Along))*.5)+Right*((Height(P+Right*.6)-Height(P-Right*.6))/1.2);
+		const FQuat Q=FRotationMatrix::MakeFromZX(V(-Slope,1.),V(Along,0)).ToQuat()*FRotator(0,Box.GetSize().X<Box.GetSize().Y ? 90.:0.,0).Quaternion();
+		const V Pivot(Box.GetCenter().X,Box.GetCenter().Y,Box.Min.Z);
+		Fixtures.Emplace(P,1.65);
+		return FTransform(Q,Ground(P)-Q.RotateVector(Pivot*Scale),V(Scale));
+	};
 	int32 Stations=0,Markers=0,Rakes=0;
 	for (const FOTGHole& Hole : D.Holes)
 	{
@@ -397,7 +573,14 @@ void FOTGScenery::Amenities()
 		if (Best<100.)
 		{
 			++Stations;
-			Place(Sign(Hole.Number,Hole.Par,Timber,Enamel,IsAlpine()),Site,-Out,.62);
+			if (bSigns)
+			{
+				const FTransform& On=Signs.Emplace_GetRef(V(-Out,0.).Rotation(),Ground(Site));
+				Figures(On,Hole.Number,.15,.85,Hole.Number>9 ? .22:.26);
+				Figures(On,Hole.Par,-.225,.85,Hole.Number>9 ? .22:.26);
+				Fixtures.Emplace(Site,.62);
+			}
+			else Place(Sign(Hole.Number,Hole.Par,Timber,Enamel,IsAlpine()),Site,-Out,.62);
 			for (const auto& Item : {TPair<double,double>(-2.1,1.),{1.4,.39},{-4.,.46}})
 			{
 				const V2 P=Site+Along*Item.Key;
@@ -422,14 +605,7 @@ void FOTGScenery::Amenities()
 				{
 					const V2 P=Site-Along*B+Out*2.4;
 					if (!Free(P,1.68) || Mask(TEXT("path"),P+Out*3.2)<86) continue;
-					const FBox Box=Cart->GetBoundingBox();
-					const double Scale=245./FMath::Max(1.,FMath::Max(Box.GetSize().X,Box.GetSize().Y));
-					const V2 Right(-Along.Y,Along.X);
-					const V2 Slope=Along*((Height(P+Along)-Height(P-Along))*.5)+Right*((Height(P+Right*.6)-Height(P-Right*.6))/1.2);
-					const FQuat Q=FRotationMatrix::MakeFromZX(V(-Slope,1.),V(Along,0)).ToQuat()*FRotator(0,Box.GetSize().X<Box.GetSize().Y ? 90.:0.,0).Quaternion();
-					const V Pivot(Box.GetCenter().X,Box.GetCenter().Y,Box.Min.Z);
-					Carts.Emplace(Q,Ground(P)-Q.RotateVector(Pivot*Scale),V(Scale));
-					Fixtures.Emplace(P,1.65);
+					Carts.Add(Park(P,Along));
 					break;
 				}
 			}
@@ -455,10 +631,20 @@ void FOTGScenery::Amenities()
 			}
 		}
 	}
+	TArray<TPair<V2,V2>> Row;
+	const double RowStart=FPlatformTime::Seconds();
+	if (Cart) ClubhouseRow(Row);
+	for (const auto& C : Row)
+	{
+		Carts.Add(Park(C.Key,C.Value));
+		Stamp(C.Key,C.Value,2.5,1.5,.7f,.6f);   // (the grass under them worn, as round the benches)
+	}
+	if (Row.Num()) UE_LOG(LogTemp,Display,TEXT("Clubhouse carts: %d, the middle at %s (%.0f ms)"),Row.Num(),*Ground(Row[Row.Num()/2].Key).ToString(),(FPlatformTime::Seconds()-RowStart)*1000.);
 	if (Carts.Num())
 	{
-		auto* Group=Course.Instances(Cart,Carts,13500,19000,5);
-		for (int32 I=0;I<Carts.Num();++I) Group->SetCustomData(I,{.67f,.59f,.41f,.18f,0.f},false);
+		UE_LOG(LogTemp,Display,TEXT("Golf carts: %d, the first at %s"),Carts.Num(),*Carts[0].GetLocation().ToString());
+		auto* Group=Course.Instances(Cart,Carts,Row.Num() ? 26000:13500,Row.Num() ? 34000:19000,5);
+		for (int32 I=0;I<Carts.Num();++I) Group->SetCustomData(I,{.005f,.042f,.017f,.35f,0.f},false);
 		Group->MarkRenderStateDirty();
 	}
 
@@ -495,12 +681,19 @@ void FOTGScenery::Amenities()
 		Batch(TeeDebris(I,false),Clippings[I],13);
 	}
 	UE_LOG(LogTemp,Display,TEXT("Tee wear: %d pads, %d divots, %d repairs"),Pads.Num(),Cuts,Fills);
-	Batch(Bench(Timber,IsAlpine() || IsLinks()),Benches,108);
-	Batch(Washer(Enamel),Washers,85);
-	Batch(Basket(),Baskets,85);
-	Batch(Rake(),Tools,56,false);
+	if (bSigns)
+	{
+		Set(TEXT("TeeSign"),Signs,140);
+		for (int32 I=0;I<10;++I) Set(FString::Printf(TEXT("Digit%d"),I),Digits[I],110,&Cream);
+	}
+	if (!Set(TEXT("Bench"),Benches,130)) Batch(Bench(Timber,IsAlpine() || IsLinks()),Benches,108);
+	if (!Set(TEXT("BallWasher"),Washers,110)) Batch(Washer(Enamel),Washers,85);
+	if (!Set(TEXT("Bin"),Baskets,110)) Batch(Basket(),Baskets,85);
+	if (!Set(TEXT("Rake"),Tools,70)) Batch(Rake(),Tools,56,false);
+	if (Tools.Num() && Posts[1].Num()) UE_LOG(LogTemp,Display,TEXT("First rake %s, first 150 post %s yaw %.0f"),*Tools[0].GetLocation().ToString(),*Posts[1][0].GetLocation().ToString(),Posts[1][0].Rotator().Yaw);
 	for (int32 I=0;I<3;++I)
 	{
+		if (Set(FString::Printf(TEXT("Yards%d"),100+50*I),Posts[I],140)) continue;
 		FModel Post;
 		Post.Rod(-Z*.15,Z*.59,.054,.052,Iron);
 		Post.Rod(Z*.59,Z*.78,.056,.056,I==1 ? Cream : I==0 ? C(.54f,.023f,.016f) : C(.02f,.1f,.48f));

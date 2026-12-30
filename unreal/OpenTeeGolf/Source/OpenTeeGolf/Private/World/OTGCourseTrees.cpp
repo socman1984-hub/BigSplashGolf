@@ -50,6 +50,45 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 #include "World/OTGScenery.h"
 #include "World/OTGStructures.h"
 
+// Trees for a place that has no course of its own (the putt-putt): the same models and materials, picked by height
+bool FOTGCourseTrees::Plant(AActor* Owner, const TArray<FPlain>& Trees)
+{
+	if (otg::prefs::Cartoon() || FParse::Param(FCommandLine::Get(), TEXT("notreemodels"))) return false;
+	const TArray<FTreeModel> Broad = TreeModels(BroadleafFolders, UE_ARRAY_COUNT(BroadleafFolders), true), Cones = TreeModels(ConiferFolders, UE_ARRAY_COUNT(ConiferFolders), false);
+	if (!Broad.Num() || !Cones.Num()) return false;
+	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
+	for (const FPlain& T : Trees)
+	{
+		TArray<FTreeModel> Near = T.bConifer ? Cones : Broad;
+		Near.Sort([&T](const FTreeModel& A, const FTreeModel& B) { return FMath::Abs(A.Height - T.Height) < FMath::Abs(B.Height - T.Height); });
+		const FTreeModel& M = Near[int32(Hash01(T.Foot.X, T.Foot.Y, 3.1) * FMath::Min(3, Near.Num())) % Near.Num()];
+		if (!M.Get()) continue;
+		const double S = FMath::Clamp(T.Height / FMath::Max(1.0, M.Height), 0.6, 1.4) * (0.92 + 0.16 * Hash01(T.Foot.X, T.Foot.Y, 5.3));
+		ByMesh.FindOrAdd(M.Mesh).Add(FTransform(FRotator(0, Hash01(T.Foot.X, T.Foot.Y, 2.9) * 360, 0), T.Foot - FVector(0, 0, 10), FVector(S)));
+	}
+	TMap<FString, UMaterialInterface*> Standins;
+	for (const FAssetData& A : AssetsUnder(Runtime, UMaterialInterface::StaticClass()))
+		if (A.AssetName.ToString().StartsWith(TEXT("MI_Standin_"))) Standins.Add(A.AssetName.ToString().Mid(11), Cast<UMaterialInterface>(A.GetAsset()));
+	for (const auto& P : ByMesh)
+	{
+		UHierarchicalInstancedStaticMeshComponent* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(Owner);
+		C->SetStaticMesh(P.Key);
+		C->SetNumCustomDataFloats(4);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetupAttachment(Owner->GetRootComponent());
+		C->RegisterComponent();
+		C->AddInstances(P.Value, false, true);
+		const TArray<FStaticMaterial>& Mats = P.Key->GetStaticMaterials();
+		for (int32 i = 0; i < Mats.Num(); i++)
+			if (UMaterialInterface* Own = Mats[i].MaterialInterface)
+			{
+				if (UMaterialInterface* const* Sub = Standins.Find(Own->GetName()); Sub && *Sub) C->SetMaterial(i, *Sub);
+			}
+	}
+	return ByMesh.Num() > 0;
+}
+
 // The trees (trees.json): Unreal's own models - each tree one of the three nearest its height
 // (picked by its position, so the woods mix), scaled to the game's height within reason, turned
 // at random; conifers the pine and spruce models (pines for the pines). As build_course.py does it.

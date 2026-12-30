@@ -5,6 +5,7 @@
 
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -21,10 +22,67 @@
 #include "Physics/OTGBallPhysics.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/OTGCourseParts.h"
+#include "World/OTGScenery.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGMiniGolf, Log, All);
 
 #include "Round/OTGMiniGolfLayout.h"
+
+namespace
+{
+	// (a piece's front turned to the player on the tee: +X of it down the page, the level's +Y)
+	const FQuat ToPlayer(FVector::UpVector, HALF_PI);
+
+	// A made mesh in the Big Splash set's own material: Kind 4 is turf (its woven pile), 0 plain (make_furniture.py). False without it
+	bool Cloth(UProceduralMeshComponent* P, int32 Section, const FMeshOut& M, const FLinearColor& C, double Repeat, int32 Kind = 4)
+	{
+		UStaticMesh* Of = FOTGScenery::Furniture(TEXT("MiniBoard"));
+		if (!Of) return false;
+		TArray<FVector2D> UV = M.UV, Finish, Kinds;
+		for (FVector2D& U : UV) U *= Repeat;
+		Finish.Init(FVector2D(Kind == 4 ? 0.95 : 0.4, 0), UV.Num());
+		Kinds.Init(FVector2D(Kind, 0), UV.Num());
+		TArray<FLinearColor> Col;
+		Col.Init(FLinearColor(FMath::Pow(C.R, 1 / 2.2f), FMath::Pow(C.G, 1 / 2.2f), FMath::Pow(C.B, 1 / 2.2f)), UV.Num());
+		P->CreateMeshSection_LinearColor(Section, M.V, M.T, M.N, UV, Finish, Kinds, TArray<FVector2D>(), Col, TArray<FProcMeshTangent>(), false);
+		P->SetMaterial(Section, Of->GetMaterial(0));
+		return true;
+	}
+}
+
+bool AOTGMiniGolf::Put(const FString& Name, const FVector& At, const FQuat& Q, const FLinearColor& Enamel, const FVector& Scale)
+{
+	const FString Key = Name + FString::Printf(TEXT(" %08x"), Enamel.ToFColor(true).ToPackedARGB());
+	FPieces* P = Pieces.Find(Key);
+	if (!P)
+	{
+		UStaticMesh* M = FOTGScenery::Furniture(TEXT("Mini") + Name);
+		if (!M) return false;
+		P = &Pieces.Add(Key);
+		P->Mesh = M;
+		P->Enamel = Enamel;
+	}
+	P->Xfs.Add(FTransform(Q, At, Scale));
+	return true;
+}
+
+void AOTGMiniGolf::StandAll()
+{
+	for (const auto& KV : Pieces)
+	{
+		UHierarchicalInstancedStaticMeshComponent* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		C->SetStaticMesh(KV.Value.Mesh);
+		C->SetNumCustomDataFloats(6);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetupAttachment(RootComponent);
+		C->RegisterComponent();
+		C->AddInstances(KV.Value.Xfs, false, true);
+		FOTGScenery::DressFurniture(C, FLinearColor(.117f, .054f, .023f), KV.Value.Enamel);
+	}
+	Pieces.Reset();
+}
 
 // The lawn: mown in stripes inside the fence, rougher beyond, rising gently to the trees (not under
 // the lanes' felt); and a wide meadow round it all
@@ -65,14 +123,41 @@ void AOTGMiniGolf::BuildLawn()
 		}
 	UProceduralMeshComponent* P = NewProc();
 	const FLinearColor Colours[3] = { Hex(0x4a8a3a), Hex(0x55963f), Hex(0x4a7f38) };
+	const FLinearColor Grass[3] = { FLinearColor(.034f, .088f, .018f), FLinearColor(.047f, .112f, .025f), FLinearColor(.034f, .074f, .018f) };
+	bool bCloth = false;
 	for (int32 S = 0; S < 3; S++)
 	{
+		if (Cloth(P, S, Sec[S], Grass[S], 0.8)) { bCloth = true; continue; }
 		P->CreateMeshSection_LinearColor(S, Sec[S].V, Sec[S].T, Sec[S].N, Sec[S].UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
 		P->SetMaterial(S, Mat(Colours[S]));
 	}
 	// the meadow beyond, out to the horizon
-	const FVector Mid = W((GridX0 + GridX1) / 2, -0.07, (GridZ0 + GridZ1) / 2);
-	Box(Mid, FVector(600000, 600000, 10), FRotator::ZeroRotator, Hex(0x4a8a35));
+	// (ours: turf for 300 m round, and the plain slab well under it: right under, it shaded the woods' floor black)
+	if (bCloth)
+	{
+		FMeshOut M;
+		// (round the lawn's own ground, not under it: the ponds are lower)
+		auto Fill = [&](double FX0, double FX1, double FZ0, double FZ1) {
+			const int32 NX = FMath::CeilToInt32((FX1 - FX0) / 20), NZ = FMath::CeilToInt32((FZ1 - FZ0) / 20);
+			const double DX = (FX1 - FX0) / NX, DZ = (FZ1 - FZ0) / NZ;
+			for (int32 J = 0; J < NZ; J++)
+				for (int32 I = 0; I < NX; I++)
+				{
+					const double A = FX0 + I * DX, B = A + DX, C = FZ0 + J * DZ, D = C + DZ;
+					M.Quad(W(A, -0.02, C), W(B, -0.02, C), W(B, -0.02, D), W(A, -0.02, D), FVector::UpVector);
+				}
+		};
+		const double In = 0.5;   // (a little under its edge)
+		Fill(GridX0 - 300, GridX1 + 300, GridZ0 - 300, GridZ0 + In);
+		Fill(GridX0 - 300, GridX1 + 300, GridZ1 - In, GridZ1 + 300);
+		Fill(GridX0 - 300, GridX0 + In, GridZ0 + In, GridZ1 - In);
+		Fill(GridX1 - In, GridX1 + 300, GridZ0 + In, GridZ1 - In);
+		UProceduralMeshComponent* Round = NewProc();
+		Cloth(Round, 0, M, Grass[2], 0.8);
+		Round->SetCastShadow(false);
+	}
+	const FVector Mid = W((GridX0 + GridX1) / 2, bCloth ? -1.5 : -0.07, (GridZ0 + GridZ1) / 2);
+	Box(Mid, FVector(600000, 600000, 10), FRotator::ZeroRotator, bCloth ? Grass[2] * 0.85f : Hex(0x4a8a35));
 }
 
 // The felt: each lane cut into 10 cm squares (clipped to its outline), every corner on the ground,
@@ -101,8 +186,11 @@ void AOTGMiniGolf::BuildLanes()
 				for (int32 k = 0; k + 2 < Tris.Num(); k += 3) M.Tri(Ids[Tris[k]], Ids[Tris[k + 1]], Ids[Tris[k + 2]], FVector::UpVector);
 			}
 	}
-	P->CreateMeshSection_LinearColor(0, M.V, M.T, M.N, M.UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
-	P->SetMaterial(0, Mat(Felt));
+	if (!Cloth(P, 0, M, FLinearColor(.018f, .090f, .030f), 2))
+	{
+		P->CreateMeshSection_LinearColor(0, M.V, M.T, M.N, M.UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		P->SetMaterial(0, Mat(Felt));
+	}
 	P->SetCastShadow(false);
 }
 
@@ -132,6 +220,7 @@ void AOTGMiniGolf::BuildBoards()
 				// (each side's first and last piece reach past the corner to meet the next side)
 				const double L = (B - A).Size() + Ext * 100;
 				const FVector Mid = (A + B) / 2;
+				if (Put(TEXT("Board"), Mid, Q, H.Colour, FVector(L / 100, 1, 1))) continue;
 				Boards->AddInstance(FTransform(Q, Mid + Up * ((WallUp - WallDown) / 2 * 100), FVector(L / 100, WallT, WallUp + WallDown)), true);
 				Caps->AddInstance(FTransform(Q, Mid + Up * (WallUp * 100 + 0.6), FVector(L / 100, WallT + 0.012, 0.012)), true);
 			}
@@ -141,6 +230,7 @@ void AOTGMiniGolf::BuildBoards()
 		{
 			const P2 A = H.Abs(Q);
 			const FVector G = W(A.X, HeightAt(A.X, A.Y), A.Y);
+			if (Put(TEXT("Post"), G, FQuat::Identity, H.Colour)) continue;
 			PostIsm->AddInstance(FTransform(FQuat::Identity, G + FVector(0, 0, 7), FVector(0.12, 0.12, 0.24)), true);
 			Band->AddInstance(FTransform(FQuat::Identity, G + FVector(0, 0, 12), FVector(0.124, 0.124, 0.06)), true);
 		}
@@ -161,6 +251,7 @@ void AOTGMiniGolf::BuildBoards()
 			for (const FLaneEdge& E : Edges(A))
 				M.Quad(W(E.A.X, Y0, E.A.Y), W(E.B.X, Y0, E.B.Y), W(E.B.X, Y1, E.B.Y), W(E.A.X, Y1, E.A.Y), FVector(E.N.X, -E.N.Y, 0));
 			UProceduralMeshComponent* P = NewProc();
+			if (Cloth(P, 0, M, H.Colour, 1, 0)) continue;
 			P->CreateMeshSection_LinearColor(0, M.V, M.T, M.N, M.UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
 			P->SetMaterial(0, Mat(H.Colour));
 		}
@@ -177,16 +268,23 @@ void AOTGMiniGolf::Sign(double X, double Z, double FaceX, double FaceZ, const TA
 	const FRotator Rot(0, To.Rotation().Yaw, 0);
 	const FVector Fwd = Rot.Vector(), Side = FRotationMatrix(Rot).GetUnitAxis(EAxis::Y);
 	const FLinearColor Wood = Hex(0x6b4a2e), Board = Hex(0xf6f3ea);
+	// (the Big Splash signs, a hole's and the big one: their stripe's across the top of the board, and the words go on the cream)
+	const bool bBig = Wm > 2;
+	const bool bOurs = Put(bBig ? TEXT("Welcome") : TEXT("Sign"), Base, Rot.Quaternion(), Stripe);
+	const double Top = bBig ? 262 : 82, High = bBig ? 116 : 41, Wide = bBig ? 380 : 63;
 	for (const double S : { -1.0, 1.0 })
-		Box(Base + Side * (S * Wm * 40) + FVector(0, 0, (Lift + Hm * 0.5) * 50), FVector(5, 5, (Lift + Hm * 0.5) * 100), Rot, Wood);
+		if (!bOurs) Box(Base + Side * (S * Wm * 40) + FVector(0, 0, (Lift + Hm * 0.5) * 50), FVector(5, 5, (Lift + Hm * 0.5) * 100), Rot, Wood);
 	const FVector Centre = Base + FVector(0, 0, (Lift + Hm / 2) * 100);
-	Box(Centre, FVector(4, Wm * 100, Hm * 100), Rot, Board);
-	Box(Centre + FVector(0, 0, Hm * 50 - 4), FVector(4.6, Wm * 100 + 1, 8), Rot, Stripe);
+	if (!bOurs) Box(Centre, FVector(4, Wm * 100, Hm * 100), Rot, Board);
+	if (!bOurs) Box(Centre + FVector(0, 0, Hm * 50 - 4), FVector(4.6, Wm * 100 + 1, 8), Rot, Stripe);
 	const double Big = Hm * 100 * (Lines.Num() > 2 ? 0.34 : 0.4), Small = Big * 0.5;
 	double Y = Hm * 50 - 10;
+	double Down = Top;
 	for (int32 i = 0; i < Lines.Num(); i++)
 	{
-		const double Size = i == 0 ? Big : Small;
+		// (ours: as big as fits across and down)
+		double Size = i == 0 ? Big : Small;
+		if (bOurs) Size = FMath::Min(i == 0 ? High * (Lines.Num() > 2 ? 0.44 : 0.55) : High * (Lines.Num() > 2 ? 0.23 : 0.26), Wide / (0.56 * FMath::Max(1, Lines[i].Len())));
 		UTextRenderComponent* T = NewObject<UTextRenderComponent>(this);
 		T->SetupAttachment(RootComponent);
 		T->SetText(FText::FromString(Lines[i]));
@@ -195,9 +293,10 @@ void AOTGMiniGolf::Sign(double X, double Z, double FaceX, double FaceZ, const TA
 		T->SetWorldSize(Size);
 		T->SetTextRenderColor(FColor(40, 40, 44));
 		T->SetCastShadow(false);
-		T->SetRelativeLocationAndRotation(Centre + Fwd * 2.6 + FVector(0, 0, Y), Rot);
+		T->SetRelativeLocationAndRotation(bOurs ? Base + Fwd * (bBig ? 4.9 : 2.5) + FVector(0, 0, Down) : Centre + Fwd * 2.6 + FVector(0, 0, Y), Rot);
 		T->RegisterComponent();
 		Y -= Size * 1.05;
+		Down -= Size * 1.06;
 	}
 }
 
@@ -208,7 +307,8 @@ void AOTGMiniGolf::BuildFeatures()
 	{
 		const FMiniHole& H = All[i];
 		// the tee mat
-		Box(W(H.At.X, HeightAt(H.At.X, H.At.Y) + 0.0045, H.At.Y - 0.05), FVector(50, 34, 0.3), FRotator::ZeroRotator, Hex(0x2b2d2f));
+		if (!Put(TEXT("TeeMat"), W(H.At.X, HeightAt(H.At.X, H.At.Y) + 0.004, H.At.Y - 0.05), ToPlayer, FLinearColor::Black, FVector(1, 1, 0.35)))
+			Box(W(H.At.X, HeightAt(H.At.X, H.At.Y) + 0.0045, H.At.Y - 0.05), FVector(50, 34, 0.3), FRotator::ZeroRotator, Hex(0x2b2d2f));
 		// the hole's sign beside the lane, facing the tee
 		const double SX = H.Min.X - 0.9, SZ = H.At.Y + 1.4;
 		Sign(SX, SZ, H.At.X, H.At.Y - 2.6, { FString::FromInt(i + 1), H.Name, FString::Printf(TEXT("Par %d"), H.Par) }, 0.72, 0.5, 0.4, H.Colour);
@@ -221,9 +321,14 @@ void AOTGMiniGolf::BuildFeatures()
 			for (int32 k = 0; k < 22; k++)
 			{
 				// (all round but where the lane comes in, from the south)
-				const double A = -PI + 0.6 + k * (2 * PI - 1.2) / 21, R = 2.12 + 0.06 * FMath::Sin(k * 2.3);
+				const double A = -PI + 0.6 + k * (2 * PI - 1.2) / 21, Wob = 0.06 * FMath::Sin(k * 2.3);
+				// (just outside the boards, however wide this one is)
+				double R = 1.2;
+				while (R < 5 && (InPoly(H.LaneAbs, C.X + FMath::Sin(A) * R, C.Y + FMath::Cos(A) * R) || NearEdge(H.LaneAbs, C.X + FMath::Sin(A) * R, C.Y + FMath::Cos(A) * R) < 0.2)) R += 0.02;
+				R += FMath::Abs(Wob);
 				const double X = C.X + FMath::Sin(A) * R, Z = C.Y + FMath::Cos(A) * R;
 				const double S = 0.16 + 0.07 * FMath::Abs(FMath::Sin(k * 1.7));
+				if (Put(FString::Printf(TEXT("Rock%d"), k % 3), W(X, HeightAt(X, Z) + S * 0.18, Z), FQuat(FVector::UpVector, k * 2.1), FLinearColor::Black, FVector(S * 7.6))) continue;
 				Shape(SphereMesh, W(X, HeightAt(X, Z) + S * 0.2, Z), FVector(S * 130, S * 110, S * 70), FRotator(0, k * 37, 0), Hex(k % 3 ? 0x5a5550 : 0x6e5f52));
 			}
 		}
@@ -234,23 +339,36 @@ void AOTGMiniGolf::BuildFeatures()
 			for (const FBox2D& B : R)
 			{
 				const P2 C = H.Abs(B.GetCenter()), S = B.GetSize();
+				if (Put(TEXT("Water"), W(C.X, -0.032 - 0.005, C.Y), FQuat::Identity, FLinearColor::Black, FVector(S.X, S.Y, 1))) continue;
 				Box(W(C.X, -0.032 - 0.005, C.Y), FVector(S.X * 100, S.Y * 100, 1), FRotator::ZeroRotator, Hex(0x2a6f9e));
 			}
 			// lily pads and the bridge: planks across, a beam each side
 			for (const P2& L : { P2(-0.75, 4.4), P2(-0.5, 5.6), P2(0.8, 4.3), P2(0.62, 5.75), P2(1.0, 5.1) })
 			{
 				const P2 A = H.Abs(L);
+				if (Put(L.X > 0.6 && L.X < 0.7 ? TEXT("Lotus") : TEXT("Lily"), W(A.X, -0.032, A.Y), FQuat(FVector::UpVector, L.X * 9 + L.Y))) continue;
 				Shape(CylinderMesh, W(A.X, -0.031, A.Y), FVector(16, 16, 0.6), FRotator::ZeroRotator, Hex(0x3f8a2f));
 			}
 			const P2 Pink = H.Abs(P2(0.62, 5.75));
-			Shape(SphereMesh, W(Pink.X, -0.02, Pink.Y), FVector(5, 5, 3), FRotator::ZeroRotator, Hex(0xf2a0c0));
+			const bool bOurs = FOTGScenery::Furniture(TEXT("MiniLotus")) != nullptr;
+			if (!bOurs) Shape(SphereMesh, W(Pink.X, -0.02, Pink.Y), FVector(5, 5, 3), FRotator::ZeroRotator, Hex(0xf2a0c0));
 			for (double Z = H.PondZ0 - 0.06; Z <= H.PondZ1 + 0.06; Z += 0.11)
 			{
 				const P2 A = H.Abs(P2(0, Z));
+				if (Put(TEXT("Plank"), W(A.X, 0, A.Y), ToPlayer, FLinearColor::Black, FVector(1, H.Bridge * 2 + 0.08, 1))) continue;
 				Box(W(A.X, 0.0025, A.Y), FVector(H.Bridge * 200 + 8, 9, 0.6), FRotator::ZeroRotator, Hex(0x9a6a3e));
 			}
 			for (const double S : { -1.0, 1.0 })
 			{
+				// (a rope rail each side, on the beam)
+				const double Long = H.PondZ1 - H.PondZ0 + 0.1;
+				const int32 Bays = FMath::Max(1, FMath::RoundToInt32(Long / 0.8));
+				for (int32 b = 0; b < Bays && bOurs; b++)
+				{
+					const P2 A = H.Abs(P2(S * (H.Bridge + 0.055), H.PondZ0 - 0.05 + (b + 0.5) * Long / Bays));
+					Put(TEXT("BridgeRail"), W(A.X, 0, A.Y), ToPlayer, FLinearColor::Black, FVector(Long / Bays / 0.8, 1, 1));
+				}
+				if (bOurs) continue;
 				const P2 A = H.Abs(P2(S * (H.Bridge + 0.03), (H.PondZ0 + H.PondZ1) / 2));
 				Box(W(A.X, -0.01, A.Y), FVector(4, (H.PondZ1 - H.PondZ0 + 0.2) * 100, 3), FRotator::ZeroRotator, Hex(0x6b4a2e));
 			}
@@ -270,12 +388,22 @@ void AOTGMiniGolf::BuildFeatures()
 	};
 	for (const P2& B : Beds)
 	{
-		if (Clear(B.X, B.Y, 1.5)) Soil->AddInstance(FTransform(FQuat::Identity, W(B.X, HeightAt(B.X, B.Y), B.Y), FVector(2.6, 2.0, 0.03)), true);
+		const bool bBed = Clear(B.X, B.Y, 1.5);
+		const bool bOurs = FOTGScenery::Furniture(TEXT("MiniFlower")) != nullptr;
+		if (bBed && !Put(TEXT("Bed"), W(B.X, HeightAt(B.X, B.Y), B.Y), FQuat::Identity)) Soil->AddInstance(FTransform(FQuat::Identity, W(B.X, HeightAt(B.X, B.Y), B.Y), FVector(2.6, 2.0, 0.03)), true);
 		for (int32 k = 0; k < 70; k++)
 		{
 			const double A = Rnd() * 2 * PI, R = FMath::Sqrt(Rnd()) * 1.1, X = B.X + FMath::Cos(A) * R * 1.3, Z = B.Y + FMath::Sin(A) * R, C = Rnd();
 			if (!Clear(X, Z, 0.45)) continue;
 			const double Y = HeightAt(X, Z);
+			// (planted a colour at a time, in drifts; no closer to the stones than their leaves)
+			if (bOurs)
+			{
+				if (R > 0.95 || (!bBed && k % 2)) continue;
+				const int32 Drift = int32(FMath::Frac((A / (2 * PI) + B.X * 0.37 + B.Y * 0.21) + 10) * 3) * 2 + (k % 7 == 0 ? 1 : 0);
+				Put(TEXT("Flower"), W(X, Y + (bBed ? 0.05 * (1 - R * 0.6) : 0), Z), FQuat(FVector::UpVector, A * 5), Blooms[(Drift + int32(FMath::Abs(B.X))) % 6], FVector(0.85 + C * 0.4));
+				continue;
+			}
 			Bush->AddInstance(FTransform(FQuat::Identity, W(X, Y + 0.06, Z), FVector(0.26, 0.26, 0.21)), true);
 			Ism(SphereMesh, Blooms[FMath::Min(5, int32(C * 6))])->AddInstance(FTransform(FQuat::Identity, W(X + (C - 0.5) * 0.08, Y + 0.17, Z + (C - 0.5) * 0.06), FVector(0.1)), true);
 		}
@@ -289,10 +417,13 @@ void AOTGMiniGolf::BuildWindmill(int32 Index)
 	const FMiniHole& H = Holes()[Index];
 	const double CX = H.At.X, Z0 = H.At.Y + H.MillZ, Z1 = Z0 + H.MillDepth, ZM = (Z0 + Z1) / 2, Half = H.MillHalf, HT = 1.5;
 	const double Y = HeightAt(CX, ZM) - 0.02;
+	const bool bOurs = Put(TEXT("Mill"), W(CX, HeightAt(CX, ZM), ZM), ToPlayer, FLinearColor(.055f, .16f, .30f), FVector(H.MillDepth / 1.6, 1, 1));
 	const FLinearColor Wall = Hex(0x5d8fbf), Trim = Hex(0x7a4a2a), Roof = Hex(0xb8402e), Glass = Hex(0x2d4a66), Cream = Hex(0xf6f3ea);
 	auto Block = [&](double X0, double X1, double Y0, double Y1, const FLinearColor& C) {
 		Box(W(CX + (X0 + X1) / 2, Y + (Y0 + Y1) / 2, ZM), FVector((X1 - X0) * 100, H.MillDepth * 100, (Y1 - Y0) * 100), FRotator::ZeroRotator, C);
 	};
+	if (!bOurs)
+	{
 	Block(-0.9, -Half, 0, HT, Wall);
 	Block(Half, 0.9, 0, HT, Wall);
 	Block(-Half, Half, 0.26, HT, Wall);
@@ -308,6 +439,7 @@ void AOTGMiniGolf::BuildWindmill(int32 Index)
 		Box(W(CX + S * 0.5, Y + 0.95, Z0 - 0.008), FVector(32, 1, 4), FRotator::ZeroRotator, Cream);
 		Box(W(CX + S * 0.5, Y + 0.95, Z1 + 0.005), FVector(28, 2, 32), FRotator::ZeroRotator, Glass);
 	}
+	}
 	// the sails: a hub on the front, each sail reaching to just off the lane
 	const double HubY = HeightAt(CX, Z0) + 0.985;
 	USceneComponent* Pivot = NewObject<USceneComponent>(this);
@@ -316,6 +448,24 @@ void AOTGMiniGolf::BuildWindmill(int32 Index)
 	Pivot->SetRelativeLocation(W(CX, HubY, Z0 - 0.1));
 	Pivot->RegisterComponent();
 	Sails.Add(Pivot);
+	if (bOurs)
+	{
+		for (const TCHAR* Name : { TEXT("MiniSail"), TEXT("MiniHub") })
+		{
+			UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+			C->SetStaticMesh(FOTGScenery::Furniture(Name));
+			C->SetNumCustomDataFloats(6);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetupAttachment(Pivot);
+			C->RegisterComponent();
+			TArray<FTransform> Xfs;
+			for (int32 k = 0; k < (C->GetStaticMesh() == FOTGScenery::Furniture(TEXT("MiniSail")) ? 4 : 1); k++) Xfs.Add(FTransform(FQuat(FVector::YAxisVector, k * HALF_PI) * ToPlayer));
+			C->AddInstances(Xfs, false, false);
+			FOTGScenery::DressFurniture(C, FLinearColor(.117f, .054f, .023f), FLinearColor(.45f, .035f, .022f));
+		}
+		return;
+	}
 	for (int32 k = 0; k < 4; k++)
 	{
 		USceneComponent* Arm = NewObject<USceneComponent>(this);
@@ -336,6 +486,15 @@ void AOTGMiniGolf::BuildTunnel(int32 Index)
 	const FMiniHole& H = Holes()[Index];
 	const double CX = H.At.X, Z0 = H.At.Y + H.TunZ0, Z1 = H.At.Y + H.TunZ1, Outer = 0.82, Inner = 0.72;
 	const double Y0 = HeightAt(CX, Z0) - 0.04;
+	// (ours: a stone mouth each end, 30 cm deep, and the barrel between them in lengths of about 40)
+	if (Put(TEXT("Portal"), W(CX, Y0, Z0), ToPlayer))
+	{
+		Put(TEXT("Portal"), W(CX, Y0, Z1), ToPlayer.Inverse());
+		const double Long = Z1 - Z0 - 0.6;
+		const int32 K = FMath::Max(1, FMath::RoundToInt32(Long / 0.4));
+		for (int32 k = 0; k < K; k++) Put(TEXT("Barrel"), W(CX, Y0, Z0 + 0.3 + k * Long / K), ToPlayer, FLinearColor::Black, FVector(Long / K / 0.4, 1, 1));
+		return;
+	}
 	FMeshOut M;
 	const int32 N = 24;
 	auto P = [&](double R, int32 k, double Z) { const double A = PI * k / N; return W(CX + R * FMath::Cos(A), Y0 + R * FMath::Sin(A), Z); };
@@ -375,6 +534,8 @@ void AOTGMiniGolf::BuildSurroundings()
 		{
 			const P2 P = A + (B - A) * (double(k) / N);
 			if (s == 0 && FMath::Abs(P.X - GateX) < 1.6) continue;   // (the gate)
+			// (ours faces out +X; a post every tenth)
+			if (Put(k % 10 ? TEXT("Picket") : TEXT("FencePost"), W(P.X, HeightAt(P.X, P.Y), P.Y), Q * ToPlayer)) continue;
 			Pickets->AddInstance(FTransform(Q, W(P.X, HeightAt(P.X, P.Y) + 0.33, P.Y), FVector(0.07, 0.025, 0.75)), true);
 		}
 		// two rails behind the pickets
@@ -382,6 +543,7 @@ void AOTGMiniGolf::BuildSurroundings()
 			const P2 Q0 = A + (B - A) * X0, Q1 = A + (B - A) * X1, M = (Q0 + Q1) / 2;
 			const double L = (Q1 - Q0).Size() * 100;
 			for (const double H : { 0.18, 0.52 })
+				if (!Put(TEXT("Rail"), W(M.X, HeightAt(M.X, M.Y) + H, M.Y) + (bAlongX ? FVector(0, (s == 0 ? -1 : 1) * 2.4, 0) : FVector((s == 1 ? -1 : 1) * 2.4, 0, 0)), Q, FLinearColor::Black, FVector(L / 100, 1, 1)))
 				Pickets->AddInstance(FTransform(Q, W(M.X, HeightAt(M.X, M.Y) + H, M.Y) + (bAlongX ? FVector(0, (s == 0 ? -1 : 1) * 2.5, 0) : FVector((s == 1 ? 1 : -1) * 2.5, 0, 0)),
 					FVector(L / 100, 0.025, 0.05)), true);   // (Q turns it along the side)
 		};
@@ -393,7 +555,7 @@ void AOTGMiniGolf::BuildSurroundings()
 		else Rail(0, 1);
 	}
 	// gate posts with a sign over the way in
-	for (const double S : { -1.0, 1.0 }) Box(W(GateX + S * 1.65, 0.6, LawnMin.Y), FVector(12, 12, 120), FRotator::ZeroRotator, Paint);
+	for (const double S : { -1.0, 1.0 }) if (!Put(TEXT("GatePost"), W(GateX + S * 1.65, HeightAt(GateX + S * 1.65, LawnMin.Y), LawnMin.Y), ToPlayer)) Box(W(GateX + S * 1.65, 0.6, LawnMin.Y), FVector(12, 12, 120), FRotator::ZeroRotator, Paint);
 	// (and the course's name, big, over the far fence: seen down every hole)
 	Sign(GateX, LawnMax.Y + 1.6, GateX, LawnMin.Y, { TEXT("PUTT-PUTT"), TEXT("Nine holes  ·  Big Splash Golf") }, 4.2, 1.4, 1.4, Hex(0xd84a3a));
 
@@ -430,11 +592,27 @@ void AOTGMiniGolf::BuildSurroundings()
 			C->AddInstance(FTransform(FQuat::Identity, Base + FVector(FMath::Cos(A) * R * 55, FMath::Sin(A) * R * 55, (Ht - R * (1.1 + Rnd() * 0.5)) * 100), FVector(R * 2 * S)), true);
 		}
 	};
+	bool bReal = false;
 	const P2 Centre((LawnMin.X + LawnMax.X) / 2, (LawnMin.Y + LawnMax.Y) / 2);
 	auto OutOfLawn = [](double X, double Z) { return FMath::Max(FMath::Max(LawnMin.X - X, X - LawnMax.X), FMath::Max(LawnMin.Y - Z, Z - LawnMax.Y)); };
+	// the courses' own trees, where the game has them: not as many, and standing a little further back, for their wider crowns
+	{
+		TArray<FOTGCourseTrees::FPlain> Real;
+		uint32 Was = Seed;
+		for (int32 k = 0; k < 1100; k++)
+		{
+			const double X = Centre.X + (Rnd() * 2 - 1) * 75, Z = Centre.Y + (Rnd() * 2 - 1) * 80, D = OutOfLawn(X, Z), Ht = 7 + Rnd() * 8 + FMath::Min(D, 20.0) * 0.3;
+			const bool bFir = Rnd() < 0.3;
+			if (D < 5 || (Z < LawnMin.Y && Z > LawnMin.Y - 12 && D < 12)) continue;
+			if (Rnd() > (D < 14 ? 0.40 : 0.34 * (1 - Smooth(30, 60, D)))) continue;
+			Real.Add({ W(X, HeightAt(X, Z), Z), Ht * 100, bFir });
+		}
+		bReal = FOTGCourseTrees::Plant(this, Real);
+		Seed = Was;
+	}
 	// (close round the fence, thinning out; none just in front of the way in, where the cameras are
 	// for the first holes)
-	for (int32 k = 0; k < 1400; k++)
+	for (int32 k = 0; k < 1400 && !bReal; k++)
 	{
 		const double X = Centre.X + (Rnd() * 2 - 1) * 75, Z = Centre.Y + (Rnd() * 2 - 1) * 80, D = OutOfLawn(X, Z);
 		if (D < 3 || (Z < LawnMin.Y && Z > LawnMin.Y - 12 && D < 12)) continue;
@@ -446,6 +624,6 @@ void AOTGMiniGolf::BuildSurroundings()
 	{
 		const double A = k / 14.0 * 2 * PI + Rnd() * 0.3, D = 260 + Rnd() * 160, R = 90 + Rnd() * 120;
 		const double X = Centre.X + FMath::Cos(A) * D, Z = Centre.Y + FMath::Sin(A) * D;
-		Shape(SphereMesh, W(X, -R * 0.15, Z), FVector(R * 200, R * 170, R * 55), FRotator(0, Rnd() * 90, 0), k & 1 ? Hex(0x4b7f3a) : Hex(0x557f42));
+		Shape(SphereMesh, W(X, -R * 0.15, Z), FVector(R * 200, R * 170, R * 55), FRotator(0, Rnd() * 90, 0), bReal ? (k & 1 ? FLinearColor(.020f, .042f, .016f) : FLinearColor(.026f, .050f, .019f)) : k & 1 ? Hex(0x4b7f3a) : Hex(0x557f42));
 	}
 }

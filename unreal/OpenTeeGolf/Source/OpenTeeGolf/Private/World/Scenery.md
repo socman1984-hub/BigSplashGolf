@@ -47,7 +47,8 @@ changes remain active. The driving range and Simple mode skip the survey.
   paths. Tee signs show hole and par. Posts are red at 100 yards, cream at
   150 and blue at 200, measured horizontally to the green centre. Steep
   sites, trees, other objects or maintained turf can suppress a placement.
-  Rakes follow bunker contours. Parked carts use the existing Kerbside pack.
+  Rakes follow bunker contours. Parked carts are our own (SM_BS_GolfCart, unreal/make_cars.py):
+  by some tees, and a row at the path or car park beside the clubhouse.
   Wooden bridges from the bridge designer have weathered boards and capped
   posts. Their layout, rail settings and collision remain under designer control.
 
@@ -139,3 +140,7 @@ calm weather and automatic sun direction. Run
 bunkers and along the cart path. They should have no stepped dark patches.
 The sun uses mapped tree shadows and passing cloud shade. Its screen-space
 contact trace stays off because it mistakes distant turf for an occluder.
+  The signs, benches, ball washers, bins, rakes, posts and tee markers are the
+  Big Splash set (SM_BS_*, design/course-furniture, unreal/make_furniture.py),
+  tinted per instance with the region's timber and paint. Without the set, or
+  with `-oldfurniture`, the plain shapes are drawn instead.

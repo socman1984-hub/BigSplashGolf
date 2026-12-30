@@ -17,6 +17,11 @@ struct FOTGScenery
 	explicit FOTGScenery(AOTGRuntimeCourse& In) : Course(In) {}
 	static TSharedPtr<FOTGScenery> Survey(AOTGRuntimeCourse& Course,const otg::FPicture& Photo);
 	static UStaticMesh* TeeMarker(AOTGRuntimeCourse* Owner,FLinearColor Colour);
+	static void PaintMarkers(AOTGRuntimeCourse* Owner,class UInstancedStaticMeshComponent* Group,FLinearColor Colour);
+	TPair<FLinearColor,FLinearColor> FurnitureColours() const;
+	// The Big Splash set's meshes (SM_BS_<Name>; null without them) and their two colours, for the range and the putt-putt.
+	static UStaticMesh* Furniture(const FString& Name);
+	static void DressFurniture(class UInstancedStaticMeshComponent* Group,FLinearColor Timber=FLinearColor(.117f,.054f,.023f),FLinearColor Enamel=FLinearColor(.011f,.047f,.035f));
 	void Build();
 	void Replant();
 	void Tick(float Dt);
@@ -56,6 +61,7 @@ private:
 	FVector Ground(V2 P) const;
 	void Amenities();
 	void Forest();
+	void ClubhouseRow(TArray<TPair<V2,V2>>& Out) const;
 	void RegionalPlanting();
 	void Wildlife();
 	UStaticMeshComponent* Model(const otg::FGlbMesh& G,bool RootBark=false);

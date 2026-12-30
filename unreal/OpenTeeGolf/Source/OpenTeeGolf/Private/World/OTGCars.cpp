@@ -1,12 +1,14 @@
 // The parked cars: the web export's are plain boxes (props_car.glb), which the game no longer draws.
 // Each car's collision box (play.json's solids: a 4-cornered footprint 4.6-4.8 m long, 1.45 or
-// 1.75 m high - scene.js addCars) says where it stands and which way it points, and a car from a
-// car pack stands there instead: any static mesh in the game's content under a folder with "car" or
-// "vehicle" in its path, car sized (3-6.5 m long). No pack: no cars, and their collision boxes go too
-// (a ball bounced off nothing). -boxcars: the export's boxes as before.
-// The pack in the game's content: Kerbside Cars (Content/KerbsideCars, copied from the pack's own
-// project). Its one car material takes each car's paint as per-instance custom data - linear RGB,
-// metallic, rim darkness - so each car gets a colour from a car park's usual mix.
+// 1.75 m high - scene.js addCars) says where it stands and which way it points, and one of our own cars
+// stands there instead: the Big Splash cars (Content/BigSplashCars, unreal/make_cars.py), how many of
+// each in Models. Each takes its paint as per-instance custom data - linear RGB, metallic, rim
+// darkness - so it gets a colour from a car park's usual mix.
+// Without them (a copy of the project with no BigSplashCars folder): any car pack in the game's content,
+// static meshes under a folder with "car" or "vehicle" in its path, car sized (3-6.5 m long). The one
+// there was, Kerbside Cars, is no longer cooked. No pack either: no
+// cars, and their collision boxes go too (a ball bounced off nothing). -boxcars: the export's boxes as
+// before. -oldcars: the pack's cars, to compare.
 
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
@@ -80,9 +82,28 @@ namespace
 {
 	struct FCarSpot { FVector2D At; double Yaw = 0; double Bottom = 0; double Length = 0; };   // (glb frame, metres; yaw: its long axis from +X towards +Z)
 
-	// The car pack's cars: static meshes under a car or vehicle folder, car sized
-	TArray<UStaticMesh*> PackCars()
+	// Our cars, and how many of every dozen are each
+	struct FModel { const TCHAR* Name; int32 Share; };
+	const FModel Models[] = {
+		{ TEXT("Sedan"), 2 }, { TEXT("SUV"), 3 }, { TEXT("Hatchback"), 1 }, { TEXT("Pickup"), 1 }, { TEXT("Minivan"), 1 },
+		{ TEXT("Van"), 1 }, { TEXT("Coupe"), 1 }, { TEXT("Roadster"), 1 }, { TEXT("Supercar"), 1 },
+	};
+
+	TArray<UStaticMesh*> OurCars()
 	{
+		TArray<UStaticMesh*> Out;
+		if (FParse::Param(FCommandLine::Get(), TEXT("oldcars"))) return Out;
+		for (const FModel& C : Models)
+			if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/BigSplashCars/Meshes/SM_BS_%s.SM_BS_%s"), C.Name, C.Name), nullptr, LOAD_NoWarn | LOAD_Quiet))
+				for (int32 k = 0; k < C.Share; k++) Out.Add(M);
+		return Out;
+	}
+
+	// Ours, or else a car pack's: static meshes under a car or vehicle folder, car sized
+	TArray<UStaticMesh*> ParkedCars()
+	{
+		const TArray<UStaticMesh*> Ours = OurCars();
+		if (Ours.Num()) return Ours;
 		TArray<FAssetData> All;
 		IAssetRegistry& AR = FAssetRegistryModule::GetRegistry();
 		if (AR.IsLoadingAssets()) AR.WaitForCompletion();   // (uncooked: still scanning at start-up)
@@ -97,6 +118,7 @@ namespace
 			const FString Path = A.PackagePath.ToString();
 			if (!Path.Contains(TEXT("car"), ESearchCase::IgnoreCase) && !Path.Contains(TEXT("vehicle"), ESearchCase::IgnoreCase)) continue;
 			if (Path.Contains(TEXT("/Courses/"))) continue;
+			if (Path.StartsWith(TEXT("/Game/BigSplashCars"))) continue;   // (ours. Its Drive folder is a car in pieces)
 			const FString Name = A.AssetName.ToString();
 			// (not a wheel, door or interior on its own)
 			if (Name.Contains(TEXT("wheel"), ESearchCase::IgnoreCase) || Name.Contains(TEXT("tire"), ESearchCase::IgnoreCase) || Name.Contains(TEXT("door"), ESearchCase::IgnoreCase)) continue;
@@ -308,7 +330,7 @@ void FOTGCourseProps::BuildParking(otg::FGlbMesh& Mesh, otg::FGlbMesh& Asphalt, 
 		else if (Mark) DrawBayLines(Lines, bExport);
 	}
 	if (Spots.IsEmpty()) return;
-	const TArray<UStaticMesh*> Pack = PackCars();
+	const TArray<UStaticMesh*> Pack = ParkedCars();
 	if (!Pack.Num())
 	{
 		// no cars, and none of their collision boxes
@@ -349,7 +371,10 @@ void FOTGCourseProps::BuildParking(otg::FGlbMesh& Mesh, otg::FGlbMesh& Asphalt, 
 		const FVector Up=FVector(-Slope.X,-Slope.Y,1.).GetSafeNormal();
 		const FQuat Rotation=FRotationMatrix::MakeFromZX(Up,FRotator(0,Yaw,0).Vector()).ToQuat();
 		const FBox Bounds=M->GetBoundingBox();
-		const double Scale=FMath::Min3(1.,S.Length*100./FMath::Max(Ext.X,Ext.Y),208./FMath::Min(Ext.X,Ext.Y));
+		// (ours are their true size, as far as a bay 5.2 m by 2.6 m has room: a pickup is longer than a sedan)
+		const bool bOurs=M->GetPathName().StartsWith(TEXT("/Game/BigSplashCars"));
+		const double RoomL=bOurs ? FMath::Max(S.Length*100.,520.) : S.Length*100., RoomW=bOurs ? 228. : 208.;
+		const double Scale=FMath::Min3(1.,RoomL/FMath::Max(Ext.X,Ext.Y),RoomW/FMath::Min(Ext.X,Ext.Y));
 		const FVector Pivot(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Min.Z);
 		const FVector Base=Course->Data->LevelOrigin+FVector(S.At,(A+B+C+D)*.25)*100.-Rotation.RotateVector(Pivot*Scale);
 		const int32 Inst=H->AddInstance(FTransform(Rotation,Base,FVector(Scale)),true);
