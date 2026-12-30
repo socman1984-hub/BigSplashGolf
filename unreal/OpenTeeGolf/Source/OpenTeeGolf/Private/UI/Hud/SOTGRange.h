@@ -1,8 +1,7 @@
 // The driving range's panel (on the right of the HUD, where the minimap is on a course): the last
 // shot's numbers - carry, total, offline, apex, ball speed, launch, direction, spin and its axis -
 // and the club in hand's recent shots, newest first, with their averages (or, the coach on, the coach's
-// part: SOTGCoach.h). In target practice, the game
-// on top: the shot, the target, the points so far, each shot's points and the best.
+// part: SOTGCoach.h). Practice games show a compact scorecard with the numbers under Details.
 
 #pragma once
 
@@ -10,6 +9,7 @@
 #include "Round/OTGRange.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SBorder;
 class SVerticalBox;
 
 class SOTGRangePanel : public SCompoundWidget
@@ -26,5 +26,11 @@ public:
 		const TSharedPtr<SWidget>& Coach = nullptr, bool bHideNumbers = false);
 
 private:
+	bool ShowGameScore(const FOTGTargetScore& Score);
+	FReply ToggleDetails();
+
+	TSharedPtr<SBorder> Frame;
+	TSharedPtr<SVerticalBox> Summary;
 	TSharedPtr<SVerticalBox> Body;
+	bool bShowDetails = false;
 };

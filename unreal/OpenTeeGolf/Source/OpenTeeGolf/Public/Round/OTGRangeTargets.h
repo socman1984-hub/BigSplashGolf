@@ -8,8 +8,8 @@
 //   the small ones worth most. A ball that comes down in the pond splashes in and is gone. A sunk one
 //   comes back for the next shot.
 //
-// The balloons and hoops are drawn from the engine's basic shapes, the boats and the pond's edge made
-// here (OTGPropMesh.h); none of them changes the ball's flight (otg physics, worked
+// Balloons and hoops use the engine's basic shapes. Boats come from Blender, with a procedural fallback.
+// The pond's edge uses OTGPropMesh.h. None of them changes the ball's flight (otg physics, worked
 // out before it flies): FlyBy, called each frame of the flight with where the ball's gone since the
 // last, finds what it's met. Positions are course metres.
 #pragma once

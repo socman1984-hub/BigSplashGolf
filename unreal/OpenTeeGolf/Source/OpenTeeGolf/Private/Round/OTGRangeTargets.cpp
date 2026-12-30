@@ -42,6 +42,7 @@ namespace
 	}
 
 	// ---------------------------------------------------------------- the boats
+	// Fallback for installations without the Blender boats. Same dimensions as boats.py.
 	// A sailing boat a metre long (scaled to its length), its waterline at 0, bow +X, cm: Size 0 a
 	// dinghy (one sail, the mast well forward), 1 a sloop (a jib too), 2 a cruiser (a cabin as well).
 	// Into Paint (the hull's outside, the mast, boom and wires) and Matt (deck, cabin, sails).
@@ -595,15 +596,24 @@ void AOTGRangeTargets::Respawn(int32 i)
 		It.Size = Size == 0 ? 0 : Size == 1 ? 1 : 2;
 		if (!It.Parts.Num())
 		{
-			// (a sailing boat made here: its painted hull and rig, then its deck, cabin and sails)
-			otg::propmesh::FMesh Hull, Rest;
-			MakeBoat(It.Size, BoatLooks[i % UE_ARRAY_COUNT(BoatLooks)], Hull, Rest);
-			UMaterialInterface* Paint = otg::propmesh::Paint();
-			UMaterialInterface* Matt = otg::propmesh::Matt();
-			if (!Paint) Paint = BaseMat;
-			if (!Matt) Matt = BaseMat;
-			It.Parts.Add(MeshPart(Hull.Make(this, Paint), Paint));
-			It.Parts.Add(MeshPart(Rest.Make(this, Matt), Matt));
+			// One Blender mesh per lane, in the same order as design/course-furniture/boats.py.
+			const FString Path = FString::Printf(TEXT("/Game/BigSplashFurniture/Meshes/SM_BS_Boat%d.SM_BS_Boat%d"), i, i);
+			if (UStaticMesh* Boat = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				It.Parts.Add(MeshPart(Boat, Boat->GetMaterial(0)));
+				UE_LOG(LogTemp, Display, TEXT("Boats: lane %d using %s"), i, *Boat->GetName());
+			}
+			else
+			{
+				otg::propmesh::FMesh Hull, Rest;
+				MakeBoat(It.Size, BoatLooks[i % UE_ARRAY_COUNT(BoatLooks)], Hull, Rest);
+				UMaterialInterface* Paint = otg::propmesh::Paint();
+				UMaterialInterface* Matt = otg::propmesh::Matt();
+				if (!Paint) Paint = BaseMat;
+				if (!Matt) Matt = BaseMat;
+				It.Parts.Add(MeshPart(Hull.Make(this, Paint), Paint));
+				It.Parts.Add(MeshPart(Rest.Make(this, Matt), Matt));
+			}
 		}
 	}
 	Place(i);

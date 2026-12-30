@@ -2,7 +2,7 @@
 # marker, on every course (OTGAmenities.cpp). Made whole by this script.
 # blender --background --factory-startup --python build_furniture.py -- <work folder> [--shots a,b] [--save f.blend] [--look links] [--game <folder>]
 # Front faces +X, up +Z, metres, the ground at z = 0; what goes in the ground is below it.
-# --set range (range.py): the driving range's bays instead; --set puttputt (puttputt.py): the putt-putt's things.
+# --set range, puttputt or boats: the driving range's bays, the putt-putt's things or Sink the boats.
 # --game writes <Piece>_<n>.fbx (n: 0 the whole one, 1-3 simpler) and wood.png, for unreal/make_furniture.py.
 import bpy, bmesh, sys, os, math
 import numpy as np
@@ -245,7 +245,14 @@ def make(name, lod=0):
     for k, (v, n, f, uv, t) in PARTS.items():
         o = len(V); V += v; N += n; F += [[i + o for i in q] for q in f]; UV += uv; m = MATS[k]; S += [k] * len(f); w = m[1] == 3; C_ += [([q * .72] * 3 if w else [1., 1., 1.] if m[1] == 1 else [min(1, c * q) for c in m[2]]) for q in t]; K += [(m[3], m[4], m[1])] * len(v)
     me = bpy.data.meshes.new(name); me.from_pydata(V, [], F); me.polygons.foreach_set('use_smooth', [True] * len(F)); me.normals_split_custom_set_from_vertices(N); ix = np.array([l.vertex_index for l in me.loops]); names = list(PARTS)
-    me.uv_layers.new(name='UVMap').data.foreach_set('uv', np.array(UV, np.float32)[ix].ravel()); C_ = np.array(C_); K = np.array(K, np.float32)
+    uv0 = np.array(UV, np.float32)[ix]
+    if opt('--set') == 'boats':
+        # Solid colours need no grain direction. Project along the dominant face
+        # normal so the little rigging end caps also have usable tangent space.
+        axes = np.argmax(np.abs([p.normal[:] for p in me.polygons]), axis=1)
+        axes = np.repeat(axes, [p.loop_total for p in me.polygons])
+        uv0 = np.take_along_axis(np.array(V, np.float32)[ix], (axes[:,None]+[1,2])%3, axis=1)
+    me.uv_layers.new(name='UVMap').data.foreach_set('uv', uv0.ravel()); C_ = np.array(C_); K = np.array(K, np.float32)
     if opt('--game'): C_ = C_ ** (1 / 2.2)
     else: C_ = C_ / .72
     me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', np.c_[C_, np.ones(len(C_))].astype(np.float32)[ix].ravel())
@@ -260,7 +267,7 @@ if opt('--game'):
     for name in PIECES:
         for lod in range(3 if name.startswith('Digit') else 4):
             o = make(name, lod); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
-            bpy.ops.export_scene.fbx(filepath=os.path.join(opt('--game'), f'{name}_{lod}.fbx'), use_selection=True, object_types={'MESH'}, mesh_smooth_type='OFF', use_triangles=True, colors_type='LINEAR', add_leaf_bones=False, bake_anim=False); bpy.data.objects.remove(o)
+            bpy.ops.export_scene.fbx(filepath=os.path.join(opt('--game'), f'{name}_{lod}.fbx'), use_selection=True, object_types={'MESH'}, mesh_smooth_type='FACE' if opt('--set') == 'boats' else 'OFF', use_triangles=True, colors_type='LINEAR', add_leaf_bones=False, bake_anim=False); bpy.data.objects.remove(o)
     print('GAME done'); sys.exit(0)
 
 # ---------------------------------------------------------------- pictures
@@ -281,6 +288,29 @@ gme = bpy.data.meshes.new('ground'); gme.from_pydata([(-60, -60, 0), (60, -60, 0
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.collection.objects.link(cam); sc.camera = cam
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 64; sc.cycles.use_denoising = True; sc.render.resolution_x, sc.render.resolution_y = 1280, 800; sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'
 def look(v): p, t, f = VIEWS[v]; cam.location = p; cam.data.lens = f; cam.rotation_euler = (Vector(t) - Vector(p)).to_track_quat('-Z', 'Y').to_euler()
+if opt('--set') == 'boats':
+    # The preview pond. The game already has its own water.
+    rp.color_ramp.elements[0].color = (.008, .047, .074, 1)
+    rp.color_ramp.elements[1].color = (.024, .14, .16, 1)
+    b.inputs['Roughness'].default_value = .20
+    ns.inputs['Scale'].default_value = 24
+    bump = nt.nodes.new('ShaderNodeBump')
+    bump.inputs['Distance'].default_value = .0028
+    nt.links.new(ns.outputs[0], bump.inputs['Height'])
+    nt.links.new(bump.outputs[0], b.inputs['Normal'])
+    sc.render.resolution_x, sc.render.resolution_y = 2100, 760
+    sc.cycles.samples = 24
+    gm.diffuse_color = (.024, .14, .16, 1)
+    for o in O.values():
+        for m in o.data.materials:
+            m.diffuse_color = (*MATS[m.name][2], 1)
+    for area in bpy.context.screen.areas:
+        if area.type == 'VIEW_3D':
+            view = area.spaces.active
+            view.shading.color_type = 'MATERIAL'
+            view.overlay.show_overlays = False
+            view.region_3d.view_perspective = 'CAMERA'
+            view.region_3d.view_camera_zoom = 14
 look(next(iter(VIEWS)))
 if opt('--save'): bpy.ops.wm.save_as_mainfile(filepath=opt('--save'), compress=True)
 if opt('--shots'):

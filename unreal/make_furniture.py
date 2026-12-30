@@ -3,7 +3,7 @@
 # <folder>: <Piece>_<n>.fbx, 0 the whole one, 3 the simplest, and wood.png). Run with no editor open:
 #   set OTG_FURNITURE=<that folder>, with logo.png in it too, then
 #   UnrealEditor-Cmd OpenTeeGolf.uproject -ExecutePythonScript=<this file, copied to a path without spaces, make_cars.py beside it> -unattended -nullrhi
-# (--set range, puttputt: the driving range's bays and the putt-putt's things, OTGRange.cpp and OTGMiniGolfBuild.cpp: any
+# (--set range, puttputt, boats: the driving range's bays, putt-putt and Sink the boats: any
 # of the sets' files may be in the folder, the others' assets stay as they are)
 # Front +X, up +Z, the ground at 0. Each one placed has six numbers of its own: the timber's colour and the enamel's.
 import os, glob, unreal
@@ -65,8 +65,14 @@ def badge():
 
 
 unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
-OF = {"M_BS_Furniture": furniture(), "M_BS_Badge": badge()}
-for first in sorted(glob.glob(os.path.join(FROM, "*_0.fbx"))):
+files = sorted(glob.glob(os.path.join(FROM, "*_0.fbx")))
+# A boat-only import uses the existing shared material and leaves the other props untouched.
+if files and all(os.path.basename(f).startswith("Boat") for f in files):
+    OF = {"M_BS_Furniture": unreal.load_asset(MATS + "/M_BS_Furniture")}
+    assert OF["M_BS_Furniture"], "Import the base furniture set first"
+else:
+    OF = {"M_BS_Furniture": furniture(), "M_BS_Badge": badge()}
+for first in files:
     name = "SM_BS_" + os.path.basename(first)[:-6]
     if EAL.does_asset_exist(MESHES + "/" + name):
         EAL.delete_asset(MESHES + "/" + name)
