@@ -290,6 +290,8 @@ private:
 	TSharedRef<SWidget> UpdateBar();
 	// The scenery (pakchunk1 on) missing from the installed game: every course would load bare, its
 	// trees plain shapes, with no turf or water. A bar on the menu says so (Download the scenery), and Start the round
+	FString PairGetting;                     // (the recorded commentators being downloaded: chosen once they're here)
+	void PairGet(const FString& Id, bool bStop);
 	// asks first: download it, or play the course bare (asked once a run)
 	TSharedRef<SWidget> SceneryBar();
 	TSharedRef<SWidget> NoSceneryWindow();

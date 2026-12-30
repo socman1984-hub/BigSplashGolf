@@ -49,6 +49,7 @@ import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progr
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
 import { commentaryScript, commentaryColour, commentaryTalk } from './lib/commentary.js';
 import { claudeNext, initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
+import { recordedGet, recordedOffers, recordedStop } from './lib/recorded.js';
 import { gameFolder } from './lib/gamefolder.js';
 import { findRunning, portOwner, openBrowser } from './lib/startup.js';
 const BUILDING_TYPE_IDS = new Set([...BUILDING_TYPES.map((t) => t.id), REMOVED]);
@@ -962,7 +963,7 @@ const httpServer = http.createServer(async (req, res) => {
     // (the caddie's voice: the game's question put into words, heard and spoken - lib/caddie.js)
     if (p === '/api/helper/caddie') {
       initCaddie(process.env.OTG_DATA_DIR || path.join(ROOT, 'data'));   // (the recorded voices are looked for there)
-      return json(res, await caddieStatus());
+      return json(res, { ...await caddieStatus(), pairOffers: recordedOffers() });
     }
     if (p.startsWith('/api/helper/caddie/') && req.method === 'POST') {
       const b = await readBody(req);
@@ -973,6 +974,8 @@ const httpServer = http.createServer(async (req, res) => {
         if (p === '/api/helper/caddie/say') return json(res, await caddieSay({ text: b.text, voice: b.voice, speed: b.speed, trim: b.trim === true }));
         if (p === '/api/helper/caddie/warm') return json(res, caddieWarm({ brain: b.brain, voice: b.voice === false ? false : typeof b.voice === 'string' ? b.voice : true }));
         if (p === '/api/helper/caddie/pull') return json(res, caddiePull(b.model));
+        // (two commentators recorded ahead of time, downloaded - or the download stopped: lib/recorded.js)
+        if (p === '/api/helper/caddie/pair') return json(res, b.stop === true ? recordedStop(String(b.id || '')) : recordedGet(String(b.id || '')));
       } catch (err) { return json(res, { error: err.message }, err.code >= 400 && err.code < 600 ? err.code : 500); }
     }
     // (the commentators' lines for what's just happened in the round: lib/commentary.js)

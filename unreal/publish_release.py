@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -121,6 +122,23 @@ def main():
         releases = json.loads(gh("release", "list", "--limit", "100", "--json", "tagName,isDraft,isPrerelease"))
     if any(r["tagName"] == tag and not r["isDraft"] for r in releases):
         sys.exit("%s is already on GitHub: raise the version in package.json for a new release" % tag)
+
+    # the commentators the game offers to download (lib/recorded.js) have to be up already, or its button finds nothing
+    with open(os.path.join(ROOT, "lib", "recorded.js"), encoding="utf-8") as fh:
+        offered = re.findall(r"size: (\d+), sha256: '\w+',\s+url: '(https://[^']+)'", fh.read())
+    if not offered:
+        sys.exit("lib/recorded.js: couldn't read which voices are offered (OFFERED)")
+    for size, url in offered:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=30) as r:
+                up = int(r.headers.get("Content-Length") or 0) == int(size)
+        except OSError:
+            up = False
+        if not up:
+            say = "The voices at %s aren't up, or aren't %s bytes: put them there first (unreal/README.md, Recorded commentators)" % (url, size)
+            if not dry:
+                sys.exit(say)
+            print("(%s)" % say)
 
     # what the earlier releases already hold (the newest Unreal one's file list)
     known = {}

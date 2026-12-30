@@ -27,6 +27,7 @@ Big Splash Golf is free software. The Unreal game (`unreal/`) is under the Mozil
 | [libvips](https://github.com/libvips/libvips), bundled in sharp's Windows build (`@img/sharp-win32-x64`) | LGPL-3.0-or-later |
 | [Kokoro.js](https://github.com/hexgrad/kokoro) 1.2 (the natural voices, `lib/voice.js`), with [phonemizer](https://github.com/xenova/phonemizer) 1.2 | Apache-2.0 |
 | The speech models, downloaded on first use: [Whisper base.en](https://huggingface.co/onnx-community/whisper-base.en) (OpenAI) and [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) (hexgrad) | MIT, Apache-2.0 |
+| Grant and Pat, the recorded commentators (an optional download): AI voices invented from written descriptions with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign), their lines performed with [Chatterbox](https://github.com/resemble-ai/chatterbox) (Resemble AI). Neither program is in the game | Apache-2.0, MIT |
 | The fast voices' model, downloaded the first time one is picked: [Supertonic](https://huggingface.co/onnx-community/Supertonic-TTS-ONNX) (Supertone), run by Transformers.js | OpenRAIL-M, with the use restrictions in its licence |
 | [Node.js](https://nodejs.org) (bundled in the Windows release zip) | MIT and others, see `node/LICENSE` in the zip |
 | Tidewright Water 0.6.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`): the ponds, lakes, rivers and sea in the Unreal game (`OTGWater.cpp`) | Part of Big Splash Golf (MPL-2.0) |

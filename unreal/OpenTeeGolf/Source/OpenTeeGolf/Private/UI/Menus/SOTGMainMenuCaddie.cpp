@@ -118,6 +118,25 @@ void SOTGMainMenu::CaddieRefresh()
 			// (a download going: its progress again in a second)
 			const TSharedPtr<FJsonObject>* Pull = nullptr;
 			if ((*O)->TryGetObjectField(TEXT("pull"), Pull) && (*Pull)->GetStringField(TEXT("state")) == TEXT("run")) Me->CaddieNextPoll = FPlatformTime::Seconds() + 1.0;
+			// (the recorded commentators too: once they're here they're the ones chosen, as that's what they were fetched for)
+			const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+			if ((*O)->TryGetArrayField(TEXT("pairOffers"), List))
+				for (const TSharedPtr<FJsonValue>& V : *List)
+					if (V->AsObject()->GetStringField(TEXT("state")) == TEXT("run"))
+					{
+						Me->CaddieNextPoll = FPlatformTime::Seconds() + 1.0;
+						Me->PairGetting = V->AsObject()->GetStringField(TEXT("id"));
+					}
+			if (!Me->PairGetting.IsEmpty() && (*O)->TryGetArrayField(TEXT("pairs"), List))
+				for (const TSharedPtr<FJsonValue>& V : *List)
+				{
+					TArray<FString> Two;
+					if (V->AsObject()->GetStringField(TEXT("id")) != Me->PairGetting || !V->AsObject()->TryGetStringArrayField(TEXT("voices"), Two) || Two.Num() != 2) continue;
+					otg::prefs::SetCommentary(TEXT("CommentaryPair"), Two[0] + TEXT(",") + Two[1]);
+					Me->VoiceNote.Reset();
+					Me->PairGetting.Reset();
+					break;
+				}
 		}
 		else
 		{
@@ -125,6 +144,19 @@ void SOTGMainMenu::CaddieRefresh()
 			Me->CaddieProblem = Code ? FString::Printf(TEXT("The game's helper answered %d"), Code) : Raw;
 		}
 		if (Me->Page == EPage::Caddie || Me->Page == EPage::Commentary) Me->Rebuild();
+	});
+}
+
+// Commentators recorded ahead of time, downloaded by the helper - or the download stopped (lib/recorded.js)
+void SOTGMainMenu::PairGet(const FString& Id, bool bStop)
+{
+	UGameInstance* G = GameInstance();
+	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
+	if (!H) return;
+	PairGetting = bStop ? FString() : Id;
+	TWeakPtr<SOTGMainMenu> Weak = StaticCastSharedRef<SOTGMainMenu>(AsShared());
+	H->Request(TEXT("POST"), TEXT("/api/helper/caddie/pair"), FString::Printf(TEXT("{\"id\":\"%s\",\"stop\":%s}"), *Id, bStop ? TEXT("true") : TEXT("false")), [Weak](int32, TSharedPtr<FJsonValue>, const FString&) {
+		if (const TSharedPtr<SOTGMainMenu> Me = Weak.Pin()) Me->CaddieRefresh();
 	});
 }
 
@@ -466,6 +498,26 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 				? TEXT("Shots and scores are judged by each player's handicap, set on the Players page. A handicap of 0 counts as not set, and is judged as an average golfer.")
 				: TEXT("Everyone who plays is judged at this level, whatever their handicap."), 12, Dim)];
 			if (Pairs.Num() > 1) PickRow(TEXT("Voices"), Pairs, Pair, [this](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryPair"), V); VoiceNote.Reset(); });
+			// (a pair that isn't on this computer yet)
+			const TArray<TSharedPtr<FJsonValue>>* Offers = nullptr;
+			if (S->TryGetArrayField(TEXT("pairOffers"), Offers))
+				for (const TSharedPtr<FJsonValue>& Offer : *Offers)
+				{
+					const TSharedPtr<FJsonObject> O = Offer->AsObject();
+					const FString Id = O->GetStringField(TEXT("id")), Name = O->GetStringField(TEXT("name")), State = O->GetStringField(TEXT("state"));
+					const double Frac = O->GetNumberField(TEXT("frac"));
+					const FString Size = FString::Printf(TEXT("%d MB"), int32(O->GetNumberField(TEXT("mb"))));
+					if (State == TEXT("run"))
+					{
+						W->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[CadLine(CadFair, FString::Printf(TEXT("Downloading %s (%s)... %d%%. You can leave this page or play a round: it carries on, and they'll be in the Voices list here."), *Name, *Size, FMath::FloorToInt(Frac * 100)))];
+						W->AddSlot().AutoHeight().Padding(19, 6, 0, 0)[SNew(SBox).HeightOverride(8).MaxDesiredWidth(420)[SNew(SProgressBar).Percent(float(Frac))]];
+						W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(19, 6, 0, 0)[Ghost(TEXT("Stop the download"), [this, Id]() { PairGet(Id, true); }, 12)];
+						continue;
+					}
+					if (State == TEXT("failed")) W->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[CadLine(CadBad, FString::Printf(TEXT("%s couldn't be downloaded: %s."), *Name, *O->GetStringField(TEXT("message"))))];
+					else W->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[Para(FString::Printf(TEXT("%s are a pair of commentators recorded ahead of time, with voices made by AI. They sound more like people, talk to each other and never keep you waiting. It's a free download, once."), *Name), 12, Dim)];
+					W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[Button(State == TEXT("failed") ? FString::Printf(TEXT("Try again (%s)"), *Size) : FString::Printf(TEXT("Download %s (%s)"), *Name, *Size), [this, Id]() { PairGet(Id, false); }, 13)];
+				}
 			// (a line of the mood to hear each voice by - the recorded pair's, two they've recorded)
 			const FString LeadLine = Mood == TEXT("mean") ? TEXT("In the water. One stroke penalty, plus the cost of the ball.") : Mood == TEXT("funny") ? TEXT("Oh dear. That one has packed a swimsuit.") : TEXT("On the green, 12 feet away. A real chance.");
 			const FString AnalystLine = Mood == TEXT("mean") ? TEXT("It was never in doubt.") : Mood == TEXT("funny") ? TEXT("I could hole that from here. I won't be asked to.") : TEXT("Perfectly judged. That's the shot of the hole.");
@@ -483,7 +535,7 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 			};
 			Who(Count == 2 ? TEXT("The lead") : TEXT("Their voice"), TEXT("CommentaryVoice1"), Pair.IsEmpty() ? LeadLine : PairLead);
 			if (Count == 2) Who(TEXT("The analyst"), TEXT("CommentaryVoice2"), Pair.IsEmpty() ? AnalystLine : PairAnalyst);
-			if (!Pair.IsEmpty()) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Recorded ahead of time, so they sound more like people and there's no wait for them. They say only what they've recorded: they don't name the players, and AI can't write for them."), 12, Dim)];
+			if (!Pair.IsEmpty()) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Recorded ahead of time with voices made by AI, so they sound more like people and there's no wait for them. They say only what they've recorded: they don't name the players, and AI can't write for them."), 12, Dim)];
 			else if (Count == 2) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Two talk to each other: the analyst answers the lead, and they call each other by name when their voices have one. The first time a voice is used it downloads its speech model (90 MB or more)."), 12, Dim)];
 		}
 		Section(TEXT("The commentators"), W);

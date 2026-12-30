@@ -393,6 +393,13 @@ Everything the golf needs runs inside the game, in C++.
   voice.
 - The putt-putt (`Round/OTGMiniGolf.*`): nine holes of mini golf the game makes itself, with no
   course folder. The first six are the web version's (`public/js/practice.js` `puttPutt`): Warm-up,
+- Recorded commentators (`lib/recorded.js`): Grant and Pat, every line and phrase recorded ahead of
+  time in one file of about 100 MB, which the Commentary page offers to download. `OFFERED` there has
+  its address, size and SHA-256; it goes into the helper's `data/caddie/recorded`. The file sits on a
+  GitHub pre-release of its own, so the updater passes over it, put up once with
+  `gh release create voices-1 grant-pat.voices --prerelease --latest=false`. Recorded again, it needs a
+  new tag (`voices-2`) and a new size and checksum. `publish_release.py` stops if it isn't up. To try
+  the button against a folder on this computer, serve the folder and set `OTG_VOICES_URL` to it.
   Dogleg, The ramp, The windmill, Tunnel and volcano, Zig-zag. Three are new: Camel humps, The pond
   (a narrow bridge over water) and The big bend (a banked U-turn). Each is par 2 or 3.
   - The play data: `AOTGMiniGolf::MakeCourse` fills a `UOTGCourseData` (`Generated` "minigolf") with
