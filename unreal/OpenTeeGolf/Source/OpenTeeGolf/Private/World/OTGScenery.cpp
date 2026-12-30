@@ -62,6 +62,15 @@ const FOTGScenery* FOTGScenery::For(const AOTGRuntimeCourse* Owner)
 	return Owner ? Owner->Scenery.Get() : nullptr;
 }
 
+// The same coarse aerial survey drives the colour of a stand and its understory.
+float FOTGScenery::CanopyCover(V2 Metres) const
+{
+	if (!Grid) return .52f;
+	const int32 X=FMath::Clamp(int32(Metres.X*Grid/Land),0,Grid-1);
+	const int32 Y=FMath::Clamp(int32(Metres.Y*Grid/Land),0,Grid-1);
+	return Vegetation[Y*Grid+X]/255.f;
+}
+
 UMaterialInterface* FOTGScenery::RegionalStone(UMaterialInterface* Base) const
 {
 	if (!Base) return nullptr;
@@ -80,8 +89,21 @@ FLinearColor FOTGScenery::GrassTint(const FString& Surface) const
 	const auto* D=Course.Data.Get();
 	if ((Rough || Wild) ? D->bPhotoRough : Surface==TEXT("green") ? D->bPhotoGreen : D->bPhotoFairway)
 		return FLinearColor::White;
-	if (Wild) return Profile().Native;
-	if (Rough) return Profile().Rough;
+	// Blades and their underlying bed share the same multiplier. Leave irrigated
+	// greens, tees and fairways alone. SeasonMonth is already hemisphere-adjusted.
+	if (Wild || Rough)
+	{
+		const FLinearColor Regional=Wild ? Profile().Native : Profile().Rough;
+		if (!SeasonMonth || (SeasonMonth>=6 && SeasonMonth<=8)) return Regional;
+		FLinearColor Tint;
+		if (Fall())
+			Tint=FMath::Lerp(FLinearColor::White,FLinearColor(1.39f,.91f,.75f),.32f*(SeasonMonth-8));
+		else if (SeasonMonth>=3 && SeasonMonth<=5)
+			Tint=FLinearColor(1.02f,1.12f,.91f);
+		else
+			Tint=FLinearColor(1.32f,.89f,.87f);
+		return Regional*FMath::Lerp(FLinearColor::White,Tint,Wild ? 1.f : .38f);
+	}
 	return FMath::Lerp(FLinearColor::White,Profile().Cut,Surface==TEXT("green") ? .46f:1.f);
 }
 
@@ -134,16 +156,38 @@ UStaticMeshComponent* FOTGScenery::Model(const otg::FGlbMesh& G,bool RootBark)
 	return C;
 }
 
-void FOTGScenery::Plant(UStaticMesh* Mesh,const TArray<FTransform>& Places,int32 Range,bool Trees)
+void FOTGScenery::Plant(UStaticMesh* Mesh,const TArray<FTransform>& Places,int32 Range,bool Trees,
+	TConstArrayView<int32> ParentInstances)
 {
 	if (!Mesh || Places.IsEmpty()) return;
 	auto* C=Course.Instances(Mesh,Places,Range*75,Range*100,Trees ? 4 : 0);
 	if (Trees)
 	{
-		if (auto* Original=Course.Trees.MeshComps.Find(Mesh))
-			for (int32 I=0;I<(*Original)->GetNumMaterials();++I) C->SetMaterial(I,(*Original)->GetMaterial(I));
+		if (auto* Original=Course.Trees.MeshComps.FindRef(Mesh).Get())
+		{
+			for (int32 I=0;I<Original->GetNumMaterials();++I) C->SetMaterial(I,Original->GetMaterial(I));
+			// Keep saplings in season with the canopy. Never copy the parent's see-through flag.
+			if (Original->NumCustomDataFloats==4 && ParentInstances.Num()==Places.Num())
+			{
+				const auto& Data=Original->PerInstanceSMCustomData;
+				for (int32 I=0;I<ParentInstances.Num();++I)
+				{
+					const int32 At=4*ParentInstances[I];
+					if (At<0 || !Data.IsValidIndex(At+2)) continue;
+					const float RGB[4]={Data[At],Data[At+1],Data[At+2],0.f};
+					C->SetCustomData(I,MakeArrayView(RGB),false);
+				}
+				C->MarkRenderStateDirty();
+			}
+		}
 	}
-	else C->SetCastShadow(Range>=65);
+	else
+	{
+		C->SetCastShadow(Range>=65);
+		// Reuse the leaf settings on matching understory meshes.
+		if (auto* Bush=Course.Trees.BushMeshComps.FindRef(Mesh).Get())
+			for (int32 I=0;I<Bush->GetNumMaterials();++I) C->SetMaterial(I,Bush->GetMaterial(I));
+	}
 	if (!Trees && Range<65)
 	{
 		C->SetVisibleInRayTracing(false);

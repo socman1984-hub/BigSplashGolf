@@ -310,13 +310,14 @@ void FOTGRoundScene::ApplyUds()
 	const auto Light = otg::lighting::DaylightAt(C.SunElevation, Dim, Round->Weather.Haze(), Mm > .05);
 	const double LowSun=1.-FMath::SmoothStep(5.,29.,double(C.SunElevation));
 	// Reduce the white veil in clear daylight while keeping the warm haze at a low sun.
+	const double ClearAir = Light.Amount * (1. - LowSun);
 	const double Mie = GetNum(Defaults, TEXT("MieScatteringScaleMultiplier"));
 	if (Mie > 0.)
-		SetNum(S, TEXT("MieScatteringScaleMultiplier"), Mie * (1. - .48 * Light.Amount * (1. - LowSun)));
+		SetNum(S, TEXT("MieScatteringScaleMultiplier"), Mie * (1. - .58 * ClearAir));
 	if (DefaultUdsDensity > 0.)
 	{
 		const double Valley=1.+LowSun*(Hour<12. ? .17 : .09);
-		const double ClearDensity = CVarUdsClearFog.GetValueOnGameThread() * Valley * (1. - .10 * Light.Amount);
+		const double ClearDensity = CVarUdsClearFog.GetValueOnGameThread() * Valley * (1. - .10 * Light.Amount - .32 * ClearAir);
 		SetNum(S, TEXT("BaseFogDensity"), DefaultUdsDensity * FMath::Lerp(ClearDensity, 1., WeatherFog));
 	}
 	double Mps = 0, FromDeg = 0;

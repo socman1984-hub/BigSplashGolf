@@ -53,18 +53,18 @@ static TAutoConsoleVariable<float> CVarEwsRunup(TEXT("OTG.Ews.Runup"), 10.f, TEX
 static TAutoConsoleVariable<int32> CVarEwsCoastAt(TEXT("OTG.Ews.CoastAt"), 1, TEXT("Where the sea's coast is read from: 1 the sea's middle in the world, 0 the pack's own (which read nowhere near the course: no surf)"));
 static TAutoConsoleVariable<float> CVarEwsSwellTurn(TEXT("OTG.Ews.SwellTurn"), 0.f, TEXT("(testing) degrees added to the sea's swell direction"));
 static TAutoConsoleVariable<int32> CVarEwsPondPush(TEXT("OTG.Ews.PondPush"), 0, TEXT("(testing) 1: push the ponds' wave settings to the simulation after it's made"));
-static TAutoConsoleVariable<float> CVarEwsPondPatch(TEXT("OTG.Ews.PondPatch"), 40.f, TEXT("The size (m) of the ponds' wave simulation's repeating patch: smaller, finer ripples (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondPatch(TEXT("OTG.Ews.PondPatch"), 32.f, TEXT("The size (m) of the ponds' wave simulation's repeating patch: smaller, finer ripples (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondSpeed(TEXT("OTG.Ews.PondSpeed"), 0.25f, TEXT("How fast the ponds' waves move (the pack's scale: 10 its ocean; read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondRipple(TEXT("OTG.Ews.PondRipple"), 0.3f, TEXT("How fast the ripples slide over the ponds, x the pack's (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondEdge(TEXT("OTG.Ews.PondEdge"), 100.f, TEXT("How far (cm) a pond's water runs on under its bank past its outline (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsCalm(TEXT("OTG.Ews.Calm"), 3200.f, TEXT("How far out from the shore (cm) the sea's waves are calmed (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondChop(TEXT("OTG.Ews.PondChop"), 1.5f, TEXT("How sharp the ponds' waves are: low, rounded and calm (read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsPondNormal(TEXT("OTG.Ews.PondNormal"), 0.3f, TEXT("How strongly the ponds' waves bend their light: low, a smoother mirror (read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsPondAbsorb(TEXT("OTG.Ews.PondAbsorb"), 0.03f, TEXT("How murky the ponds are: their absorption is this / OTG.Ews.PondAbsorbColor squared - higher, the bed hidden sooner (the pack's sea: 0.2 / 33,108,300 squared, nearly clear; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondNormal(TEXT("OTG.Ews.PondNormal"), 0.36f, TEXT("How strongly the ponds' waves bend their light: low, a smoother mirror (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondAbsorb(TEXT("OTG.Ews.PondAbsorb"), 0.019f, TEXT("How murky the ponds are: their absorption is this / OTG.Ews.PondAbsorbColor squared - higher, the bed hidden sooner (the pack's sea: 0.2 / 33,108,300 squared, nearly clear; read as the course is built)"));
 static TAutoConsoleVariable<FString> CVarEwsPondAbsorbColor(TEXT("OTG.Ews.PondAbsorbColor"), TEXT("0.8,1.0,0.6"), TEXT("How far each of red, green and blue carries through the ponds' water (the pack's scale: higher, clearer) - blue lost first, then red: the deep water olive (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondFoamOpacity(TEXT("OTG.Ews.PondFoamOpacity"), 0.f, TEXT("How opaque the ponds' water is where the pack's foam mask is (its material's OpacityFoam, 1): at 1 the water past the shallows turned opaque all at once, the bed cut off in a hard line"));
-static TAutoConsoleVariable<float> CVarEwsPondShineLow(TEXT("OTG.Ews.PondShineLow"), 0.035f, TEXT("How much of the sky a pond mirrors seen low across the course (its material's specular: 0.25 and up all of it, a flat white shape under a grey sky)"));
-static TAutoConsoleVariable<float> CVarEwsPondShine(TEXT("OTG.Ews.PondShine"), 0.5f, TEXT("How much of the sky a pond mirrors seen from above (its material's specular)"));
+static TAutoConsoleVariable<float> CVarEwsPondShineLow(TEXT("OTG.Ews.PondShineLow"), 0.04f, TEXT("How much of the sky a pond mirrors seen low across the course (its material's specular: 0.25 and up all of it, a flat white shape under a grey sky)"));
+static TAutoConsoleVariable<float> CVarEwsPondShine(TEXT("OTG.Ews.PondShine"), 0.32f, TEXT("How much of the sky a pond mirrors seen from above (its material's specular)"));
 static TAutoConsoleVariable<float> CVarEwsPondRough(TEXT("OTG.Ews.PondRough"), 0.04f, TEXT("How rough the ponds' water is"));
 static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
@@ -221,6 +221,10 @@ namespace
 	// (a swamp's thick with it: brown from the ground too, where another pond shows only the sky)
 	float Sediment(const FOTGShoreline* Look) { return Look && Look->bSwamp ? 24.f : 6.67f; }
 
+	// EWS adds this to roughness under its moving gust mask. Keep the
+	// variation below the low-angle reflection so it doesn't paint white swirls.
+	constexpr float PondGustRoughness = .009f;
+
 	// A pond's water in a shoreline's colours (null: the ponds' own), in the actor's variables - which its
 	// materials are made from. OutAbsorb: how far each colour carries; returns how murky it is
 	double PondColours(AActor* W, const FOTGShoreline* Look, FLinearColor* OutAbsorb = nullptr)
@@ -234,9 +238,9 @@ namespace
 		Tint(TEXT("ColorFacingSun"), Look ? Look->Scatter*6.6f : FLinearColor(.030f,.040f,.016f));
 		Tint(TEXT("ColorDeep"), Look ? Look->Scatter*.64f : FLinearColor(.003f,.004f,.002f));
 		Tint(TEXT("ScatteringColor"), Look ? Look->Scatter*Sediment(Look) : FLinearColor(.030f,.040f,.020f));
-		// (as rough all over, its currents, foam and gusts too: PondShine)
+		// Match the base roughness across the whole sheet, as in PondShine.
 		for (const TCHAR* K : { TEXT("Roughness"), TEXT("CurrentsRoughness"), TEXT("GlobalFoamRoughness") }) SetNum(W, K, CVarEwsPondRough.GetValueOnGameThread());
-		SetNum(W, TEXT("GustRoughnessMultiplier"), 0.0);
+		SetNum(W, TEXT("GustRoughnessMultiplier"), PondGustRoughness);
 		// EWS divides intensity by the square of each channel's travel distance.
 		const FString AbsorbColor=CVarEwsPondAbsorbColor.GetValueOnGameThread();
 		FLinearColor Carries(.8f,1.f,.6f);
@@ -252,7 +256,9 @@ namespace
 			if (Rgb.Num() == 3) Carries=FLinearColor(FCString::Atof(*Rgb[0]),FCString::Atof(*Rgb[1]),FCString::Atof(*Rgb[2]));
 		}
 		Tint(TEXT("AbsorptionColor"), Carries);
-		const double Murk = CVarEwsPondAbsorb.GetValueOnGameThread() * (Look ? Look->Absorption.G/1.05f : 1.f);
+		// Preserve tannin-rich swamp water as the natural pond shallows clear.
+		const double Murk = CVarEwsPondAbsorb.GetValueOnGameThread() * (Look ? Look->Absorption.G/1.05f : 1.f)
+			* (Look && Look->bSwamp ? .030/.019 : 1.);
 		SetNum(W, TEXT("AbsorptionIntensity"), Murk);
 		if (OutAbsorb) *OutAbsorb = Carries;
 		return Murk;
@@ -610,9 +616,9 @@ void FOTGCourseWater::TintEwsPond(AActor* Pond, const FOTGShoreline* Look)
 // How much of the sky each pond mirrors, by how steeply it's seen from From (every frame). Seen a few degrees
 // off flat, as from a tee, water at the pack's shine mirrors nearly all of it, and a far pond was a flat pale
 // shape - white under a grey sky; from above, the same shine gives it its blue and its clouds.
-// The pack's material adds its roughness to its specular, and with distance raises both: so the roughness is one
-// all over (its currents, foam and gusts each had their own - pale swirls once the shine's low), taken off
-// the specular again, and the distance's part switched off
+// Ease reflections in over a broader angle to retain the bed under the sky.
+// Only update the camera-dependent parameter on motion. Periodically refresh
+// the other values in case the pack recreated the material.
 void FOTGCourseWater::PondShine(const FVector& From)
 {
 	const double Now = FPlatformTime::Seconds();
@@ -626,7 +632,7 @@ void FOTGCourseWater::PondShine(const FVector& From)
 		if (!IsValid(W)) continue;
 		const FVector D = From - W->GetActorLocation();
 		const double Steep = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(D.Z), FMath::Max(1.0, D.Size2D())));
-		const float Shine = FMath::Lerp(Low, High, float(FMath::Square(FMath::SmoothStep(8.0, 26.0, Steep))));
+		const float Shine = FMath::Lerp(Low, High, float(FMath::SmoothStep(3.0, 34.0, Steep)));
 		if (!bAll && FMath::Abs(Shine - PondShines[i]) < .002f) continue;
 		PondShines[i] = Shine;
 		TInlineComponentArray<UPrimitiveComponent*> Prims(W);
@@ -635,9 +641,12 @@ void FOTGCourseWater::PondShine(const FVector& From)
 				if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(C->GetMaterial(k)))
 				{
 					const float Rough = CVarEwsPondRough.GetValueOnGameThread();
-					for (const TCHAR* K : { TEXT("SeaRoughness-(BP)"), TEXT("CurrentsRoughness-(BP)"), TEXT("FoamRoughness-(BP)") }) M->SetScalarParameterValue(K, Rough);
-					M->SetScalarParameterValue(TEXT("WindGustsRoughnessMultiplier-(BP)"), 0.f);
-					M->SetScalarParameterValue(TEXT("DistantWaterRoughnessBlendRange-(BP)"), 1e9f);
+					if (bAll)
+					{
+						for (const TCHAR* K : { TEXT("SeaRoughness-(BP)"), TEXT("CurrentsRoughness-(BP)"), TEXT("FoamRoughness-(BP)") }) M->SetScalarParameterValue(K, Rough);
+						M->SetScalarParameterValue(TEXT("WindGustsRoughnessMultiplier-(BP)"), PondGustRoughness);
+						M->SetScalarParameterValue(TEXT("DistantWaterRoughnessBlendRange-(BP)"), 1e9f);
+					}
 					M->SetScalarParameterValue(TEXT("BaseSpecular"), Shine - Rough);
 				}
 	}

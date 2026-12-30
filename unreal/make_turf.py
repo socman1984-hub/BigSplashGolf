@@ -60,14 +60,15 @@ TURF_CUTS = {
     # the ground evenly, no clumps or gaps)
     "green": {"keep": "green", "square": True, "height_cm": (0.4, 0.6), "width_mm": (1.0, 1.5), "lean": 0.15, "blades": 520, "segs": 2, "cut": 0.75, "up": 0.97,
               "patch_cm": 20, "density": 2500, "draw_m": (14, 24), "shade": (0.88, 1.12),
-              "mow": "green", "mow_lean": 0.3,
+              "mow": "green", "mow_lean": 0.3, "wind": False, "depth": (.80, .55), "ao_root": .49,
               "root": (0.032, 0.052, 0.014), "tip": (0.058, 0.096, 0.025), "dry": (0.09, 0.1, 0.035), "dry_share": 0.0, "vary": 0.1},
     "fringe": {"keep": "fringe", "square": True, "height_cm": (0.8, 1.1), "width_mm": (1.3, 1.9), "lean": 0.18, "blades": 480, "segs": 2, "cut": 0.7, "up": 0.96,
                "patch_cm": 20, "density": 2500, "draw_m": (18, 30), "shade": (0.88, 1.12),
-               "root": (0.027, 0.043, 0.011), "tip": (0.052, 0.083, 0.022), "dry": (0.09, 0.1, 0.035), "dry_share": 0.005, "vary": 0.1},
+               "wind": False, "depth": (.77, .64), "ao_root": .49, "sss": .76, "rough": .72,
+               "root": (0.023, 0.039, 0.011), "tip": (0.039, 0.069, 0.020), "dry": (0.076, 0.089, 0.033), "dry_share": 0.005, "vary": 0.085},
     "fairway": {"keep": "fairway", "square": True, "height_cm": (0.9, 1.3), "width_mm": (1.5, 2.2), "lean": 0.2, "blades": 460, "segs": 2, "cut": 0.7, "up": 0.96,
                 "patch_cm": 20, "density": 2500, "draw_m": (24, 38), "shade": (0.88, 1.12),
-                "mow": "fairway", "mow_lean": 0.35,
+                "mow": "fairway", "mow_lean": 0.35, "wind": False, "depth": (.74, .60), "ao_root": .45,
                 "root": (0.03, 0.046, 0.012), "tip": (0.058, 0.089, 0.023), "dry": (0.11, 0.12, 0.045), "dry_share": 0.01, "vary": 0.1},
     # (the first cut: fine, short, still - no wind, a mown 2-3 cm cut doesn't move - spaced a little apart,
     # so they read as depth in its ground's texture, not a speckled strip: 2-3 mm wide, 340 a patch, they did)
@@ -101,6 +102,13 @@ PATCH_LEAN_M = 3.0
 PATCH_HEIGHT = 0.15
 CLUMP_VARY = 0.05
 
+# Camera distances in cm over which individual blades start to read as
+# one continuous surface. This does not change the instance draw ranges.
+CANOPY_FADE_CM = {
+    "green": (60., 270.), "fringe": (100., 420.), "fairway": (100., 460.),
+    "cut1": (100., 420.), "rough": (240., 980.), "rough_far": (240., 980.),
+}
+
 
 def _rand_for(kind):
     return random.Random(7 + zlib.crc32(kind.encode()) % 997)
@@ -114,6 +122,8 @@ def cut_patch(kind, cfg, seed=7):
     value, whether it's dry (write_glb puts them in the UVs). And its blade's root (glb x, z: the
     same for every vertex of the blade), for the third UV channel."""
     rnd = _rand_for(kind)
+    # Keep changes to the curves independent of root placement and colour.
+    shape = _rand_for("rough_curve") if kind == "rough" else None
     R = cfg["patch_cm"] / 200.0
     segs = cfg.get("segs", SEGS_OF.get(kind, 3))
     cut = cfg.get("cut")
@@ -150,25 +160,31 @@ def cut_patch(kind, cfg, seed=7):
         twist = rnd.uniform(-0.7, 0.7)
         drop = 0.25 * lean / max(h, 1e-6)
         taper = cfg.get("taper", 1.6)
-        if kind == "rough":
+        if shape is not None:
             # Interleave fine blades, leaning leaves, flattened growth and
             # taller regrowth across the disk. Neighbours share some grain.
             group = blade % 20
             bend = 2.8 * math.sin(27*x + 13*z) + 1.9 * math.sin(38*z - 7*x) + rnd.gauss(0, 1.05)
             cut = rnd.uniform(.42, .78) if group < 19 and rnd.random() < .38 else None
+            # Angles from vertical. Some shoots start against the grain
+            # and straighten, others carry their weight out over the tips.
             if group < 11:
-                reach, drop = rnd.uniform(.12, .30), .08
+                foot = shape.uniform(-.18, .20)
+                tip = rnd.uniform(.22, .78)
                 w *= .84
             elif group < 16:
-                reach, drop = rnd.uniform(.31, .53), .22
+                foot = shape.uniform(.03, .32)
+                tip = rnd.uniform(.78, 1.48)
             elif group < 19:
-                reach, drop = rnd.uniform(.55, .75), rnd.uniform(.55, .74)
+                foot, tip = rnd.uniform(.36, .62), rnd.uniform(1.75, 2.15)
                 w *= 1.13
             else:
                 h = rnd.uniform(.155, .18)
-                reach, drop = rnd.uniform(.18, .42), .12
+                foot = shape.uniform(-.12, .14)
+                tip = rnd.uniform(.48, 1.17)
                 w *= .78
-            lean = reach * h
+            flex = shape.uniform(.72, 1.75)
+            curl = shape.uniform(-.46, .46)
             face = bend + math.pi / 2 + rnd.uniform(-.68, .68)
             taper = rnd.uniform(1.65, 3.4)
             segs = 4 if group >= 16 else 3
@@ -177,11 +193,25 @@ def cut_patch(kind, cfg, seed=7):
         dry = 1.0 if rnd.random() < cfg.get("dry_share", 0.0) else 0.0
         base = len(pos) // 3
         rows = []
+        cxp, cy, czp = x, 0., z
         for i in range(segs + 1):
             t = i / segs
-            cxp, czp = x + bx * lean * t * t, z + bz * lean * t * t
-            cy = h * t * (1 - drop * t)
             ang = face + twist * t
+            if shape is not None:
+                # Integrate the tangent at each segment midpoint. The
+                # leaf keeps its length as it bows and turns sideways.
+                if i:
+                    u = (i - .5) / segs
+                    pitch = foot + (tip - foot) * u ** flex
+                    yaw = bend + curl * u * u
+                    reach = h / segs * math.sin(pitch)
+                    cxp += reach * math.cos(yaw)
+                    czp += reach * math.sin(yaw)
+                    cy += h / segs * math.cos(pitch)
+                ang += curl * t * t
+            else:
+                cxp, czp = x + bx * lean * t * t, z + bz * lean * t * t
+                cy = h * t * (1 - drop * t)
             fx, fz = math.cos(ang), math.sin(ang)
             if cut is None:
                 half = 0.5 * w * (1 - t ** taper)
@@ -286,6 +316,8 @@ def cut_material(kind, land_size_cm):
     shrinking into the ground far off; coloured as the ground's surface under them."""
     cfg = TURF_GRASS[kind]
     rule = keep_rule(kind, cfg)
+    canopy = CANOPY_FADE_CM.get(kind)
+    vary_shape = canopy is not None and kind != "rough_far"
     mat = new_material("M_Turf_" + kind)
     if kind == "green":
         cup_opening(mat)
@@ -453,14 +485,28 @@ def cut_material(kind, land_size_cm):
                 ("Strength", scalar("MowGreen" if on_green else "MowFairway", 1, -1600, 1960), "")]
         for key, pin in (("fairway", "Fair"), ("tee", "Tee"), ("green", "Green")):
             ins.append((pin, by_name[key], "R") if key in by_name else (pin, zero, ""))
+    # Vary the silhouette within each existing Nanite instance. Re-seed
+    # individual blades, not the mat as a whole (which exposes tile edges).
+    # UV0.g is constant up each blade. Roots and coverage masks stay fixed.
+    if vary_shape:
+        instance = E(unreal.MaterialExpressionPerInstanceRandom, -1750, 4000)
+        ins += [("MatSeed", instance, ""), ("Blade", t_rand, "")]
+        code += """
+float form = frac(Blade * 13.17 + MatSeed) - .5;
+float flex = frac(Blade * 7.31 - MatSeed) - .5;
+"""
+        if kind != "rough":
+            code += """
+o.xy += float2(form, flex) * (.26 * LZ * LZ / %.5f);
+o.z += .10 * flex * LZ;
+""" % hmax
     if patchy:
         # (leaning together a few metres at a time, one way in this patch, another in the next - the
         # field's value two full turns of direction - and taller or shorter together)
-        code += hlsl_value_noise("pl_a", "R / %.1f" % (PATCH_LEAN_M * 100.0), "pla")
-        code += hlsl_value_noise("pl_b", "R / %.1f + 13.1" % (PATCH_LEAN_M * 70.0), "plb")
-        code += hlsl_value_noise("pl_c", "R / %.1f + 47.9" % (PATCH_LEAN_M * 80.0), "plc")
+        code += rough_patch_noise(("pl_a", "pl_b", "pl_c"), "R / %.1f" % (PATCH_LEAN_M * 100.0))
         code += ("float pl_t = pl_a * 12.566;\n"
-                 "o.xy += float2(cos(pl_t), sin(pl_t)) * (0.4 + 0.6 * pl_b) * LZ * LZ * %.5f;\n"
+                 "float2 grain = float2(cos(pl_t), sin(pl_t));\n"
+                 "o.xy += grain * (0.4 + 0.6 * pl_b) * LZ * LZ * %.5f;\n"
                  "o.z += LZ * %.4f * (pl_c * 2 - 1);\n") % (PATCH_LEAN / hmax, PATCH_HEIGHT)
         ins += [("R", root_xy, "")]
         # The mower misses tufts right at the sand cut. Keep their roots on
@@ -470,7 +516,7 @@ def cut_material(kind, land_size_cm):
 float rim = smoothstep(.445,.493,Bunker);
 float clump = smoothstep(.28,.75,pl_b);
 o.z += rim * (.19+.41*clump) * LZ * (1-Fade);
-o.xy += rim * clump * float2(cos(pl_t),sin(pl_t)) * .23 * LZ * (1-Fade);
+o.xy += rim * clump * grain * .23 * LZ * (1-Fade);
 """
         if kind == "rough":
             # A low ripple on the upper blade, coherent across neighbouring
@@ -487,19 +533,27 @@ if (gust > .001) {
     o.xy += Air.xy * (.010 + .006 * sin(phase)) * gust * LZ * LZ;
 }
 """ % WIND_FULL_MPS
-            # Rise from the cut over half a metre. The root mask still
-            # keeps the blades on the rough side of the playing boundary.
+            # The patch already shrinks near the cut (FGrass::RoughRamp).
+            # Leave more tips standing beside tees and fairways. Keep the
+            # original trim at greens and collars, blending at junctions.
             ins += [s for s in samples if s[0] in ("Fairway", "Tee", "Fringe", "Green")]
-            ins += [("Band", band, ""), ("Blade", t_rand, "")]
+            ins += [("Band", band, "")]
             code += """
-float edge = max(Green, max(Fringe, max(Fairway,Tee)) + Band);
+float playingEdge = max(Fairway, Tee) + Band;
+float collarEdge = max(Green, Fringe + Band);
+float edge = max(collarEdge, playingEdge);
 float outsideCm = (.5 - edge) * 600. + 8. * (Blade - .5);
 float riseCm = lerp(52., 78., step(max(Fringe, Fairway), Tee) * step(Green, Tee + Band));
 float clipAmount = 1. - smoothstep(0., riseCm, outsideCm);
-o.z -= LZ * clipAmount * (.34 + .20 * frac(Blade * 5.39)) * (1-Fade);
+float trim = lerp(.34, .05, smoothstep(0., .025, playingEdge - collarEdge));
+o.z -= LZ * clipAmount * (trim + .20 * frac(Blade * 5.39)) * (1-Fade);
 // Let a few blades recede in weaker growth. Reuse the patch fields
 // and a stable per-blade value so coverage never follows the camera.
 float vigor = smoothstep(.20, .77, .64 * pl_c + .36 * pl_b);
+// Some shoots lie with the local grain, others twist across it.
+// Strongest in the upper blade, settled before the far patch takes over.
+float2 sweep = grain * form + float2(-grain.y, grain.x) * flex;
+o.xy += sweep * (.026 * LZ * LZ) * (1. - smoothstep(500., 1550., ViewCm));
 float sparse = .17 * (1. - vigor) * (1. - vigor) * (1. - clipAmount);
 float recess = 1. - smoothstep(sparse - .035, sparse, frac(Blade * 23.71 + .37));
 o.z += .065 * vigor * (1. - clipAmount) * LZ;
@@ -545,7 +599,7 @@ if (dot(toCut,toCut)<625) {
     o.z -= cut*(max(0,LZ)+.35);
 }
 """
-    if kind in ("rough", "rough_far", "cut1"):
+    if canopy:
         # Fade the lean and the extra height too. Sink the last few mm
         # through the ground to prevent isolated dark stubs on slopes.
         code += "o *= 1. - Fade;\no.z -= .85 * Fade;\n"
@@ -558,14 +612,13 @@ if (dot(toCut,toCut)<625) {
     up_c = E(unreal.MaterialExpressionPower, -1550, 260)
     lit_height = t_up
     unresolved = None
-    if kind in ("rough", "rough_far", "cut1"):
+    if canopy:
         # A pixel increasingly represents a mix of tips, stems and gaps.
         # Keep the larger patches and mowing pattern at every distance.
         # First-cut blades are about a millimetre wide, so resolve them
         # as a short, even layer much sooner than the taller rough.
-        limits_cm = (120., 540.) if kind == "cut1" else (320., 1550.)
-        unresolved = custom("return smoothstep(%.1f, %.1f, D);" % limits_cm, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                            [("D", E(unreal.MaterialExpressionPixelDepth, -2100, 120), "")], -1900, 120)
+        unresolved = custom("return smoothstep(%.1f, %.1f, D);" % canopy, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                            [("D", dist, "")], -1900, 120)
         # Use the patch's sky-facing normals on both sides of each strip.
         # Tangent-space two-sided lighting flips the back towards the soil.
         # As blades shrink, light them more like a continuous canopy.
@@ -574,10 +627,13 @@ if (dot(toCut,toCut)<625) {
         blade_n.set_editor_property("transform_source_type", unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_TANGENT)
         blade_n.set_editor_property("transform_type", unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
         mel.connect_material_expressions(const3((0, 0, 1), -1300, 980), "", blade_n, "")
-        canopy_n = custom("return lerp(float3(N.xy, abs(N.z)), float3(0.,0.,1.), .18 + .54 * FarWeight);",
+        canopy_n = custom("return lerp(float3(N.xy, abs(N.z)), float3(0.,0.,1.), .18 + .65 * FarWeight);",
                           unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                           [("N", blade_n, ""), ("FarWeight", unresolved, "")], -830, 980)
         mel.connect_material_property(canopy_n, "", unreal.MaterialProperty.MP_NORMAL)
+        # At distance a rough pixel includes shaded stems between the
+        # tips. Match their average to the bed seen through the gaps.
+        far_height = ".52 + .08 * h" if patchy else ".63 + .10 * h"
         lit_height = custom("""
 float h = saturate(H);
 float root = 1. - h;
@@ -585,8 +641,8 @@ float tip = smoothstep(.32, .78, h) * (1. - smoothstep(.78, 1., h));
 // The same height drives pigment, occlusion and transmission. Keep a
 // shaded foot without multiplying three near-black values at the root.
 float nearHeight = h + .31 * root*root + .035 * tip;
-return lerp(nearHeight, .60 + .17 * h, FarWeight);
-""",
+return lerp(nearHeight, %s, FarWeight);
+""" % far_height,
                             unreal.CustomMaterialOutputType.CMOT_FLOAT1,
                             [("H", t_up, ""), ("FarWeight", unresolved, "")], -1710, 130)
     mel.connect_material_expressions(lit_height, "", up_c, "Base")
@@ -598,7 +654,16 @@ return lerp(nearHeight, .60 + .17 * h, FarWeight);
         vary = custom("return lerp(V, 1., .78 * FarWeight);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
                       [("V", vary, ""), ("FarWeight", unresolved, "")], -1100, 520)
     col = op(unreal.MaterialExpressionMultiply, dried, vary, -1000, 350)
-    if cfg.get("hue"):
+    if vary_shape:
+        # Cool inner leaves, warm exposed tips. Reduce the small colour
+        # differences as soon as individual blades stop resolving.
+        col = custom("""
+float tone = (frac(Rand * 7.31) - .5) * (1. - .87 * FarWeight);
+float warmth = .5 - H;
+return Col * (1. + tone * float3(-.19, -.025, .31) + warmth * float3(-.07, 0., .11));
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT3, [("Rand", t_rand, ""), ("Col", col, ""),
+                     ("H", lit_height, ""), ("FarWeight", unresolved, "")], -950, 300)
+    elif cfg.get("hue"):
         # (and its own hue: a little yellower or bluer, from its random value)
         col = custom("float h = frac(Rand * 7.31); float3 t = lerp(float3(1.1, 1.03, 0.72), float3(0.86, 1.0, 1.18), h); return Col * lerp(float3(1, 1, 1), t, %.3f);" % cfg["hue"],
                      unreal.CustomMaterialOutputType.CMOT_FLOAT3, [("Rand", t_rand, ""), ("Col", col, "")], -950, 300)
@@ -615,10 +680,11 @@ return lerp(nearHeight, .60 + .17 * h, FarWeight);
             except Exception:
                 warn("Turf %s: the rough's patches worked out per pixel (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
             col = op(unreal.MaterialExpressionMultiply, col, pf, -800, 300)
-            pir = E(unreal.MaterialExpressionPerInstanceRandom, -1000, 60)
+            pir = instance if kind == "rough" else E(unreal.MaterialExpressionPerInstanceRandom, -1000, 60)
             cv = op(unreal.MaterialExpressionAdd, const(1.0 - CLUMP_VARY, -1000, 20), op(unreal.MaterialExpressionMultiply, pir, const(2 * CLUMP_VARY, -1000, 100), -900, 60), -850, 40)
             col = op(unreal.MaterialExpressionMultiply, col, cv, -750, 300)
         except Exception:
+            pf = const3((1, 1, 1), -950, 120)
             warn("Turf %s: no patches (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
     ph = param_sample(mat, "Photo", uv, -1900, 600, S.SAMPLERTYPE_COLOR)
     photo_blur(ph)
@@ -657,6 +723,11 @@ return lerp(nearHeight, .60 + .17 * h, FarWeight);
         p.set_editor_property("parameter_name", pname)
         p.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
         col = op(unreal.MaterialExpressionMultiply, col, p, -700, 350 - i * 40, "", "RGB")
+    if patchy and RUNTIME:
+        cover = param_sample(mat, "ForestFloor", uv, -1600, 12400, S.SAMPLERTYPE_LINEAR_COLOR)
+        cover.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+        bank = param_sample(mat, "Mask_water", uv, -1600, 12560, S.SAMPLERTYPE_LINEAR_GRAYSCALE)
+        col = open_rough_colour(mat, custom, col, playable, pf, cover, bank)
     # (depth: low down among the others a blade is in their shade, sun or not - the grass casts no
     # shadows, so its lower blade is darkened here, from depth[0] at the root to none depth[1] of the
     # way up; and lit through from behind only up where the light reaches. Without it the rough was lit
@@ -670,10 +741,14 @@ return lerp(nearHeight, .60 + .17 * h, FarWeight);
         mel.connect_material_expressions(lit_height, "", deep, "Value")
         k_d = lerp(const(d0_, -800, 100), const(1.0, -800, 60), deep, -650, 120)
         col = op(unreal.MaterialExpressionMultiply, col, k_d, -550, 300)
-        sss_col = op(unreal.MaterialExpressionMultiply, col, deep, -550, 520)
+        # Occluded stems transmit little light. A thin sunlit tip transmits
+        # more than the middle of a leaf, except on dry, opaque straw.
+        sss_col = custom("return C * Depth * (.69 + .43 * H) * (1. - .44 * Dry);",
+                         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                         [("C", col, ""), ("Depth", deep, ""), ("H", lit_height, ""), ("Dry", t_dry, "")], -550, 520)
     if unresolved is not None:
         # Backlit, subpixel tips otherwise flash against the darker ground.
-        sss_col = custom("return C * (1. - .39 * FarWeight);", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        sss_col = custom("return C * (1. - .51 * FarWeight);", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                          [("C", sss_col, ""), ("FarWeight", unresolved, "")], -520, 650)
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     # lit through from behind: a warmer, yellower green
@@ -768,8 +843,13 @@ def make_cut_turf():
     TURF_GRASS["rough"].update(blades=200, width_mm=(2.45, 4.35), up=.69,
                                ao_root=.24, depth=(.43, .82), sss=1.95, dry_share=.043)
     only = [k.strip() for k in os.environ.get("OTG_TURF_ONLY", "").split(",") if k.strip()]
-    if os.environ.get("OTG_ONLY") in ("turf", "living"):
-        for kind in ("fairway", "green", "cut1", "rough", "rough_clump", "rough_far"):
+    if os.environ.get("OTG_ONLY") in ("turf", "living", "rough", "grass", "teebox"):
+        if os.environ["OTG_ONLY"] == "rough":
+            only = ["rough", "rough_clump", "rough_far"]
+        elif os.environ["OTG_ONLY"] == "teebox":
+            # Tee blades share the fairway material and existing geometry.
+            only = ["fairway"]
+        for kind in ("fairway", "green", "fringe", "cut1", "rough", "rough_clump", "rough_far"):
             if not only or kind in only:
                 cut_material(kind, meta["sizeMetres"] * 100.0)
         return

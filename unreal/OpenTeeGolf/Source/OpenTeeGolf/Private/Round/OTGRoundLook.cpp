@@ -99,9 +99,11 @@ otg::lighting::FDaylight otg::lighting::DaylightAt(double Elevation, float Cloud
 	const float Clear = Photographic() && !bRaining ? FMath::Clamp(CVarDaylight.GetValueOnGameThread(), 0.f, 1.f)
 		* (1.f - CloudDim) * float(1. - FMath::SmoothStep(0., .5, Haze)) : 0.f;
 	const float Amount = Clear * float(FMath::SmoothStep(3., 19., Elevation));
-	return { Amount, 1.f + .45f * Amount, 1.f + .42f * Amount,
+	// Reduce the direct-to-sky ratio in open sun. Keep the same shadow kernels
+	// and leave the weather's light levels alone as cloud cover increases.
+	return { Amount, 1.f + .16f * Amount, 1.f + .32f * Amount,
 		CVarLookSunSoft.GetValueOnGameThread() * (1.f + .48f * Amount),
-		CVarLookTreeLift.GetValueOnGameThread() * (1.f + .60f * Amount) };
+		CVarLookTreeLift.GetValueOnGameThread() * (1.f + .24f * Amount) };
 }
 
 void otg::lighting::ContactShadows(UDirectionalLightComponent* Sun)
@@ -139,25 +141,33 @@ static void ApplyCourseGrade(FPostProcessSettings& P, const FOTGWeather& Weather
 	const float Strength = Day * FMath::Clamp(CVarCourseGrade.GetValueOnGameThread(), 0.f, 1.f);
 	const auto Blend = [Strength](FVector4 Base, FVector4 Clear) { return FMath::Lerp(Base, Clear, Strength); };
 
-	// Keep some sky fill in the darkest leaves. Give the turf more separation
-	// in the midtones without pushing the same green bias into sand and clouds.
+	// Let open shade pick up sky colour without tinting occluded leaves green.
+	P.bOverride_LumenSkylightLeakingTint = Photo;
+	P.LumenSkylightLeakingTint = FMath::Lerp(FLinearColor(.94f,1.f,.855f), FLinearColor(.94f,.98f,1.f), Strength);
 	P.bOverride_ColorGammaShadows = Photo;
-	P.ColorGammaShadows = Blend(FVector4(1.028,1.036,1.042,1.), FVector4(1.01,1.02,1.022,1.));
+	P.ColorGammaShadows = Blend(FVector4(1.028,1.036,1.042,1.), FVector4(1.025,1.03,1.04,1.));
 	const FVector4 Neutral(1.,1.,1.,1.);
-	P.bOverride_ColorGainMidtones = Strength > 0.f;
-	P.ColorGainMidtones = Blend(Neutral, FVector4(.965,1.055,.93,1.));
-	P.bOverride_ColorContrastMidtones = Strength > 0.f;
-	P.ColorContrastMidtones = Blend(Neutral, FVector4(1.,1.,1.,1.065));
-	P.bOverride_ColorSaturationMidtones = Strength > 0.f;
-	P.ColorSaturationMidtones = Blend(Neutral, FVector4(1.,1.,1.,1.055));
+	P.bOverride_ColorSaturationShadows = Strength > 0.f;
+	P.ColorSaturationShadows = Blend(Neutral, FVector4(1.,1.,1.,.90));
 
-	// Rein in bright leaf tips and retain blue in sunlit sky.
+	// These controls multiply the player's global saturation and contrast.
+	// Keep the cut lines visible without amplifying yellow-green on sunlit turf.
+	P.bOverride_ColorGainMidtones = Strength > 0.f;
+	P.ColorGainMidtones = Blend(Neutral, FVector4(.945,1.,1.015,1.));
+	P.bOverride_ColorContrastMidtones = Strength > 0.f;
+	P.ColorContrastMidtones = Blend(Neutral, FVector4(1.,1.,1.,1.025));
+	P.bOverride_ColorSaturationMidtones = Strength > 0.f;
+	P.ColorSaturationMidtones = Blend(Neutral, FVector4(1.,1.,1.,.94));
+
+	// Roll off bright sand and foliage gradually before the film curve.
+	P.bOverride_ColorCorrectionHighlightsMin = Strength > 0.f;
+	P.ColorCorrectionHighlightsMin = FMath::Lerp(.5f, .32f, Strength);
 	P.bOverride_ColorSaturationHighlights = Photo;
-	P.ColorSaturationHighlights = Blend(FVector4(1.,1.,1.,.88), FVector4(1.,1.,1.,1.16));
+	P.ColorSaturationHighlights = Blend(FVector4(1.,1.,1.,.88), FVector4(1.,1.,1.,.93));
 	P.bOverride_ColorGainHighlights = Photo;
-	P.ColorGainHighlights = Blend(FVector4(.94,.935,.925,1.), FVector4(.81,.84,.875,1.));
+	P.ColorGainHighlights = Blend(FVector4(.94,.935,.925,1.), FVector4(.79,.79,.80,1.));
 	P.bOverride_ColorContrastHighlights = Photo;
-	P.ColorContrastHighlights = Blend(FVector4(1.,1.,1.,.945), FVector4(1.,1.,1.,.91));
+	P.ColorContrastHighlights = Blend(FVector4(1.,1.,1.,.945), FVector4(1.,1.,1.,.86));
 }
 
 // A clear summer day as golf games show one: the level's sun stronger, warmer and higher, less haze
@@ -205,9 +215,6 @@ void FOTGRoundScene::ApplyLook()
 	P.bOverride_VignetteIntensity = true;
 	P.VignetteIntensity = CVarLookVignette.GetValueOnGameThread() * (Photo ? .64f : 1.f);
 	ApplyCourseGrade(P, Round->Weather, Elev);
-	// Tint only the sky contribution that reaches occluded surfaces.
-	P.bOverride_LumenSkylightLeakingTint = Photo;
-	P.LumenSkylightLeakingTint = FLinearColor(.94f,1.f,.855f);
 	P.bOverride_LumenFullSkylightLeakingDistance = Photo;
 	P.LumenFullSkylightLeakingDistance = 420.f;
 	// (lighter trees: their crowns' insides get some of the sky's light, and the darkest tones lift)

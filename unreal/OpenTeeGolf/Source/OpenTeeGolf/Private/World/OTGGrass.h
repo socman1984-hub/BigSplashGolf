@@ -128,7 +128,7 @@ namespace otg
 		int32 Instances() const { return Count; }
 		// Every cell round the camera grown and drawn (none still to start, placing or waiting to be
 		// added): the loading screen waits for it
-		bool Settled() const { return !bWanting && (!InFlight.IsValid() || InFlight->GetValue() == 0) && (!Done.IsValid() || Done->IsEmpty()); }
+		bool Settled() const { return !bWanting && RetiringCells.IsEmpty() && (!InFlight.IsValid() || InFlight->GetValue() == 0) && (!Done.IsValid() || Done->IsEmpty()); }
 		// (no worker still placing: before the course goes)
 		void Wait() const { while (InFlight.IsValid() && InFlight->GetValue() > 0) FPlatformProcess::Sleep(0.002f); }
 
@@ -214,6 +214,15 @@ namespace otg
 		TArray<TArray<UMaterialInterface*>> Mats;
 		TArray<float> StandIn;                                 // (by kind: what its mesh is scaled by, 1 but for a missing mod's)
 		TMap<FCellKey, FCell> Cells;
+		TArray<FCellKey> RetiringCells;
+		// Cell membership depends on horizontal camera position and the far
+		// grass switch. Keep the unfinished part of the nearest-first search
+		// across frames. Worker completions are processed independently.
+		TOptional<FVector2D> SearchCentre;
+		bool bSearchFar = false;
+		int32 NextKind = 0;
+		TArray<FIntPoint> WantedCells;
+		int32 NextCell = 0;
 		float FirstCut = 0;                                    // (FirstCutM of the kinds growing)
 		TSharedPtr<TQueue<TPair<FCellKey, FPlaced>, EQueueMode::Mpsc>> Done;
 		TSharedPtr<FThreadSafeCounter> InFlight;

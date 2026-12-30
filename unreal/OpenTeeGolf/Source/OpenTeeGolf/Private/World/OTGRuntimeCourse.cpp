@@ -6,6 +6,8 @@
 #include "World/OTGRuntimeCourse.h"
 #include "Async/ParallelFor.h"
 #include "App/OTGCartoon.h"
+#include "App/OTGPrefs.h"
+#include "Scalability.h"
 #include "App/OTGVideoMemory.h"
 
 #include "Course/OTGCourseData.h"
@@ -49,6 +51,19 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 #include "World/OTGModModels.h"
 #include "World/OTGScenery.h"
 
+// Nanite uses one edge target for the entire view, including the fine
+// foliage and grass. Keep the project's cheaper default outside Epic rounds.
+static void CourseNaniteDetail(bool bPlaying)
+{
+	static const FName Tag(TEXT("OTGCourseFoliage"));
+	IConsoleVariable* Edge = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.MaxPixelsPerEdge"));
+	if (!Edge) return;
+	Edge->Unset(ECVF_SetByCode, Tag);
+	if (bPlaying && !otg::prefs::Cartoon() && Scalability::GetQualityLevels().FoliageQuality >= 3 && Edge->GetFloat() > 1.f)
+		Edge->Set(1.f, ECVF_SetByCode, Tag);
+	if (bPlaying) UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Course Nanite target: %.2f pixels per edge"), Edge->GetFloat());
+}
+
 AOTGRuntimeCourse::AOTGRuntimeCourse()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -73,6 +88,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	if (!D) return;
 	otg::cartoon::ApplyRendering();   // (the Simple (cartoon) quality's, or back as they were)
 	otg::vram::Apply();   // (the Video memory setting's)
+	CourseNaniteDetail(true);
 	const double T0 = FPlatformTime::Seconds();
 	LandCm = (D->HeightSamples - 1) * D->MetresPerSample * 100.0;
 	if (Progress) Progress(0.02f, TEXT("The course's pictures"));
@@ -122,6 +138,7 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	if (!D) { if (Done) Done(); return; }
 	otg::cartoon::ApplyRendering();   // (the Simple (cartoon) quality's, or back as they were)
 	otg::vram::Apply();   // (the Video memory setting's)
+	CourseNaniteDetail(true);
 	LandCm = (D->HeightSamples - 1) * D->MetresPerSample * 100.0;
 	StepProgress = Progress;
 	StepsDone = Done;
@@ -1253,6 +1270,7 @@ bool AOTGRuntimeCourse::GrassSettled() const
 
 void AOTGRuntimeCourse::EndPlay(const EEndPlayReason::Type Reason)
 {
+	CourseNaniteDetail(false);
 	if (Turf.Grass.IsValid()) Turf.Grass->Wait();
 	Super::EndPlay(Reason);
 }

@@ -13,8 +13,13 @@ void FOTGScenery::Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing)
 	using S=otg::Surface;
 	auto* Site=Owner ? Owner->Scenery.Get() : nullptr;
 	const auto& Path=Player.Res.points;
-	if (!Site || Player.Replay.bOn || Path.size()<2) return;
-	if (!Landing) Site->bRolling=false;
+	if (!Site || Player.Replay.bOn) return;
+	if (!Landing)
+	{
+		Site->Track=ETrack::None;
+		Site->NextSample=0;
+	}
+	if (Path.size()<2) return;
 	const auto& Hit=Player.Res.carryPoint;
 	const S Lie=Landing ? Player.Course.SurfaceAt(Hit.x,Hit.z) : Player.Lie;
 	const bool Sand=Lie==S::Sand;
@@ -28,9 +33,10 @@ void FOTGScenery::Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing)
 	else if (!Sand && (!Turf || Launch.VLA<8 || Launch.SpeedMph<14 ||
 		(Lie==S::Tee && Launch.VLA<19 && Launch.BackSpin<4000))) return;
 
-	// Measure the incoming velocity before the first bounce, not the roll
-	// after it. A grazing chip shouldn't leave a wedge-sized pitch mark.
+	// Only the speed into the slope compresses the turf. A soft, damp
+	// green takes a small bruise even from a shorter chip.
 	V Point=Player.Camera.ShotFrom,Travel;
+	const double Wet=FMath::Clamp(Player.RainFx.Wet,0.f,1.f);
 	double Power=FMath::Clamp(Launch.SpeedMph/96.,.25,1.);
 	if (Landing)
 	{
@@ -44,16 +50,17 @@ void FOTGScenery::Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing)
 		}
 		if (!Prev) return;
 		Travel=Point-Player.World({Prev->x,Prev->y,Prev->z});
-		const double Down=-Travel.Z/(100.*(Hit.t-Prev->t));
-		if (Down<(Pitch ? 5.5:1.8)) return;
-		Power=FMath::Clamp(Down/23.,.22,1.);
+		const auto Normal=Player.Course.NormalAt(Hit.x,Hit.z);
+		const double Into=((Prev->x-Hit.x)*Normal.x+(Prev->y-Hit.y)*Normal.y+
+			(Prev->z-Hit.z)*Normal.z)/(Hit.t-Prev->t);
+		if (Into<(Pitch ? 4.1-1.35*Wet : 1.8)) return;
+		Power=FMath::Clamp(Into/23.,.12,1.);
 	}
 	else Travel=Player.World({Path[1].x,Path[1].y,Path[1].z})-Point;
 	const V Aim=Travel.GetSafeNormal2D();
 	if (Aim.IsNearlyZero()) return;
-	const double Wet=FMath::Max(0.f,Player.RainFx.Wet);
 	FRandomStream R(Player.Online.ShotSeed^(Landing ? 91247:481));
-	const double Length=Landing ? (Sand ? 4.+Power*3.:2.+Power*1.8+Wet*.6) :
+	const double Length=Landing ? (Sand ? 4.+Power*3.:1.35+Power*2.65+Wet*.6) :
 		(Sand ? 14.+Power*8.:8.+Power*7.);
 	if (!Landing) Point+=Aim*Length*(Sand ? .21:.56);
 	const auto Local=V2(Point-Owner->Data->LevelOrigin)*.01;
@@ -100,6 +107,7 @@ void FOTGScenery::Scatter(FVector P,FVector Axis,double Strength,bool Sand,bool 
 	using namespace otg::scenery;
 	const V Side=Z^Axis;
 	ChipStart=Elapsed;
+	bSandLaunch=Sand && !Landing;
 	for (int32 I=0;I<Chips.Num();++I)
 	{
 		auto& Chip=Chips[I];
@@ -108,13 +116,19 @@ void FOTGScenery::Scatter(FVector P,FVector Axis,double Strength,bool Sand,bool 
 		const bool Show=Sand==(I>=8) && (!Landing || I%2==0);
 		Mesh->SetVisibility(Show);
 		if (!Show) {Chip.Life=0;continue;}
-		const double K=(Landing ? .41:1.)*(.45+.55*Strength);
-		const double Up=K*R.FRandRange(78.,Sand ? 318.:235.);
+		const double K=(Landing ? .39:1.)*(.45+.55*Strength);
+		// A low, fast sheet in front of the club and a taller curtain
+		// rising from the cut. A ball dropping into sand splashes radially.
+		const bool High=bSandLaunch && I%3!=0;
+		const double Up=K*(High ? R.FRandRange(355.,620.) : R.FRandRange(95.,Sand ? 340.:235.));
+		const double Forward=Landing ? R.FRandRange(-220.,290.) :
+			High ? R.FRandRange(55.,245.) : R.FRandRange(100.,Sand ? 460.:325.);
+		const double Spread=Landing ? 240. : Sand ? 156.:95.;
 		Chip.Origin=P+Side*R.FRandRange(-3.,3.)+Z*1.3;
-		Chip.Velocity=Axis*(K*R.FRandRange(Landing ? -80.:60.,325.))+Side*R.FRandRange(-95.,95.)*K+Z*Up;
-		Chip.Life=2.*Up/980.;
+		Chip.Velocity=Axis*(K*Forward)+Side*R.FRandRange(-Spread,Spread)*K+Z*Up;
+		Chip.Life=2.*Up/980.+.16;
 		Chip.Spin=R.FRandRange(-840.,840.);
-		Mesh->SetWorldScale3D(V(R.FRandRange(.54,1.31)));
+		Mesh->SetWorldScale3D(V(Sand ? R.FRandRange(.74,1.52) : R.FRandRange(.54,1.31)));
 	}
 	UpdateChips();
 }
@@ -155,17 +169,30 @@ void FOTGScenery::UpdateMarks(const FVector& Eye)
 void FOTGScenery::UpdateChips()
 {
 	const double Real=Elapsed-ChipStart;
-	const bool Slow=Round.IsValid() && Round->Camera.bBroadcast && !Round->Replay.bOn && !Round->Online.bOn
-		&& Round->Undo && Round->Undo->Lie==otg::Surface::Sand && Round->AnimT>=0 && Round->AnimT<1.;
+	const bool Slow=bSandLaunch && Round.IsValid() && Round->Camera.bBroadcast && !Round->Replay.bOn && !Round->Online.bOn
+		&& Round->Phase==AOTGRound::EPhase::Flying && Round->AnimT>=0;
 	const double T=Slow ? FMath::Min(Real,Round->AnimT) : Real;
+	const double Horizontal=bSandLaunch ? (1.-FMath::Exp(-1.5*T))/1.5 : T;
+	bool Active=false;
 	for (auto& Chip : Chips)
 	{
 		auto* Mesh=Chip.Mesh.Get();
 		if (!Mesh || Chip.Life<=0.) continue;
-		if (T>=Chip.Life) {Mesh->SetVisibility(false);Chip.Life=0.;continue;}
-		const FVector P=Chip.Origin+Chip.Velocity*T-FVector(0,0,490.*T*T);
+		// Air drag slows the plume's spread. Retire clumps at the actual
+		// bunker face so they don't emerge again through the far side.
+		const FVector P=Chip.Origin+FVector(Chip.Velocity.X*Horizontal,Chip.Velocity.Y*Horizontal,
+			Chip.Velocity.Z*T-490.*T*T);
+		const V2 Local(P-Course.Data->LevelOrigin);
+		if (T>=Chip.Life || (T>.03 && P.Z<=Course.Data->LevelOrigin.Z+Course.Ground.GroundAt(Local.X,Local.Y)))
+		{
+			Mesh->SetVisibility(false);
+			Chip.Life=0.;
+			continue;
+		}
+		Active=true;
 		Mesh->SetWorldLocationAndRotation(P,FRotator(T*Chip.Spin,Chip.Velocity.Rotation().Yaw,T*Chip.Spin*.66));
 	}
+	if (!Active) ChipStart=-1.;
 }
 
 void FOTGScenery::Mark(FVector P,FVector Axis,double Size,float Kind)
@@ -179,34 +206,70 @@ void FOTGScenery::Mark(FVector P,FVector Axis,double Size,float Kind)
 	bRefreshMarks=true;
 }
 
-void FOTGScenery::Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,const otg::V3& P)
+void FOTGScenery::Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,int32 SampleCount)
 {
 	auto* Site=Owner ? Owner->Scenery.Get():nullptr;
-	if (!Site || !Owner->GroundMat) return;
-	const auto Lie=Player.Course.SurfaceAt(P.x,P.z);
-	const double H=Player.Course.HeightAt(P.x,P.z);
-	if ((Lie!=otg::Surface::Green && Lie!=otg::Surface::Fairway && Lie!=otg::Surface::Tee)
-		|| !FMath::IsFinite(H) || FMath::Abs(H-P.y)>.05)
+	if (!Site || !Owner->GroundMat || Site->NextSample>=SampleCount) return;
+	using S=otg::Surface;
+	// Keep separate histories so a long putt can't erase a bunker track.
+	// See roll_segments in build_course.py. Each vector holds two world XYs.
+	static const FName Names[][8]={
+		{TEXT("DewRoll0"),TEXT("DewRoll1"),TEXT("DewRoll2"),TEXT("DewRoll3"),
+		 TEXT("DewRoll4"),TEXT("DewRoll5"),TEXT("DewRoll6"),TEXT("DewRoll7")},
+		{TEXT("SandRoll0"),TEXT("SandRoll1"),TEXT("SandRoll2"),TEXT("SandRoll3"),
+		 TEXT("SandRoll4"),TEXT("SandRoll5"),TEXT("SandRoll6"),TEXT("SandRoll7")}};
+	const bool Dew=Player.RainFx.Dew*(1.f-Player.RainFx.Wet)>.02f;
+	// Consume the actual contact samples even during a skipped flight. An
+	// airborne bounce breaks the line, however close it came to the ground.
+	for (;Site->NextSample<SampleCount;++Site->NextSample)
 	{
-		Site->bRolling=false;
-		return;
-	}
-	const FVector End=Player.World(P);
-	if (!Site->bRolling)
-	{
-		Site->DewSlot=(Site->DewSlot+1)%4;
-		Site->DewStart=End;
-		Site->bRolling=true;
-		return;
-	}
-	const FVector A=Site->DewStart;
-	const double Length=FVector::Dist2D(A,End);
-	if (Length<2.) return;
-	static const FName Names[]={TEXT("DewRoll0"),TEXT("DewRoll1"),TEXT("DewRoll2"),TEXT("DewRoll3")};
-	if (Length<480.) Owner->GroundMat->SetVectorParameterValue(Names[Site->DewSlot],FLinearColor(A.X,A.Y,End.X,End.Y));
-	if (Length>230.)
-	{
-		Site->DewStart=End;
-		Site->DewSlot=(Site->DewSlot+1)%4;
+		const auto& P=Player.Res.points[Site->NextSample];
+		if (P.air) { Site->Track=ETrack::None; continue; }
+		const S Lie=Player.Course.SurfaceAt(P.x,P.z);
+		const bool Sand=Lie==S::Sand;
+		if (!Sand && (!Dew || (Lie!=S::Green && Lie!=S::Fairway && Lie!=S::Tee)))
+		{
+			Site->Track=ETrack::None;
+			continue;
+		}
+		const ETrack Kind=Sand ? ETrack::Sand:ETrack::Dew;
+		const V2 End(Player.World({P.x,P.y,P.z}));
+		if (Site->Track!=Kind || (End-Site->TrackEnd).SizeSquared()>10000.)
+		{
+			Site->Track=Kind;
+			Site->TrackStart=Site->TrackEnd=End;
+			Site->TrackAxis=V2::ZeroVector;
+			continue;
+		}
+		const V2 Step=End-Site->TrackEnd;
+		if (Step.SizeSquared()<.36) continue;
+		// Start a new chord at a bend or reversal (e.g. backspin).
+		const V2 Delta=End-Site->TrackStart;
+		if (Delta.SizeSquared()>90000. || FMath::Abs(Site->TrackAxis^Delta)>2.4 ||
+			(Site->TrackAxis|Step)<0.)
+		{
+			Site->TrackStart=Site->TrackEnd;
+			Site->TrackAxis=V2::ZeroVector;
+		}
+		int32& Slot=Sand ? Site->SandSlot:Site->DewSlot;
+		if (Site->TrackAxis.IsZero())
+		{
+			UE_LOG(LogTemp,Verbose,TEXT("Shot wear: %s track at %s, dew %.2f"),Sand ? TEXT("sand"):TEXT("dew"),
+				*Site->TrackStart.ToString(),Player.RainFx.Dew);
+			Slot=(Slot+1)%UE_ARRAY_COUNT(Names[0]);
+			Site->TrackAxis=Step.GetSafeNormal();
+		}
+		Site->TrackEnd=End;
+		const V2 A=Site->TrackStart;
+		const FName Name=Names[Sand][Slot];
+		const FLinearColor Segment(A.X,A.Y,End.X,End.Y);
+		Owner->GroundMat->SetVectorParameterValue(Name,Segment);
+		if (!Sand)
+		{
+			// The optional close-up blades use the same mown_finish shader.
+			const FString Param=Name.ToString();
+			Owner->SetGrassParam(TEXT("green"),Param,Segment);
+			Owner->SetGrassParam(TEXT("fairway"),Param,Segment);
+		}
 	}
 }

@@ -7,6 +7,128 @@ Use `-noscenery` to skip the new forest-edge instances, tee furniture,
 wildlife, shot wear, blade contact, mowers and water response. The independent lighting, yard and bridge
 changes remain active. The driving range and Simple mode skip the survey.
 
+## Comparing course graphics
+
+Close the editor and run `python unreal/tests/course_views.py` from the repository
+root against local exports of Majestic Springs and Banff Springs. For one course
+use `--course Majestic_Springs_Golf_Club`. Use `--month 4` for April, for example.
+The cameras use centimetres in the original exports. A different map extent or
+elevation origin will require new targets in `VIEWS`.
+
+For closer foliage checks run `python unreal/tests/course_views.py --forest --profile`.
+At Majestic Springs, compare the woodland edge (`wood`), sunlit foliage
+against shaded branches (`shrub`) and crown shapes against the sky (`grove`).
+The Banff ridge shows how the needles look against the distant forest.
+Compare the same month, clock and quality settings in both runs.
+
+For turf checks run `python unreal/tests/course_views.py --turf --profile`.
+On the first hole at Majestic Springs, check the fairway stripes from
+above (`landing`) and along the line of play (`approach`, `fairway`).
+Check the first cut and distant rough for sparkle at `seam`, the leaf
+detail at `lie` and the unstriped green at `putt`.
+
+The lit ground and blade materials share a 5.1 m mowing cycle on fairways
+and 1.2 m on greens. Each cycle includes both directions of travel.
+The colour and sheen fade together when the camera can no longer resolve
+the width of a pass. `OTG.Mow.Fairway` and `OTG.Mow.Green` control strength.
+Rebuild both ground and blades together with `build_course.py` using
+`OTG_RUNTIME=1`, `OTG_ONLY=grass` and `OTG_SCRIPT_DIR` pointing to the
+directory containing both Python scripts. This reuses the existing meshes.
+
+### Tee box comparisons
+
+Run `python unreal/tests/course_views.py --tees --profile` and repeat with
+`--weather rain`. Check the tee from behind the ball (`tee`, `address`),
+the paint and fittings (`marker`), the torn turf and sand fills (`divots`),
+and the perimeter cut (`cut`, `pad`). The test lowers the free camera floor
+for close-ups in that session. Add `--oldfurniture` to check the original
+procedural markers on builds that have the separate furniture set.
+
+Use `OTG_RUNTIME=1`, `OTG_ONLY=teebox` and the same `OTG_SCRIPT_DIR` as
+above to refresh the ground, shared fairway blade material, `M_TeeFinish`
+and `M_TeeWear`. Tee passes use a 2.1 m cycle aligned to the mowing map.
+`OTG.Mow.Fairway` still controls stripe strength. Tee wear keeps the
+existing decal count and uses the weather collection to darken wet repairs.
+The marker finish applies to the procedural furniture set.
+
+### Greens and fringe
+
+Run `python unreal/tests/course_views.py --greens --profile` and repeat with
+`--weather rain`. Check the putting surface at `grain` and `putt`, the sightline
+at `pin`, the two edges of the collar at `collar` and `fringe`, and the approach
+at `green`. Majestic Springs has green stripes disabled. Its putting surface
+should have fine directional grain without alternating straight bands.
+
+Use the grass rebuild above with `OTG_TURF_ONLY=green,fringe` to refresh the
+ground and those two blade materials. The green distance field controls the
+inner cut and the direction of the collar finish. The course's grass maps,
+blade settings, ground heights and ball physics are unchanged.
+
+### Cart paths
+
+Run `python unreal/tests/course_views.py --paths --profile` and repeat with
+`--weather rain` or `--weather storm`. Check the shoulders and aggregate at
+`stone`, the low stretch at `lane`, runoff at `rise` and the curve at `trail`.
+Use the same weather preset in each pair of performance captures.
+
+Rebuild the terrain and elevated asphalt together with `build_course.py`,
+`OTG_RUNTIME=1` and `OTG_ONLY=paths`. The lit material uses the existing
+path distance field to follow the shoulders and the existing weather collection
+to fill and dry shallow depressions. At the default `OTG.Weather.WetLook`
+of 0.4, sustained 3 mm/h rain saturates the surface. The `Rain` parameter
+drives ripples separately so standing water can remain after the rain stops.
+This changes shading only. Ball response and the collision surface stay the same.
+
+### Bunkers
+
+Run `python unreal/tests/course_views.py --bunkers --profile` for six
+Majestic Springs views, then repeat with `--weather rain`. Check the
+maintained turf cut and exposed soil at `lip`, the falloff of rake marks up the
+bank at `face`, and the grains between the teeth at `rake`. Compare the
+whole outline at `sand`, `fairway` and `green`. Wet sand should look
+more compacted in low spots and still have some texture.
+
+Rebuild the lit ground with `build_course.py`, `OTG_RUNTIME=1` and
+`OTG_ONLY=ground`. The material derives the cut from the bunker distance
+field. Sand grain and debris affect the shading inside the cut. The terrain
+heights and the ball's surface map stay unchanged. `BunkerEdge` controls the width of
+the blend in metres. The course's selected sand maps and scale still
+control the grain and rake pattern.
+
+### Ponds and shorelines
+
+Run `python unreal/tests/course_views.py --water --profile` and repeat with
+`--weather rain`. Add `--bunkers` to check both areas in one load. Look at the
+wet earth and gravel at `edge`, driftwood and grasses at `shallows`, the transition
+through the waterline at `bank` and `shore`, then reflections at `pond` and `surface`.
+
+Rebuild the editor for water and plant changes. The natural ponds share
+one Easy Waterscape simulation. The bank uses the ground material rebuild
+above and reuses the bed textures. The course designer's edge and bottom
+choices still apply. Bank sedges use fewer blade segments in the distance.
+
+### Timing captures
+
+The script uses the editor game at 1600 × 900 with calm weather, no clouds,
+16:30 and October by default. It saves frames, logs and `timings.json` in
+`Saved/CourseViews/<timestamp>`. Each measurement covers about 180 frames
+before screenshot readback. It measures elapsed time per frame, including CPU
+and GPU work. Keep graphics settings and course versions the same and repeat
+the run with warm caches before attributing timing differences to a change.
+The fixed step advances simulation time independently of the rendering rate.
+
+Rebuild the editor target for changes to seasonal colour, forest edges and
+shore plants. To refresh just the terrain materials, run `build_course.py`
+through the Unreal Python commandlet with `OTG_RUNTIME=1` and `OTG_ONLY=forest`.
+This updates both the course ground and the distant landscape.
+
+For rough colour changes, use `OTG_RUNTIME=1`, `OTG_ONLY=rough` and set
+`OTG_SCRIPT_DIR` to the absolute path of the repository's `unreal` directory.
+This rebuilds the ground, rough, clump and distant rough materials together.
+`open_rough_colour` uses the existing grass patches, forest cover, distance
+to water and wetness. Compare the Banff fairway edge with the Majestic
+Springs bunker and pond to check the blades, distant ground and damp banks.
+
 ## Site selection
 
 * `OTGScenery.cpp` keeps a scalar vegetation score per roughly 4 m cell,
@@ -31,6 +153,18 @@ changes remain active. The driving range and Simple mode skip the survey.
 * `OTGTreeHabitat.h` estimates maturity and stress from tree height, species
   and location. This keeps leaf colour, ground cover and fallen wood related
   across rebuilds. Explicit leaf colours in the designer take priority.
+* `OTGCourseTrees.cpp` uses the aerial vegetation survey to darken groups
+  of broadleaf trees. Automatically selected models vary in width along
+  their shorter horizontal axis. Their height and collision radius stay
+  fixed. The shrub and conifer settings reuse existing leaf material slots.
+  Saplings take their parent tree's colour channels and start fully visible.
+  If the exported tree lists disagree, the game draws the exported models
+  without generating saplings or other details that require matched trees.
+* In seasonal climates, neighbouring broadleaf crowns tend to turn together.
+  Unmanaged turf takes on stronger seasonal colour than the maintained
+  rough. The grass and its bed use the same tint. Photo colours and manual
+  hue, saturation or brightness changes override it. The survey offsets the
+  month by six months south of the equator.
 * `OTGForestEdge.cpp` fits low soil mounds, branching roots and patches of
   curled leaves or needles to the ground at mature trees. These are visual
   instances with no effect on the lie or ball physics. `M_RootBark` uses
@@ -51,13 +185,17 @@ changes remain active. The driving range and Simple mode skip the survey.
   by some tees, and a row at the path or car park beside the clubhouse.
   Wooden bridges from the bridge designer have weathered boards and capped
   posts. Their layout, rail settings and collision remain under designer control.
+  The signs, benches, ball washers, bins, rakes, posts and tee markers are the
+  Big Splash set (SM_BS_*, design/course-furniture, unreal/make_furniture.py),
+  tinted per instance with the region's timber and paint. Without the set, or
+  with `-oldfurniture`, the plain shapes are drawn instead.
 
 ## Tee boxes
 
 The tee detail pass uses the hole's first distant aim point or the green
 centre to align marker pairs and groups of divots. Markers keep the tee
-colours and positions from the round. The survey selects timber drums,
-coastal blocks, turned domes or stone plinths. Signs and benches use the
+colours and positions from the round. With the procedural set, the survey
+selects timber drums, coastal blocks, turned domes or stone plinths. Signs and benches use the
 same regional timber and paint colours. Simple mode and `-noscenery` retain
 the original spherical markers.
 
@@ -72,7 +210,8 @@ The three runtime materials are built by the full asset pass or by running
 
 * `M_TeeWear` projects colour onto the turf through DBuffer decals, keeping
   the grass normals and wetness. Contact shade uses the same material.
-* `M_TeeFinish` adds grain, wear and small scuffs to the mesh colours.
+* `M_TeeFinish` shades procedural timber, paint and hardware separately.
+  Grain follows each instance and rain darkens the wood and lowers roughness.
 * `M_GolfBall` shades the sphere with staggered rings of dimples and a
   short alignment line. Dimple detail fades as the ball gets smaller on
   screen. The active ball's contact shade stays off during flight.
@@ -92,17 +231,23 @@ recompute furniture placement.
 
 * A descending iron or wedge strike tears the turf just ahead of the ball.
   A low driver off a tee and a putt leave it intact. The first landing
-  uses incoming vertical speed to size a pitch mark on the green. Bunker
-  launches and landings displace sand visually. Shots share a pool of
+  uses speed into the local slope and turf wetness to size a pitch mark
+  on the green. Grazing chips can leave the grass intact. A bunker escape
+  throws a low fan and a higher spray of grains. Landings kick up a smaller
+  splash. Clumps disappear on contact with the bank. Shots share a pool of
   30 fragments and up to 512 marks, cleared on course unload. The ground
   material draws the six closest marks within 36 metres of the camera.
   Bunker strikes add shoe prints and rake furrows where the surrounding
   sand allows. Replaying a shot does not stamp another mark.
-* On damp mornings the last four short sections of a rolling ball's path
-  clear the dew on mown grass. After heavy rain shallow puddles appear on
-  flat, poorly draining patches and fade as the turf dries. To rebuild just
-  the runtime ground material, run build_course.py with OTG_RUNTIME=1
-  and OTG_ONLY=ground in the same environment as make_assets.ps1.
+* The ball flattens rake lines in sand and pushes loose grains to the sides.
+  On damp mornings it wipes dew from greens, fairways and tees. Each effect
+  keeps eight recent segments up to three metres long, split at bends,
+  reversals and hops. They use the recorded contact samples even when the
+  player skips the flight. No surface or shot physics change.
+  After heavy rain shallow puddles appear on flat, poorly draining patches
+  and fade as the turf dries. Rebuild ground and mown blade materials with
+  `OTG_RUNTIME=1`, `OTG_ONLY=grass` and `OTG_TURF_ONLY=green,fairway`
+  in the same script environment as make_assets.ps1.
 * `MPC_Wind` supplies the ball position and most recent torn patch
   to the near-field procedural blades. Roots stay planted. Distant blades
   and third-party grass keep their own materials. Use `OTG_RUNTIME=1`
@@ -124,6 +269,15 @@ or `OTG.Scenery.Inspect landing` to look at the latest mark of each kind.
 Use `OTG.Scenery.Inspect pond` or `OTG.Scenery.Inspect mower` on a course
 with those features. See `Course activity:` and `Shot wear:` in the log.
 
+For a repeatable bunker check, launch Majestic Springs with `-practice`
+and `-pin=Saturday`. Use `OTG.Practice.Drop 193 -168` and then
+`OTG.LM.TestShot 10 1 0 150 0`. Check for a short hop followed by a groove
+ending at the ball. From `OTG.Practice.Drop 195 -169`, try
+`OTG.LM.TestShot 39 34 0 5800 0` for the spray and green landing.
+For dew, set `OTG.Round.Time 6.5`, use `OTG.Practice.Drop 201 -187`
+and `OTG.LM.TestShot 6 0 0 30 0`. The lane should disappear at midday.
+Enable `LogTemp Verbose` to see segment starts and dew strength.
+
 Use the same `-shotpos`, `-shotrot`, `-shotfov` and `-fixedclouds` for repeat
 views. Try `-weather=calm` and `-weather=windy` and use `OTG.Round.Time 7` or
 `OTG.Round.Time 18` during play. Inspect the log for `Scenery:`, `Amenities:`,
@@ -140,7 +294,3 @@ calm weather and automatic sun direction. Run
 bunkers and along the cart path. They should have no stepped dark patches.
 The sun uses mapped tree shadows and passing cloud shade. Its screen-space
 contact trace stays off because it mistakes distant turf for an occluder.
-  The signs, benches, ball washers, bins, rakes, posts and tee markers are the
-  Big Splash set (SM_BS_*, design/course-furniture, unreal/make_furniture.py),
-  tinted per instance with the region's timber and paint. Without the set, or
-  with `-oldfurniture`, the plain shapes are drawn instead.

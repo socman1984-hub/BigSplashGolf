@@ -189,7 +189,8 @@ void FOTGScenery::Forest()
 	TArray<FTransform> Logs,Snags,Ferns,Flowers,Shrubs;
 	TArray<FTransform> RootSets[6], Litter[6], Limbs[3];
 	int32 Plates=0, Pieces=0, Branches=0;
-	TMap<UStaticMesh*,TArray<FTransform>> Young;
+	struct FSaplings { TArray<FTransform> Places; TArray<int32> Parents; };
+	TMap<UStaticMesh*,FSaplings> Young;
 	int32 Saplings=0;
 	auto Fit=[&](V2 P,V2 Along,double Size)
 	{
@@ -258,7 +259,7 @@ void FOTGScenery::Forest()
 		const V2 U=V2(1,0).GetRotated(Rand.FRand()*360.);
 		const V2 P=Root+U*Rand.FRandRange(2.4,5.7);
 		if (NearTree(P+U*5.,4.) || !(NearTree(Root-U*5.4,4.8) || NearTree(Root+V2(-U.Y,U.X)*5.,4.6))) continue;
-		const double Leaf=Grid ? Vegetation[int32(P.Y*Grid/Land)*Grid+int32(P.X*Grid/Land)]/255. : .52;
+		const double Leaf=CanopyCover(P);
 		if (Grid && Leaf<.06 && Region!=ERegion::Dry) continue;
 		if (Rand.FRand()>(Sparse ? .44:.74)+.26*Leaf || !Free(P,.74,true)) continue;
 		const auto Lie=otg::Surface(D.SurfaceCodeAt(D.HeightX0+P.X,D.HeightZ1-P.Y));
@@ -267,20 +268,25 @@ void FOTGScenery::Forest()
 		// Saplings and shrubs share gaps. The taller growth stays on the
 		// wild side. Neighbouring stands alternate between scrub and glades.
 		const double Patch=FMath::PerlinNoise2D(P/22.)+.44*FMath::PerlinNoise2D(P/6.);
-		const bool Grow=Wild && !Sparse && Leaf>.18 && Patch>-.31;
+		// Young growth follows the strength of the photographed canopy and
+		// the local stand. Keep clearings open between dense groups.
+		const double Shelter=FMath::SmoothStep(-.36,.43,Patch+.48*(Leaf-.4));
+		const bool Grow=Wild && !Sparse && Leaf>.18 && Shelter>.04;
 		bool Sapling=false;
-		if (Grow && Saplings<1080 && !Site.Palm && Site.Maturity>.16f && Local.FRand()<.29+.34*Site.Maturity)
+		if (Grow && Saplings<1080 && !Site.Palm && Site.Maturity>.16f && Local.FRand()<(.29+.34*Site.Maturity)*(.48+Shelter))
 		{
-			const int32 Count=Local.FRand()<.31 ? 3:1;
+			const int32 Count=1+FMath::FloorToInt(3.*Shelter*Local.FRand());
 			for (int32 K=0; K<Count && Saplings<1080; ++K)
 			{
-				const V2 Q=K==0 ? P : P+U.GetRotated(K==1 ? 102.:-111.)*Local.FRandRange(1.45f,2.95f);
+				const V2 Q=K==0 ? P : P+U.GetRotated((K==1 ? 102.:-111.)+Local.FRandRange(-23.f,23.f))*Local.FRandRange(1.45f,2.95f);
 				if (K && (!Free(Q,.68,true) || otg::Surface(D.SurfaceCodeAt(D.HeightX0+Q.X,D.HeightZ1-Q.Y))==otg::Surface::Rough)) continue;
 				if (NearTree(Q,1.55)) continue;
-				const double H=K==0 ? Local.FRandRange(205.f,420.f) : Local.FRandRange(83.f,214.f);
+				const double H=(K==0 ? Local.FRandRange(205.f,420.f) : Local.FRandRange(83.f,214.f))*(.76+.40*Shelter);
 				const double Scale=H/FMath::Max(100.,T.Mesh->GetBoundingBox().GetSize().Z);
 				const double Width=Scale*Local.FRandRange(.65f,.93f);
-				Young.FindOrAdd(T.Mesh).Emplace(FRotator(0,Local.FRand()*360.,0),Ground(Q)-Z*5.,V(Width,Width,Scale));
+				auto& GroupTrees=Young.FindOrAdd(T.Mesh);
+				GroupTrees.Places.Emplace(FRotator(0,Local.FRand()*360.,0),Ground(Q)-Z*5.,V(Width,Width,Scale));
+				GroupTrees.Parents.Add(T.Instance);
 				++Saplings;
 				Sapling=true;
 			}
@@ -320,7 +326,7 @@ void FOTGScenery::Forest()
 				if (Free(Q,.43,true)) Flowers.Add(Fit(Q,U,Rand.FRandRange(.58,1.17)));
 			}
 	}
-	for (const auto& G : Young) Plant(G.Key,G.Value,149,true);
+	for (const auto& G : Young) Plant(G.Key,G.Value.Places,149,true,G.Value.Parents);
 	auto Understory=[&](const TCHAR* Key,TArray<FTransform>& Places,double HeightCm)
 	{
 		const auto* Kind=otgkite::Plant(Key);

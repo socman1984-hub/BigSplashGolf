@@ -5,6 +5,7 @@
 #include "World/OTGTreeHabitat.h"
 #include "World/OTGModModels.h"
 #include "App/OTGPrefs.h"
+#include "Scalability.h"
 
 #include "Course/OTGCourseData.h"
 #include "Physics/OTGPlayCourse.h"
@@ -50,6 +51,42 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 #include "World/OTGScenery.h"
 #include "World/OTGStructures.h"
 
+// Conventional LODs (including imported models) on the playing course.
+// Leave the separate background forest and shadow-only copies alone.
+static void CoursePlantDetail(UHierarchicalInstancedStaticMeshComponent* Plants)
+{
+	if (Scalability::GetQualityLevels().FoliageQuality >= 3)
+		Plants->SetLODDistanceScale(1.5f);
+}
+
+// Narrow only the lesser horizontal span. Each model keeps its original
+// height, maximum reach and pivot, including the shadow and ball proxies.
+static FVector CrownScale(const FBox& Box, double Scale, double Breadth)
+{
+	const double X = FMath::Max(FMath::Abs(Box.Min.X),FMath::Abs(Box.Max.X));
+	const double Y = FMath::Max(FMath::Abs(Box.Min.Y),FMath::Abs(Box.Max.Y));
+	return X < Y ? FVector(Scale*Breadth,Scale,Scale) : FVector(Scale,Scale*Breadth,Scale);
+}
+
+// Megaplant needles use their own material instead of M_TreeLeaves.
+// Retain the authored texture, variation and alpha, including the underside.
+static UMaterialInterface* NeedleMaterial(UMaterialInterface* Source, UObject* Owner)
+{
+	const FString Name=Source->GetName();
+	const bool Spruce=Name==TEXT("MI_Norway_Spruce_Foliage_01");
+	if (!Spruce && Name!=TEXT("MI_Baltic_Pine_01_Foliage")) return Source;
+	const FLinearColor Tone=Spruce ? FLinearColor(.75f,.82f,.92f) : FLinearColor(.87f,.85f,.84f);
+	UMaterialInstanceDynamic* Needles=nullptr;
+	for (const TCHAR* Param : {TEXT("BaseColor Tint Leaves"), TEXT("BaseColor Tint Leaf Backside"), TEXT("Translucency Tint")})
+	{
+		FLinearColor Original;
+		if (!Source->GetVectorParameterValue(FHashedMaterialParameterInfo(Param),Original)) continue;
+		if (!Needles) Needles=UMaterialInstanceDynamic::Create(Source,Owner);
+		Needles->SetVectorParameterValue(Param,Original*Tone);
+	}
+	return Needles ? Needles : Source;
+}
+
 // Trees for a place that has no course of its own (the putt-putt): the same models and materials, picked by height
 bool FOTGCourseTrees::Plant(AActor* Owner, const TArray<FPlain>& Trees)
 {
@@ -83,7 +120,8 @@ bool FOTGCourseTrees::Plant(AActor* Owner, const TArray<FPlain>& Trees)
 		for (int32 i = 0; i < Mats.Num(); i++)
 			if (UMaterialInterface* Own = Mats[i].MaterialInterface)
 			{
-				if (UMaterialInterface* const* Sub = Standins.Find(Own->GetName()); Sub && *Sub) C->SetMaterial(i, *Sub);
+				UMaterialInterface* const* Sub = Standins.Find(Own->GetName());
+				C->SetMaterial(i, Sub && *Sub ? *Sub : NeedleMaterial(Own, Owner));
 			}
 	}
 	return ByMesh.Num() > 0;
@@ -251,7 +289,10 @@ void FOTGCourseTrees::BuildTrees()
 		FGroup& G = ByMesh.FindOrAdd(M.Mesh);
 		const FVector Foot = Course->Data->LevelOrigin + FVector(X, Y, Zc - 10);
 		const int32 Instance = G.Xfs.Num();
-		G.Xfs.Add(FTransform(FRotator(0, Yaw, 0), Foot, FVector(S)));
+		const FBox Bx = M.Mesh->GetBoundingBox();
+		const bool Natural = Course->Scenery && !E && !Kite && (Model.IsEmpty() || Model == TEXT("auto"));
+		const double Breadth = Natural ? FMath::Lerp(.82,1.,Hash01(X,Y,15.27)) : 1.;
+		G.Xfs.Add(FTransform(FRotator(0, Yaw, 0), Foot, CrownScale(Bx,S,Breadth)));
 		// Designer colours override the natural variation. RGB is a delta
 		// from white and the fourth custom channel stays reserved for fading.
 		FLinearColor T = E && E->HasColour() ? E->LeafTint() : Course->Scenery
@@ -260,14 +301,29 @@ void FOTGCourseTrees::BuildTrees()
 		{
 			T=(T+FLinearColor::White)*Course->Scenery->Profile().Leaf-FLinearColor::White;
 			const auto& Site=*Course->Scenery;
+			// Darker groups in dense canopy, lighter isolated specimens.
+			// Use the existing per-tree colour channels, including for backlit leaves.
+			if (!bMod && !Kite)
+			{
+				const float Cover=Site.CanopyCover(FVector2D(X,Y)*.01);
+				const float Light=(.96f-.25f*Cover)*(.92f+.16f*float(Hash01(X,Y,18.36)));
+				const float Warm=.16f*FMath::PerlinNoise2D(FVector2D(X,Y)/2450.);
+				const FLinearColor Tone(.98f+Warm,.94f,1.03f-Warm,1.f);
+				T=(T+FLinearColor::White)*Tone*Light-FLinearColor::White;
+			}
 			if (Site.SeasonMonth && !FOTGTreeDesign::IsConifer(Kind) && Model != TEXT("pine") && Model != TEXT("spruce") && (!bMod || Seasonal.Contains(Model)))
 			{
-				const double Stage=Hash01(X,Y,9.57);
 				FLinearColor Hue=FLinearColor::White;
 				if (Site.Fall())
 				{
-					const float K=FMath::Clamp(float((Site.SeasonMonth-9)*.42+Stage*.78-.18),0.f,1.f);
-					Hue=FMath::Lerp(Hue,FLinearColor(2.35f,.55f+.55f*Stage,.38f),K);
+					// Nearby crowns turn together, with individual trees ahead or
+					// behind. Keep the final colour independent of the start date.
+					const float Grove=FMath::PerlinNoise2D(FVector2D(X,Y)/3400.);
+					const float Stage=float(Hash01(X,Y,9.57))+.64f*Grove;
+					const float K=FMath::SmoothStep(0.f,1.f,(Site.SeasonMonth-9)*.43f+Stage*.72f-.15f);
+					const float Gold=FMath::SmoothStep(.08f,.94f,float(Hash01(X,Y,12.73))+.38f*Grove);
+					const auto Autumn=FMath::Lerp(FLinearColor(2.03f,.46f,.38f),FLinearColor(2.32f,1.04f,.42f),Gold);
+					Hue=FMath::Lerp(Hue,Autumn,K);
 				}
 				else if (Site.SeasonMonth<3 || Site.SeasonMonth==12) Hue=FLinearColor(.96f,.73f,.76f);
 				else if (Site.SeasonMonth<=5) Hue=FLinearColor(1.13f,1.15f,.89f);
@@ -276,14 +332,13 @@ void FOTGCourseTrees::BuildTrees()
 			T.A=0;
 		}
 		G.Tints.Add(T);
-		const double Sig[] = { Foot.X, Foot.Y, Foot.Z, Yaw, S, T.R, T.G, T.B };
+		const double Sig[] = { Foot.X, Foot.Y, Foot.Z, Yaw, S, Breadth, T.R, T.G, T.B };
 		G.Sig = CityHash64WithSeed(reinterpret_cast<const char*>(Sig), sizeof(Sig), G.Sig);
 		G.bTinted |= Course->Scenery.IsValid() || (E && E->HasColour());
 		FOTGCourseTrees::FDrawn& D = DrawnTrees.AddDefaulted_GetRef();
 		Stands.Add(FVector3f(float(X), float(Y), float(M.Height * S)));
 		D.Base = Foot; D.H = M.Height * S; D.R = FMath::Max(150.0, D.H * 0.22); D.Kind = Kind; D.bAdded = E && E->bAdded; D.Mesh = M.Mesh; D.Instance = Instance;
 		// (how far the model reaches out from its trunk, as drawn: FitBallTrees)
-		const FBox Bx = M.Mesh->GetBoundingBox();
 		D.CrownR = FMath::Max(FMath::Max(FMath::Abs(Bx.Min.X), FMath::Abs(Bx.Max.X)), FMath::Max(FMath::Abs(Bx.Min.Y), FMath::Abs(Bx.Max.Y))) * S;
 	};
 	bTreesAsModels = false;
@@ -331,6 +386,7 @@ void FOTGCourseTrees::BuildTrees()
 		const FAssetData* A = StandinNamed.Find(TEXT("MI_Standin_") + Name);
 		return A ? Cast<UMaterialInterface>(A->GetAsset()) : nullptr;
 	};
+	TMap<UMaterialInterface*, UMaterialInterface*> NeedlesBySource;
 	for (auto& P : ByMesh)
 	{
 		TreeSigs.Add(P.Key, P.Value.Sig);
@@ -352,18 +408,27 @@ void FOTGCourseTrees::BuildTrees()
 		}
 		// (every tree its own data from the start: 0-2 its leaf colour, 3 see-through)
 		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value.Xfs, TreeCull[0], TreeCull[1], 4);
+		CoursePlantDetail(C);
 		TreeComps.Add(C);
 		MeshComps.Add(P.Key, C);
 		// (the Fab trees' own materials need a master the game hasn't got: their stand-ins)
 		for (int32 i = 0; i < Mats.Num(); i++)
-			if (Mats[i].MaterialInterface)
-				if (UMaterialInterface* Sub = Standin(Mats[i].MaterialInterface->GetName()))
-				{
-					C->SetMaterial(i, Sub);
-					Standins++;
-					// (the game's leaves: they take a tree's own colour - M_TreeLeaves)
-					if (TakesColour(Sub)) Colourable.Add(P.Key);
-				}
+		{
+			UMaterialInterface* Source=Mats[i].MaterialInterface;
+			if (!Source) continue;
+			if (UMaterialInterface* Sub = Standin(Source->GetName()))
+			{
+				C->SetMaterial(i, Sub);
+				Standins++;
+				if (TakesColour(Sub)) Colourable.Add(P.Key);
+			}
+			else if (Course->Scenery && !bMod)
+			{
+				auto& Replacement=NeedlesBySource.FindOrAdd(Source);
+				if (!Replacement) Replacement=NeedleMaterial(Source,Course);
+				if (Replacement!=Source) C->SetMaterial(i,Replacement);
+			}
+		}
 		if (CanSeeThrough(C)) SeeThroughMeshes.Add(P.Key);
 		// (trees given their own leaf colour: the leaves' material reads it per tree - M_TreeLeaves)
 		if (P.Value.bTinted)
@@ -519,6 +584,43 @@ namespace
 		return P->Pixels[(J * P->W + I) * FMath::Max(1, P->Channels)] / 255.f;
 	}
 	bool IsTallBush(const FString& L) { return L != TEXT("A") && L != TEXT("B"); }
+
+	// The Greenleaf meshes share the same bright leaf defaults. Give each
+	// model a stable response to the season and separate new growth from
+	// older leaves. One material per existing leaf slot, never per plant.
+	int32 ShadeShrub(UHierarchicalInstancedStaticMeshComponent* Group, const FOTGScenery& Site)
+	{
+		const FString Name=Group->GetStaticMesh()->GetName();
+		FRandomStream Palette(int32(FCrc::StrCrc32(*Name)));
+		const float Light=Palette.FRandRange(.84f,1.11f);
+		const float Warm=Palette.FRandRange(-.08f,.10f);
+		const float Turn=Palette.FRandRange(.26f,.82f);
+		FLinearColor Season=FLinearColor::White;
+		if (Site.Fall())
+			Season=FMath::Lerp(Season,FLinearColor(1.68f,.66f,.54f),Turn*(Site.SeasonMonth-8)/3.f);
+		else if (Site.SeasonMonth==12 || (Site.SeasonMonth>0 && Site.SeasonMonth<3))
+			Season=FLinearColor(1.08f,.76f,.77f);
+		else if (Site.SeasonMonth>=3 && Site.SeasonMonth<=5)
+			Season=FLinearColor(1.05f,1.08f,.95f);
+
+		int32 Count=0;
+		for (int32 Slot=0;Slot<Group->GetNumMaterials();++Slot)
+		{
+			auto* Source=Group->GetMaterial(Slot);
+			if (!Source || !Source->GetName().StartsWith(TEXT("MI_Shrub_Leaf_"))) continue;
+			const bool Fresh=Source->GetName().StartsWith(TEXT("MI_Shrub_Leaf_B"));
+			auto* Leaves=UMaterialInstanceDynamic::Create(Source,Group);
+			const FLinearColor Tint=Fresh ? FLinearColor(.76f+Warm,.84f,.51f-Warm,0.f)
+				: FLinearColor(.60f+Warm,.75f,.56f-Warm,0.f);
+			Leaves->SetVectorParameterValue(TEXT("Color Tint"),Tint*Site.Profile().Leaf*Season);
+			Leaves->SetScalarParameterValue(TEXT("Color Intensity"),Light*(Fresh ? .36f:.29f));
+			Leaves->SetScalarParameterValue(TEXT("SSS Color Intensity"),Fresh ? .34f:.26f);
+			Leaves->SetScalarParameterValue(TEXT("specular"),.19f);
+			Group->SetMaterial(Slot,Leaves);
+			++Count;
+		}
+		return Count;
+	}
 }
 
 void AOTGRuntimeCourse::BallBushesAndRocks(TArray<FOTGBallThing>& Bushes, TArray<FOTGBallThing>& Rocks) const
@@ -635,7 +737,7 @@ void FOTGCourseTrees::BuildBushes()
 	const FOTGTreeDesign& Design = Course->Data->TreeDesign;
 	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
 	// one bush at (X, Y) land cm: its shrub by its look (the game's mix: mostly low shrubs, a tall one in four)
-	auto Put = [&](double X, double Y, double Size, const FString& Model, bool bAdded) {
+	auto Put = [&](double X, double Y, double Size, const FString& Model, bool bAdded, bool bNatural) {
 		const double Xm = X / 100.0, Zm = Y / 100.0;
 		FString L;
 		if (Shrubs.Contains(Model)) L = Model;
@@ -651,7 +753,8 @@ void FOTGCourseTrees::BuildBushes()
 		const FBox B = M->GetBoundingBox();
 		const FVector Foot = Course->Data->LevelOrigin + FVector(X, Y, Course->Ground.GroundAt(X, Y) - 10.0);
 		TArray<FTransform>& Xfs = ByMesh.FindOrAdd(M);
-		Xfs.Add(FTransform(FRotator(0, FOTGTreeDesign::Hash01(Xm, Zm, 43) * 360.0, 0), Foot, FVector(S)));
+		const double Breadth = bNatural ? FMath::Lerp(.68,1.,FOTGTreeDesign::Hash01(Xm,Zm,71)) : 1.;
+		Xfs.Add(FTransform(FRotator(0, FOTGTreeDesign::Hash01(Xm, Zm, 43) * 360.0, 0), Foot, CrownScale(B,S,Breadth)));
 		FOTGCourseTrees::FDrawn& D = DrawnBushes.AddDefaulted_GetRef();
 		D.Instance = Xfs.Num() - 1;
 		D.Base = Foot; D.H = B.Max.Z * S; D.R = FMath::Max(60.0, 0.4 * FMath::Max(B.GetSize().X, B.GetSize().Y) * S);
@@ -687,36 +790,33 @@ void FOTGCourseTrees::BuildBushes()
 				if (bOff || (Placed.Num() && FOTGStructures::InAny(Placed, Course->Data->HeightX0 + X / 100.0, Course->Data->HeightZ1 - Y / 100.0, BushClearM))) continue;
 				const FOTGBushEdit* E = Design.Bushes.Num() ? Design.BushEditAt(X / 100.0, Y / 100.0) : nullptr;
 				if (E && E->bRemoved) continue;
-				Put(X, Y, Design.BushSize * (E ? E->Size : 1.f), E && !E->Model.IsEmpty() ? E->Model : Design.BushModel, false);
+				Put(X, Y, Design.BushSize * (E ? E->Size : 1.f), E && !E->Model.IsEmpty() ? E->Model : Design.BushModel, false,
+					Course->Scenery && !E && Design.BushModel.IsEmpty());
 			}
 	}
 	// (and the bushes added in the designer, where they were put)
 	for (const FOTGBushEdit& E : Design.Bushes)
-		if (E.bAdded && !E.bRemoved) Put(E.X * 100.0, E.Z * 100.0, E.Size, E.Model.IsEmpty() ? Design.BushModel : E.Model, true);
+		if (E.bAdded && !E.bRemoved) Put(E.X * 100.0, E.Z * 100.0, E.Size, E.Model.IsEmpty() ? Design.BushModel : E.Model, true, false);
 	// (seen as far as the trees, but their shadows only near: drawn out to 1.3 km with no shadow, and
 	// the shadows cast by a hidden copy out to BushCull - their shadows were most of their cost, and at
 	// 260 m they ended while the trees round them went on to the horizon, the woods thinning out bare)
 	if (otg::prefs::Cartoon()) { BuildToonBushes(); return; }   // (the Simple (cartoon) quality: blobs - OTGCourseToon.cpp)
 	const int32 FarCm = int32(FMath::Max(0.f, CVarBushFarM.GetValueOnGameThread()) * 100.f);
+	int32 LeafSlots=0;
 	for (auto& P : ByMesh)
 	{
 		BushCount += P.Value.Num();
-		if (FarCm <= BushCull[1])
-		{
-			// (as before: drawn and shadowed to BushCull)
-			UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1], 4);
-			C->SetEvaluateWorldPositionOffset(false);
-			BushComps.Add(C);
-			BushMeshComps.Add(P.Key, C);
-			if (CanSeeThrough(C)) BushSeeThroughMeshes.Add(P.Key);
-			continue;
-		}
-		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, FMath::Min(TreeCull[0], FarCm), FarCm, 4);
+		const bool SeparateShadow = FarCm > BushCull[1];
+		auto* C = Course->Instances(P.Key, P.Value, SeparateShadow ? FMath::Min(TreeCull[0], FarCm) : BushCull[0],
+			SeparateShadow ? FarCm : BushCull[1], 4);
+		CoursePlantDetail(C);
 		C->SetEvaluateWorldPositionOffset(false);   // (no wind: still)
-		C->SetCastShadow(false);
+		if (Course->Scenery) LeafSlots+=ShadeShrub(C,*Course->Scenery);
 		BushComps.Add(C);
 		BushMeshComps.Add(P.Key, C);   // (the one drawn fades; the hidden one's shadow stays whole)
 		if (CanSeeThrough(C)) BushSeeThroughMeshes.Add(P.Key);
+		if (!SeparateShadow) continue;
+		C->SetCastShadow(false);
 		UHierarchicalInstancedStaticMeshComponent* S = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1]);
 		S->SetEvaluateWorldPositionOffset(false);
 		S->bCastHiddenShadow = true;
@@ -726,7 +826,7 @@ void FOTGCourseTrees::BuildBushes()
 		S->MarkRenderStateDirty();
 		BushComps.Add(S);
 	}
-	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bushes: %d (%d of %d models see-through)"), BushCount, BushSeeThroughMeshes.Num(), BushMeshComps.Num());
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bushes: %d (%d of %d models see-through, %d leaf slots toned)"), BushCount, BushSeeThroughMeshes.Num(), BushMeshComps.Num(), LeafSlots);
 }
 
 const FOTGTreeDesign& FOTGCourseTrees::TreeDesign() const

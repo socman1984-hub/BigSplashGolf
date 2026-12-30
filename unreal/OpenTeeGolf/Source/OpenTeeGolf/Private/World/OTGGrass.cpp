@@ -27,6 +27,13 @@ namespace
 	constexpr double CellM = 16.0;
 	TAutoConsoleVariable<int32> CVarFarGrass(TEXT("OTG.Grass.Far"), 1, TEXT("The grass far off (the rough 80-400 m, the tall grass 150-450 m): 1 on, 0 off"));
 	double CellFor(const otg::FGrassKind& K) { return K.CellM > 0 ? K.CellM : CellM; }
+	double StreamRange(const otg::FGrassKind& K)
+	{
+		// The stock first cut sinks below ground by 14 m (make_turf.py).
+		// Leave a margin for patch width and slopes. Limit cell streaming,
+		// since Unreal scales instance cull distances again on lower presets.
+		return K.Name == TEXT("cut1") && K.TurfMod.IsEmpty() ? FMath::Min(K.DrawTo, 16.f) : K.DrawTo;
+	}
 	constexpr int32 MaxStartsAFrame = 6, MaxInFlight = 12, MaxAddsAFrame = 4;
 
 	// (deterministic per position: the same grass every time you come back)
@@ -167,6 +174,10 @@ void otg::FGrass::Clear()
 	while (Done.IsValid() && Done->Dequeue(Job)) {}
 	for (auto& C : Cells) for (UInstancedStaticMeshComponent* ISM : C.Value.Comps) if (ISM) ISM->DestroyComponent();
 	Cells.Empty();
+	RetiringCells.Reset();
+	SearchCentre.Reset();
+	WantedCells.Reset();
+	bWanting = true;
 	Count = 0;
 }
 
@@ -553,6 +564,48 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 			}
 			Out[NV > 1 ? R.RandRange(0, NV - 1) : 0].Add(FTransform(Tilt * Turn, FVector(X, Y, Z) + Data->LevelOrigin, bTiled ? FVector(S / Tile, S / Tile, Sc) : FVector(Sc * K.Spread, Sc * K.Spread, Sc)));
 		}
+	// Infill the tall layer once, after placement. Keep the original instance
+	// indices and random sequence (including the colours of the deeper rough).
+	if (!bStockRough || bFill) return Out;
+	static const FString Tee(TEXT("tee")), Fairway(TEXT("fairway"));
+	// Distance fields span six metres. Follow the outer edge of any first cut.
+	const float Boundary = .5f - FirstCut / 6.f;
+	const double Offset = FMath::Min(.52 * S, 12.);
+	FRandomStream Extra(int32(Hash(KindI, CX, CY) ^ 0x75b81a3du));
+	for (TArray<FTransform>& Patches : Out)
+	{
+		const int32 OriginalCount = Patches.Num();
+		for (int32 i = 0; i < OriginalCount; ++i)
+		{
+			const FVector Root = Patches[i].GetLocation() - Data->LevelOrigin;
+			const float Nearby = FMath::Max(Mask(Tee, Root.X, Root.Y), Mask(Fairway, Root.X, Root.Y));
+			if (Nearby <= 0.f || (Boundary - Nearby) * 600.f > 78. + Offset) continue;
+
+			// Two independently turned neighbours, roughly opposite each other.
+			// Recheck each new root against the same exclusions as the main layer.
+			const double Angle = Extra.FRand() * 2 * PI;
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const double A = Angle + Side * PI + Extra.FRandRange(-.4f, .4f);
+				const double X = Root.X + Offset * FMath::Cos(A), Y = Root.Y + Offset * FMath::Sin(A);
+				if (X < 0 || Y < 0 || X > Land || Y > Land) continue;
+				const float T = Mask(Tee, X, Y), F = Mask(Fairway, X, Y);
+				const float Edge = FMath::Max(T, F);
+				if (Edge <= FMath::Max(Mask(TEXT("green"), X, Y), Mask(TEXT("fringe"), X, Y))) continue;
+				// Match the trim widths in make_turf.py. Fade by patch count,
+				// leaving the existing blade heights and the cut itself intact.
+				const float Cm = (Boundary - Edge) * 600.f;
+				const float Fill = 1.f - FMath::SmoothStep(12.f, T >= F ? 78.f : 52.f, Cm);
+				if (Fill <= 0.f || Extra.FRand() >= Fill * Chance(K, X, Y)) continue;
+				FVector Normal;
+				const double Z = GroundZ(X, Y, &Normal);
+				const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Normal)
+					* FQuat(FVector::UpVector, Extra.FRand() * 2 * PI);
+				const float Scale = Extra.FRandRange(K.ScaleLo, K.ScaleHi) * Its * FMath::Lerp(.85f, 1.f, RoughRamp(K, X, Y));
+				Patches.Emplace(Rotation, FVector(X, Y, Z) + Data->LevelOrigin, FVector(Scale * K.Spread, Scale * K.Spread, Scale));
+			}
+		}
+	}
 	return Out;
 }
 
@@ -563,11 +616,16 @@ void otg::FGrass::Update(const FVector& Camera)
 	const FVector C = Camera - Data->LevelOrigin;
 	// finished cells: their instances
 	TPair<FCellKey, FPlaced> Job;
-	for (int32 n = 0; n < MaxAddsAFrame && Done->Dequeue(Job); n++)
+	int32 Changed = 0;
+	for (int32 n = 0; n < MaxInFlight && Changed < MaxAddsAFrame && Done->Dequeue(Job); ++n)
 	{
 		FCell* Cell = Cells.Find(Job.Key);
 		if (!Cell) continue;   // (dropped meanwhile)
 		Cell->bPending = false;
+		// Skip empty terrain without spending the component budget. Erasing
+		// previously painted grass still counts, even when nothing replaces it.
+		if (Cell->Comps.IsEmpty() && !Job.Value.ContainsByPredicate([](const TArray<FTransform>& V) { return !V.IsEmpty(); })) continue;
+		++Changed;
 		// (a cell grown again - SetMask over a painted box: its old grass goes as the new comes)
 		for (UInstancedStaticMeshComponent* ISM : Cell->Comps) if (ISM) { Count -= ISM->GetInstanceCount(); ISM->DestroyComponent(); }
 		Cell->Comps.Reset();
@@ -642,42 +700,86 @@ void otg::FGrass::Update(const FVector& Camera)
 			Count += Job.Value[v].Num();
 		}
 	}
-	// far cells: dropped
-	for (auto It = Cells.CreateIterator(); It; ++It)
+	// A fixed camera can still receive newly placed cells and painted
+	// replacements above. Only a move or a range change needs a new search.
+	const FVector2D Centre(C);
+	const bool bFar = CVarFarGrass.GetValueOnGameThread() != 0;
+	if (!SearchCentre.IsSet() || SearchCentre.GetValue() != Centre || bSearchFar != bFar)
 	{
-		const FGrassKind& K = KindList[It->Key.Kind]; const double Cell = CellFor(K);
-		const bool bOff = K.MinDrawM > 0 && !CVarFarGrass.GetValueOnGameThread();
-		const FVector2D Mid((It->Key.X + 0.5) * Cell * 100, (It->Key.Y + 0.5) * Cell * 100);
-		if (bOff || FVector2D::Distance(Mid, FVector2D(C)) > (K.DrawTo + Cell) * 100)
+		SearchCentre = Centre;
+		bSearchFar = bFar;
+		NextKind = NextCell = 0;
+		WantedCells.Reset();
+		RetiringCells.Reset();
+		for (auto It = Cells.CreateIterator(); It; ++It)
 		{
-			for (UInstancedStaticMeshComponent* ISM : It->Value.Comps) if (ISM) { Count -= ISM->GetInstanceCount(); ISM->DestroyComponent(); }
-			It.RemoveCurrent();
+			const FGrassKind& K = KindList[It->Key.Kind];
+			const double Cell = CellFor(K);
+			const FVector2D Mid((It->Key.X + 0.5) * Cell * 100, (It->Key.Y + 0.5) * Cell * 100);
+			if (K.MinDrawM > 0 && !bFar)
+			{
+				for (UInstancedStaticMeshComponent* ISM : It->Value.Comps) if (ISM) { Count -= ISM->GetInstanceCount(); ISM->DestroyComponent(); }
+				It.RemoveCurrent();
+			}
+			else if (FVector2D::DistSquared(Mid, Centre) > FMath::Square((StreamRange(K) + Cell) * 100))
+			{
+				if (It->Value.Comps.IsEmpty()) It.RemoveCurrent();
+				else RetiringCells.Add(It->Key);
+			}
 		}
+	}
+	// A camera cut can leave thousands of components beyond their per-instance
+	// draw distance. Spread unregistration over frames. Keep whole cells in
+	// Cells until released so a quick return can reuse them without duplicates.
+	if (!RetiringCells.IsEmpty())
+	{
+		const double Deadline = FPlatformTime::Seconds() + 0.0015;
+		int32 Released = 0;
+		do
+		{
+			const FCellKey Key = RetiringCells.Pop(EAllowShrinking::No);
+			for (UInstancedStaticMeshComponent* ISM : Cells.FindChecked(Key).Comps)
+			{
+				if (!ISM) continue;
+				Count -= ISM->GetInstanceCount();
+				ISM->DestroyComponent();
+				++Released;
+			}
+			Cells.Remove(Key);
+		}
+		while (!RetiringCells.IsEmpty() && Released < 24 && FPlatformTime::Seconds() < Deadline);
 	}
 	// near cells not there yet: placed on worker threads, nearest first
 	int32 Started = 0;
-	bWanting = false;
-	for (int32 KindI : KindIndex)
+	for (; NextKind < KindIndex.Num(); ++NextKind)
 	{
+		const int32 KindI = KindIndex[NextKind];
 		const FGrassKind& K = KindList[KindI]; const double Cell = CellFor(K);
-		if (K.MinDrawM > 0 && !CVarFarGrass.GetValueOnGameThread()) continue;
+		if (K.MinDrawM > 0 && !bFar) continue;
 		if (K.bNoBlades) continue;
-		const int32 Rad = FMath::CeilToInt(K.DrawTo / Cell);
-		const int32 CX0 = FMath::FloorToInt(C.X / (Cell * 100)), CY0 = FMath::FloorToInt(C.Y / (Cell * 100));
-		TArray<FIntPoint> Want;
-		for (int32 dy = -Rad; dy <= Rad; dy++)
-			for (int32 dx = -Rad; dx <= Rad; dx++)
-			{
-				const FVector2D Mid((CX0 + dx + 0.5) * Cell * 100, (CY0 + dy + 0.5) * Cell * 100);
-				if (FVector2D::Distance(Mid, FVector2D(C)) > (K.DrawTo + Cell * 0.71) * 100) continue;
-				if (Mid.X < -Cell * 100 || Mid.Y < -Cell * 100 || Mid.X > Land + Cell * 100 || Mid.Y > Land + Cell * 100) continue;
-				if (!Cells.Contains(FCellKey{ KindI, CX0 + dx, CY0 + dy })) Want.Add(FIntPoint(CX0 + dx, CY0 + dy));
-			}
-		if (Want.Num()) bWanting = true;
-		Want.Sort([&](const FIntPoint& A, const FIntPoint& B) { return FVector2D(A - FIntPoint(CX0, CY0)).SizeSquared() < FVector2D(B - FIntPoint(CX0, CY0)).SizeSquared(); });
-		for (const FIntPoint& P : Want)
+		if (WantedCells.IsEmpty())
 		{
-			if (Started >= MaxStartsAFrame || InFlight->GetValue() >= MaxInFlight) return;
+			const double Range = StreamRange(K);
+			const int32 Rad = FMath::CeilToInt(Range / Cell);
+			const int32 CX0 = FMath::FloorToInt(C.X / (Cell * 100)), CY0 = FMath::FloorToInt(C.Y / (Cell * 100));
+			const double ReachSq = FMath::Square((Range + Cell * 0.71) * 100);
+			for (int32 dy = -Rad; dy <= Rad; dy++)
+				for (int32 dx = -Rad; dx <= Rad; dx++)
+				{
+					const FVector2D Mid((CX0 + dx + 0.5) * Cell * 100, (CY0 + dy + 0.5) * Cell * 100);
+					if (FVector2D::DistSquared(Mid, Centre) > ReachSq) continue;
+					if (Mid.X < -Cell * 100 || Mid.Y < -Cell * 100 || Mid.X > Land + Cell * 100 || Mid.Y > Land + Cell * 100) continue;
+					if (!Cells.Contains(FCellKey{ KindI, CX0 + dx, CY0 + dy })) WantedCells.Emplace(CX0 + dx, CY0 + dy);
+				}
+			const FIntPoint Origin(CX0, CY0);
+			WantedCells.Sort([Origin](const FIntPoint& A, const FIntPoint& B) {
+				return FVector2D(A - Origin).SizeSquared() < FVector2D(B - Origin).SizeSquared();
+			});
+		}
+		while (NextCell < WantedCells.Num())
+		{
+			if (Started >= MaxStartsAFrame || InFlight->GetValue() >= MaxInFlight) { bWanting = true; return; }
+			const FIntPoint P = WantedCells[NextCell++];
 			const FCellKey Key{ KindI, P.X, P.Y };
 			Cells.Add(Key, FCell{ {}, true });
 			InFlight->Increment();
@@ -690,7 +792,10 @@ void otg::FGrass::Update(const FVector& Camera)
 				Flight->Decrement();
 			});
 		}
+		WantedCells.Reset();
+		NextCell = 0;
 	}
+	bWanting = false;
 }
 
 bool otg::FGrass::FindSurface(const FString& Name, const FVector& From, FVector& Out, double InsideM, double MaxM) const

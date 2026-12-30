@@ -2064,6 +2064,9 @@ void FOTGCourseFarLand::UpdateForestFloor()
 	{
 		Course->Textures.Add(TEXT("ForestFloor"), Map);
 		Course->GroundMat->SetTextureParameterValue(TEXT("ForestFloor"), Map);
+		// In-round tree edits replace this texture after the blades were built.
+		for (UMaterialInstanceDynamic* M : Course->Turf.TurfMats)
+			if (M) M->SetTextureParameterValue(TEXT("ForestFloor"), Map);
 	}
 }
 

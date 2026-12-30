@@ -25,7 +25,7 @@ struct FOTGScenery
 	void Build();
 	void Replant();
 	void Tick(float Dt);
-	static void Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,const otg::V3& P);
+	static void Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,int32 SampleCount);
 	static void Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing);
 	static void Inspect(UWorld* World,const FString& Feature);
 	// Months mapped to the northern growing season, zero for evergreen climates.
@@ -37,6 +37,7 @@ struct FOTGScenery
 	bool IsWarm() const { return Region == ERegion::Warm; }
 	bool IsPacific() const { return Region == ERegion::Pacific; }
 	const otg::region::FProfile& Profile() const { return otg::region::Profile(Region); }
+	float CanopyCover(V2 Metres) const;
 	static const FOTGScenery* For(const AOTGRuntimeCourse* Owner);
 	UMaterialInterface* RegionalStone(UMaterialInterface* Base) const;
 	FLinearColor GrassTint(const FString& Surface) const;
@@ -60,12 +61,13 @@ private:
 	double Height(V2 P) const;
 	FVector Ground(V2 P) const;
 	void Amenities();
-	void Forest();
 	void ClubhouseRow(TArray<TPair<V2,V2>>& Out) const;
+	void Forest();
 	void RegionalPlanting();
 	void Wildlife();
 	UStaticMeshComponent* Model(const otg::FGlbMesh& G,bool RootBark=false);
-	void Plant(UStaticMesh* Mesh,const TArray<FTransform>& Places,int32 Range,bool Trees=false);
+	void Plant(UStaticMesh* Mesh,const TArray<FTransform>& Places,int32 Range,bool Trees=false,
+		TConstArrayView<int32> ParentInstances={});
 
 	struct FBird
 	{
@@ -95,9 +97,10 @@ private:
 	void UpdateMarks(const FVector& Eye);
 	int32 NextMark=0;
 	void Mark(FVector P,FVector Axis,double Size,float Kind=0);
-	int32 DewSlot=0;
-	FVector DewStart=FVector::ZeroVector;
-	bool bRolling=false;
+	enum class ETrack { None, Dew, Sand };
+	ETrack Track=ETrack::None;
+	int32 NextSample=0,DewSlot=0,SandSlot=0;
+	V2 TrackStart{},TrackEnd{},TrackAxis{};
 	struct FChip
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Mesh;
@@ -106,6 +109,7 @@ private:
 	};
 	TArray<FChip> Chips;
 	double ChipStart=-10.;
+	bool bSandLaunch=false;
 	FVector LaunchMark=FVector::ZeroVector,LandingMark=FVector::ZeroVector;
 	void Scatter(FVector P,FVector Axis,double Strength,bool Sand,bool Landing,FRandomStream& R);
 	void UpdateChips();

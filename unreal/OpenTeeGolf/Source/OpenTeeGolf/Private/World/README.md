@@ -97,8 +97,9 @@ reduce directional shading through `MPC_Weather.Overcast`.
 
 The extra haze increases with distance, is strongest low in valleys and warms
 at low sun angles. `OTG.Uds.ClearFog` scales Ultra Dynamic Sky's base fog in
-fair weather (default 0.72, 1 for the original density). It returns to the
-sky's normal fog density in rain or full cloud. This setting affects the whole
+fair weather (default 0.72, before the sun elevation adjustment). The daylight
+preset reduces this further in clear, high sun. Fog returns to the sky's
+normal density in rain or full cloud. This setting affects the whole
 scene, independently of the distant terrain material.
 
 For distant summits, the alpha channel of each cover map records how white and
@@ -240,12 +241,18 @@ For a focused rebuild, run `build_course.py` in Unreal's Python commandlet with
 
 ## Daylight and morning conditions
 
-The photographic preset is on by default outside Simple mode. It reduces
-highlight saturation and contrast, lifts cool shadows and adds a soft green
-tint to the indirect sky light in shade. Use `OTG.Look.Photographic 0` to
-compare the previous grade and sky fill. The player's brightness still
-applies. Directional lights use a 36 cm contact trace for small shadows
-under foliage and objects.
+The photographic preset is on by default outside Simple mode. On clear days
+it balances direct sun against sky fill, cools open shade and softens bright
+foliage and sand in the existing colour grading LUT. White balance and haze
+follow sun elevation. Cloud, fog and low light ease out the clear-day changes.
+Rain uses the wet-weather lighting. Player brightness still applies.
+
+For a live comparison, set `OTG.Look.CourseGrade 0` to remove the clear-day
+colour adjustments while retaining the lighting. `OTG.Look.Daylight 0`
+disables both the daylight lighting and its grade. `OTG.Look.Photographic 0`
+also disables the base photographic preset. Restore each to 1 after testing.
+Directional lights keep their shadow maps with the contact trace off to
+avoid self-shadowing on distant slopes.
 
 In broken cloud, `M_PassingCloud` projects a moving pattern through the
 directional light for both Ultra Dynamic Sky and Meridian. This approximates

@@ -281,7 +281,7 @@ void FOTGRoundScene::ApplySky()
 	if (LookVolume) LookVolume->Settings.LumenSkylightLeaking = Light.TreeLift;
 	Sky->SunIntensity = OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * Light.Direct * FMath::Lerp(1.f, Cv(TEXT("OTG.Weather.SunOwn"), 0.4f), Dim);
 	Sky->SkyLightIntensity = OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * FMath::Lerp(1.f, 0.85f, Over) * (otg::prefs::Cartoon() ? 2.5f : 1.f);   // (the Simple (cartoon) quality: no Lumen - the sky light is all the shade has)
-	Sky->FogDensityRange.X = OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f) * CVarSkyFog.GetValueOnGameThread();
+	Sky->FogDensityRange.X = OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f) * CVarSkyFog.GetValueOnGameThread() * (1.f - .28f * Light.Amount);
 	if (otg::lighting::Photographic()) Sky->SkyLightIntensity *= Light.Fill * FMath::Lerp(1.15f, 1.f, Over);
 	Sky->CloudySkyLightBoost = CVarSkyBoost.GetValueOnGameThread();
 	if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
@@ -308,12 +308,14 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	double Elev=45.,Az=0.;
 	if (Round->SunHour>=0.) Round->SunAt(Round->SunHour,Elev,Az);
 	const float Low=float(1.-FMath::SmoothStep(5.,29.,Elev))*(1.f-Over);
+	const float ClearDay = otg::lighting::DaylightAt(Elev, Dim, Round->Weather.Haze(), Mm > .05).Amount * (1.f-Low);
 	const bool Morning=Round->SunHour<12.;
 	if (LookVolume && !otg::prefs::Cartoon())
 	{
 		auto& Grade=LookVolume->Settings;
 		const float Base=Cv(TEXT("OTG.Look.Temp"),6900.f);
-		Grade.WhiteTemp=(Uds ? Grade.WhiteTemp : Base)+Low*(Morning ? 170.f:410.f);
+		// Neutral daylight at high sun, easing back into the warm low sun.
+		Grade.WhiteTemp=(Uds ? Grade.WhiteTemp : Base)+Low*(Morning ? 170.f:410.f) - 340.f*ClearDay;
 		const float Lift=Cv(TEXT("OTG.Look.Shadows"),1.f);
 		const bool Photo=otg::lighting::Photographic();
 		Grade.ColorGainShadows=Photo
@@ -333,7 +335,8 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	}
 	if (UExponentialHeightFogComponent* LF = LevelFog.Get())
 	{
-		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f)*(1.f+Low*(Morning ? .17f:.09f)), 0.25f, float(Round->Weather.Haze())));
+		const float Valley = (1.f+Low*(Morning ? .17f:.09f)) * (1.f-.28f*ClearDay);
+		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f)*Valley, 0.25f, float(Round->Weather.Haze())));
 		// (rain's mist grey, not the sky's colour: lit by the dark storm sky, thicker fog only reads as
 		// a darker blue - grey spray hanging in the air, the far end of the hole washed out, is what
 		// makes heavy rain look heavy)

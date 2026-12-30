@@ -104,17 +104,28 @@ namespace otg::scenery
 
 	static FModel Fragment(bool Sand)
 	{
+		// Build in cm, then export in metres. In metres the squared cross
+		// product of a grain's edges falls below GetSafeNormal's tolerance
+		// and FModel::Face discards it as a degenerate triangle.
 		FModel M;
 		if (!Sand)
 		{
-			M.Oval({0,0,0},{.019,.011,.006},C(.041f,.021f,.008f));
-			M.Oval({0,0,.005},{.017,.012,.003},C(.073f,.116f,.018f));
+			M.Oval({0,0,0},{1.9,1.1,.6},C(.041f,.021f,.008f));
+			M.Oval({0,0,.5},{1.7,1.2,.3},C(.073f,.116f,.018f));
 		}
-		else for (int32 I=0;I<6;++I)
+		else
 		{
-			const V P(.019*FMath::Sin(I*1.4),.014*FMath::Cos(I*2.),.008*I);
-			M.Rod(P,P+Z*.005,.0035,.002,C(.414f,.31f,.165f),4);
+			// One moving component carries a clump and its halo of fine grains.
+			FRandomStream R(4721);
+			for (int32 I=0;I<30;++I)
+			{
+				const double Radius=I<4 ? .45:.23;
+				const V P=R.VRand()*R.FRandRange(.2,I<4 ? 1.1:4.9);
+				const C Tint=C(.64f,.51f,.32f)*R.FRandRange(.62f,1.24f);
+				M.Rod(P,P+Z*Radius*1.65,Radius,Radius*.48,Tint,3);
+			}
 		}
+		for (FVector3f& P : M.Positions) P*=.01f;
 		return M;
 	}
 }
@@ -128,7 +139,12 @@ void FOTGScenery::Activity()
 	for (int32 I=0;I<30;++I)
 	{
 		UStaticMeshComponent* Part=nullptr;
-		if (I==0 || I==8) Part=Model(Fragment(I==8));
+		if (I==0 || I==8)
+		{
+			const auto Shape=Fragment(I==8);
+			ensureMsgf(!Shape.Indices.IsEmpty(),TEXT("Empty shot fragment mesh (sand=%d)"),I==8);
+			Part=Model(Shape);
+		}
 		else if (auto* Source=Chips.Last().Mesh.Get())
 		{
 			Part=NewObject<UStaticMeshComponent>(&Course);
