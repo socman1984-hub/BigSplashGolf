@@ -24,7 +24,7 @@
 // setting of its own turns it off (the Commentary page, the round menu).
 // The caddie and the commentators take turns: a commentator waits for the caddie to finish, the
 // caddie's unasked thoughts wait for the commentators, and a question of the player's own quiets them.
-// Two recorded ahead of time (Arthur and Walt, lib/recorded.js) may be chosen as a pair: the helper gives them lines of
+// Two recorded ahead of time (Grant and Pat, say: lib/recorded.js) may be chosen as a pair: the helper gives them lines of
 // their own, nothing's written for them, and they name no players.
 // Two commentators answer each other: each line says how soon after the one before it comes (a quick
 // reply, a beat before a punchline, cutting straight in) and how big a moment it is - the big ones said

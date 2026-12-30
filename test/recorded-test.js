@@ -21,7 +21,9 @@ wave.forEach((x, i) => { sig += x * x; err += (x - back[i]) ** 2; });
 assert.ok(10 * Math.log10(sig / err) > 25, 'packed speech is too noisy');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-recorded-'));
-const PAIR = ['recorded:arthur', 'recorded:walt'];
+// (the lines are written for Arthur and Walt; Grant and Pat recorded the same ones, with their own names in them)
+const PAIRS = [['Arthur', 'Walt'], ['Grant', 'Pat']];
+let PAIR = ['recorded:arthur', 'recorded:walt'];
 const ask = (o) => commentaryScript({ round: 'r', mood: 'serious', count: 2, level: 'all', voices: PAIR, ...o });
 
 // none there: not offered, and a round that asks for them gets the usual two and the usual lines
@@ -49,21 +51,26 @@ for (const n of run(2, 15)) phrases.add(`In for ${n}.`);
 for (const n of ['second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth']) { phrases.add(`That's the ${n} today.`); phrases.add(`That's the ${n} today!`); }
 const blip = Float32Array.from({ length: 480 }, (_, i) => 0.3 * Math.sin(i / 5));
 const standIn = path.join(tmp, 'stand-in');
-writeRecorded(path.join(standIn, 'caddie', 'recorded', 'arthur-walt.voices'), { id: 'arthur-walt', name: 'Arthur and Walt', rate: 24000, voices: {
-  arthur: { name: 'Arthur', clips: [...[...fixed[0]].map((t) => [t, blip]), ...[...phrases].map((t) => [t, blip, 1])] },
-  walt: { name: 'Walt', clips: [...fixed[1]].map((t) => [t, blip]) },
-} });
+for (const [a, b] of PAIRS) {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()], own = (t) => t.replace(/\bArthur\b/g, a).replace(/\bWalt\b/g, b);
+  writeRecorded(path.join(standIn, 'caddie', 'recorded', `${x}-${y}.voices`), { id: `${x}-${y}`, name: `${a} and ${b}`, rate: 24000, voices: {
+    [x]: { name: a, clips: [...[...fixed[0]].map((t) => [own(t), blip]), ...[...phrases].map((t) => [t, blip, 1])] },
+    [y]: { name: b, clips: [...fixed[1]].map((t) => [own(t), blip]) },
+  } });
+}
 
-async function check(where) {
+async function check(where, [first, second], offered = 1) {
   initVoice(where);
-  assert.deepEqual(recordedPairs(), [{ id: 'arthur-walt', name: 'Arthur and Walt', voices: PAIR, names: ['Arthur', 'Walt'] }]);
+  const v = [first.toLowerCase(), second.toLowerCase()], NAMES = [first, second];
+  PAIR = v.map((x) => `recorded:${x}`);
+  assert.deepEqual(recordedPairs().find((p) => p.id === v.join('-')), { id: v.join('-'), name: `${first} and ${second}`, voices: PAIR, names: NAMES });
   const list = await voiceList();
-  assert.equal(list.pairs.length, 1);
+  assert.equal(list.pairs.length, offered);
   assert.ok(!list.voices.some((v) => v.id.startsWith('recorded')) && !list.engines.some((e) => e.id === 'recorded'), "they're not the caddie's to pick");
-  assert.equal(voiceId('recorded:arthur'), 'recorded:arthur');
+  assert.equal(voiceId(PAIR[0]), PAIR[0]);
   assert.equal(voiceId('recorded:nobody'), 'kokoro:am_michael');
-  assert.equal(voiceName('recorded:walt'), 'Walt');
-  const has = (w, t) => recordedHas(w ? 'walt' : 'arthur', t);
+  assert.equal(voiceName(PAIR[1]), second);
+  const has = (w, t) => recordedHas(v[w], t);
 
   // every line there is, in every mood, one commentator and two, can be said - and is cut up again as it was put together
   let n = 0;
@@ -71,11 +78,11 @@ async function check(where) {
   for (const metric of [false, true]) for (const left of [0.4, 4, 25, 140]) {
     const say = (item, who, h, two) => {
       for (const score of ['bogey', 'double bogey']) {
-        const got = recordedLine(item, who, { ...nums, left, metric }, { score }, h, two, has);
+        const got = recordedLine(item, who, { ...nums, left, metric }, { score }, h, two, has, NAMES);
         if (!got) { assert.ok(!two && /Walt/.test(item.join?.(' ') || ''), `can't be said: ${item}`); continue; }
         for (const t of Array.isArray(got) ? got : [`${who ? 'A' : 'L'}: ${got}`]) {
           assert.ok(!/[<>{}]/.test(t), t);
-          assert.ok(recordedParts(t[0] === 'A' ? 'walt' : 'arthur', t.replace(/^[LA][:~!+] /, '')), `not cut up: ${t}`);
+          assert.ok(recordedParts(v[t[0] === 'A' ? 1 : 0], t.replace(/^[LA][:~!+] /, '')), `not cut up: ${t}`);
           n++;
         }
       }
@@ -115,9 +122,10 @@ async function check(where) {
       assert.equal(r.recorded, true);
       for (const l of r.lines) {
         assert.equal(l.voice, PAIR[l.who]);
-        assert.ok(recordedParts(l.who ? 'walt' : 'arthur', l.text), l.text);
+        assert.ok(recordedParts(v[l.who], l.text), l.text);
         assert.ok(!/\b(Sam|Jo)\b/.test(l.text));
-        if (o.count === 1) assert.ok(l.who === 0 && !/\bWalt\b/.test(l.text), l.text);
+        if (o.count === 1) assert.ok(l.who === 0 && !l.text.includes(second), l.text);
+        assert.ok(!PAIRS.flat().some((x) => !NAMES.includes(x) && new RegExp(`\\b${x}\\b`).test(l.text)), `someone else's name: ${l.text}`);
         if (l.who) talk++;
       }
       assert.equal(ask({ ...o, id, event, facts }).lines, r.lines);
@@ -142,7 +150,7 @@ async function check(where) {
   assert.ok(!(await commentaryTalk({ event: 'intro', round: 'q', id: 1, count: 2, level: 'all', voices: PAIR, facts: { hole: 1, par: 4, length: 300 }, write: no })).lines);
   assert.ok(!(await commentaryColour({ event: 'holed', round: 'q', id: 2, count: 2, level: 'all', voices: PAIR, facts: { hole: 1, par: 4, strokes: 3 }, write: no })).text);
   // half a pair isn't the pair: that one's usual voice instead, and the usual lines
-  s = ask({ event: 'intro', round: 'h', id: 1, voices: ['recorded:arthur', 'kokoro:bf_emma'], facts: { hole: 2, par: 4, length: 380 } });
+  s = ask({ event: 'intro', round: 'h', id: 1, voices: [PAIR[0], 'kokoro:bf_emma'], facts: { hole: 2, par: 4, length: 380 } });
   assert.ok(!s.recorded && s.lines.every((l) => l.voice === (l.who ? 'kokoro:bf_emma' : 'kokoro:bm_george')));
 
   // said: a WAV, its parts with a breath between; a line that isn't theirs is refused
@@ -150,13 +158,13 @@ async function check(where) {
   const a = await voiceSay({ text, voice: PAIR[0], trim: true });
   assert.equal(a.kept, false);
   assert.equal(fs.readFileSync(a.file).toString('latin1', 0, 4), 'RIFF');
-  const [x, y] = recordedParts('arthur', text).map((t) => recordedSay('arthur', t).samples.length);
-  assert.equal(recordedSay('arthur', text).samples.length, x + y + 4800);
+  const [x, y] = recordedParts(v[0], text).map((t) => recordedSay(v[0], t).samples.length);
+  assert.equal(recordedSay(v[0], text).samples.length, x + y + 4800);
   assert.equal((await voiceSay({ text, voice: PAIR[0], trim: true })).kept, true);
   await assert.rejects(voiceSay({ text: 'Something nobody recorded.', voice: PAIR[0] }), /isn't one of theirs/);
-  console.log(`${path.relative(process.cwd(), where) || where}: ${n} ways of saying their lines, ${asks} moments in 60 rounds: every one can be said`);
+  console.log(`${first} and ${second}, ${path.basename(where)}: ${n} ways of saying their lines, ${asks} moments in 60 rounds: every one can be said`);
 }
-await check(standIn);
+for (const p of PAIRS) await check(standIn, p, PAIRS.length);
 
 // the same keys and moods as the usual lines have: nothing in a round goes without
 for (const b of ['LEAD', 'ANALYST', 'TALK']) for (const [key, moods] of Object.entries(commentaryBank[b])) moods.forEach((items, m) => assert.equal(!!RECORDED[b][key]?.[m]?.length, !!items?.length, `${b}.${key} ${m}`));
@@ -174,14 +182,15 @@ assert.deepEqual(recordedPairs(), []);
 console.log = log;
 
 // the real recordings, on a computer that has them
-const real = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'caddie', 'recorded', 'arthur-walt.voices');
-if (fs.existsSync(real)) {
+for (const p of PAIRS) {
+  const name = `${p.join('-').toLowerCase()}.voices`, real = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'caddie', 'recorded', name);
+  if (!fs.existsSync(real)) { console.log(`(${p.join(' and ')}'s real recordings aren't on this computer: only the stand-in was tried)`); continue; }
   // (linked to, not used where it is: what's said is written beside it)
-  const at = path.join(tmp, 'real', 'caddie', 'recorded', 'arthur-walt.voices');
+  const home = path.join(tmp, `real ${name}`), at = path.join(home, 'caddie', 'recorded', name);
   fs.mkdirSync(path.dirname(at), { recursive: true });
   try { fs.linkSync(real, at); } catch { fs.copyFileSync(real, at); }
-  await check(path.join(tmp, 'real'));
-} else console.log("(the real recordings aren't on this computer: only the stand-in was tried)");
+  await check(home, p);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('recorded voices: all good');
