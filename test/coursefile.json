@@ -50,6 +50,8 @@
   ["a green's points texts", ["real", "features", "green", 0, "pts"], {"set": [["a", "b"]]}, false],
   ["trees an object", ["real", "trees"], {"set": {}}, false],
   ["tall grass numbers", ["real", "tallGrass"], {"set": [1]}, false],
+  ["notes of what a photo gave it", ["real", "leftOut"], {"set": [{"kind": "green", "at": [1, 2]}]}, true],
+  ["notes that are a number", ["real", "leftOut"], {"set": 1}, false],
   ["building types a list", ["real", "buildingTypes"], {"set": []}, false],
   ["a source that's a number", ["real", "source", "elevation"], {"set": 1}, false],
   ["a geo of two", ["real", "geo", "lat"], {"set": [1, 2]}, false],

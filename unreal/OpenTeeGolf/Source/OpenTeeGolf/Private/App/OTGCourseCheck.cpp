@@ -155,7 +155,7 @@ namespace
 			if (!bOk) return TEXT("has shapes that can't be right");
 		}
 		auto BadList = [](const TCHAR* K) { return FString::Printf(TEXT("has a list that can't be right (%s)"), K); };
-		for (const TCHAR* K : { TEXT("trees"), TEXT("treeRows"), TEXT("userTrees"), TEXT("treeAreas"), TEXT("tallGrass"), TEXT("removedTrees"), TEXT("removedRoads"), TEXT("rocks") })
+		for (const TCHAR* K : { TEXT("trees"), TEXT("treeRows"), TEXT("userTrees"), TEXT("treeAreas"), TEXT("tallGrass"), TEXT("removedTrees"), TEXT("removedRoads"), TEXT("rocks"), TEXT("leftOut") })
 			if (const FCheckValue V = R.TryGetField(K); !CheckNone(V) && !CheckIs(V, EJson::Array)) return BadList(K);
 		for (const TCHAR* K : { TEXT("treeAreas"), TEXT("tallGrass") })
 			if (const FCheckValue V = R.TryGetField(K); !CheckNone(V) && !CheckShapes(V)) return BadList(K);

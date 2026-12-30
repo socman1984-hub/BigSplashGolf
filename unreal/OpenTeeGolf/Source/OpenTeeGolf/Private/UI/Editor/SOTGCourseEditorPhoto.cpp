@@ -1239,6 +1239,7 @@ void SOTGCourseEditor::FindInPhoto(const FVector2D& ClickIn, const TArray<FVecto
 			S.Pts = Found;
 			S.bEdited = true;
 			S.Src = TEXT("user");   // (found where the player said: theirs, not one to review)
+			S.bPhoto = true;
 			Self->Src.Shapes.Add(S);
 			Self->ClearPick();
 			Self->SelShape = Self->Src.Shapes.Num() - 1;
@@ -1492,6 +1493,7 @@ void SOTGCourseEditor::FindInLasso(const TArray<FVector2D>& LoopIn)
 			S.Pts = Found;
 			S.bEdited = true;
 			S.Src = TEXT("user");
+			S.bPhoto = !bTraced;   // (as the player traced it: drawn, not found)
 			Self->Src.Shapes.Add(S);
 			Self->ClearPick();
 			Self->SelShape = Self->Src.Shapes.Num() - 1;

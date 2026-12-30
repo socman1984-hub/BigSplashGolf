@@ -56,6 +56,10 @@ struct OPENTEEGOLF_API FOTGSourceShape
 	double Conf = -1;
 	int32 ForHole = 0;
 	bool bOk = false;
+	// Its outline came from the aerial photo, though it's the player's by now: traced and then reshaped, or found where
+	// they clicked. Saved as "photo"; a course shared with everyone goes without these (lib/photoshapes.js)
+	bool bPhoto = false;
+	bool bSea = false;                            // water: the sea, found by the builder (lib/seawater.js; kept)
 	TArray<FVector2D> SrcPts;                     // (as it was opened: changed since, it's the player's)
 	FString Source() const { return (Src == TEXT("photo") || Src == TEXT("gen")) && SrcPts.Num() && SrcPts != Pts ? FString(TEXT("user")) : Src; }
 	bool ToReview() const { const FString S = Source(); return (S == TEXT("photo") || S == TEXT("gen")) && !bOk && !bInner; }

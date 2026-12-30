@@ -414,6 +414,8 @@ void UOTGCourseLibrary::LookAt(const FOTGCourseInfo& Info)
 		else
 		{
 			LibChanges(File, L, bEdited);
+			// (after what was changed is counted: a shape the player reshaped is still their doing)
+			L.FromPhoto = otg::coursefile::LeaveOutPhotoShapes(File.ToSharedRef(), &L.FromPhotoOwn);
 			L.Bytes = otg::coursefile::Pack(LibJson(File.ToSharedRef())).Num() + LibLockBytes;
 			const TSet<FString> Types = otg::modpack::TypesOn(Info.ExportDir);
 			TSet<FString> Has;
@@ -579,6 +581,7 @@ bool UOTGCourseLibrary::Share(const FOTGCourseInfo& Info, const FString& InBy, c
 		else
 		{
 			File->SetStringField(TEXT("id"), Id);
+			otg::coursefile::LeaveOutPhotoShapes(File.ToSharedRef());
 			const TSharedPtr<FJsonObject> Course = LibIn(File, TEXT("course"));
 			const FString Map = otg::coursefile::MapSource(Course), Group = LibText(LibIn(Course, TEXT("GolfSimBuilder")), TEXT("group"));
 			Start->SetStringField(TEXT("course"), otg::backuplock::CourseNumber(Map));

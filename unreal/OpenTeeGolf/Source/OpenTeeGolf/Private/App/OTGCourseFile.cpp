@@ -81,6 +81,110 @@ namespace
 		Out->SetStringField(TEXT("data"), FBase64::Encode(Packed));
 		return Out;
 	}
+
+	// ---- shapes from a photo (lib/photoshapes.js)
+	using FCourseFileList = TArray<TSharedPtr<FJsonValue>>;
+	TArray<FVector2D> CourseFileOutline(const FJsonObject& O, bool bPenalty)
+	{
+		TArray<FVector2D> Out;
+		const FCourseFileList* L = nullptr;
+		if (O.TryGetArrayField(bPenalty ? TEXT("coords") : TEXT("pts"), L))
+			for (const TSharedPtr<FJsonValue>& V : *L)
+			{
+				const FCourseFileList* P = nullptr;
+				const TSharedPtr<FJsonObject>* C = nullptr;
+				FVector2D Q = FVector2D::ZeroVector;
+				if (!bPenalty && V.IsValid() && V->TryGetArray(P) && P->Num() >= 2 && (*P)[0]->TryGetNumber(Q.X) && (*P)[1]->TryGetNumber(Q.Y)) Out.Add(Q);
+				else if (bPenalty && V.IsValid() && V->TryGetObject(C) && (*C)->TryGetNumberField(TEXT("x"), Q.X) && (*C)->TryGetNumberField(TEXT("z"), Q.Y)) Out.Add(Q);
+			}
+		return Out;
+	}
+	bool CourseFileHas(const FJsonObject& S, const TCHAR* K) { bool b = false; return S.TryGetBoolField(K, b) && b; }
+	bool CourseFileFromPhoto(const FString& Kind, const FJsonObject& S)
+	{
+		FString Src;
+		double Conf = 0;
+		S.TryGetStringField(TEXT("src"), Src);
+		return Src == TEXT("photo") || CourseFileHas(S, TEXT("photo")) || (Src == TEXT("user") && S.TryGetNumberField(TEXT("conf"), Conf) && Conf > 0)
+			|| (Kind == TEXT("water") && (CourseFileHas(S, TEXT("sea")) || CourseFileHas(S, TEXT("banks")))) || (Kind == TEXT("parking") && CourseFileHas(S, TEXT("auto")));
+	}
+	// The same outline (a cut-out round it, its penalty area): most of its points are the other's
+	bool CourseFileSame(const TArray<FVector2D>& Pts, const TArray<FVector2D>& Of)
+	{
+		if (Pts.Num() < 3) return false;
+		int32 N = 0;
+		for (const FVector2D& P : Pts) N += Of.ContainsByPredicate([&](const FVector2D& Q) { return FVector2D::DistSquared(P, Q) <= 0.36; }) ? 1 : 0;
+		return N >= Pts.Num() * 0.8;
+	}
+}
+
+int32 otg::coursefile::LeaveOutPhotoShapes(const TSharedRef<FJsonObject>& File, int32* Own)
+{
+	if (Own) *Own = 0;
+	const TSharedPtr<FJsonObject>* Real = nullptr;
+	const TSharedPtr<FJsonObject>* Features = nullptr;
+	const TSharedPtr<FJsonObject>* Course = nullptr;
+	if (!File->TryGetObjectField(TEXT("real"), Real) || !(*Real)->TryGetObjectField(TEXT("features"), Features)) return 0;
+	struct FGone { TArray<FVector2D> Pts; TSharedPtr<FJsonObject> Note; };
+	TArray<FGone> Gone;
+	FCourseFileList Notes;
+	TArray<FString> Kinds;
+	for (const auto& P : (*Features)->Values) Kinds.Add(FString(P.Key));
+	for (const FString& Kind : Kinds)
+	{
+		const FCourseFileList* L = nullptr;
+		if (!(*Features)->TryGetArrayField(Kind, L)) continue;
+		FCourseFileList Stay;
+		for (const TSharedPtr<FJsonValue>& V : *L)
+		{
+			const TSharedPtr<FJsonObject>* S = nullptr;
+			if (!V.IsValid() || !V->TryGetObject(S) || !CourseFileFromPhoto(Kind, **S)) { Stay.Add(V); continue; }
+			const TArray<FVector2D> Pts = CourseFileOutline(**S, false);
+			if (Pts.Num() < 3) continue;
+			FGone& G = Gone.AddDefaulted_GetRef();
+			G.Pts = Pts;
+			if (CourseFileHas(**S, TEXT("hole"))) continue;
+			// (a stream's outline goes down one bank and up the other: halfway between them, halfway along)
+			const bool bFlow = CourseFileHas(**S, TEXT("flow"));
+			FVector2D At = FVector2D::ZeroVector;
+			if (bFlow) At = (Pts[Pts.Num() / 4] + Pts[Pts.Num() - 1 - Pts.Num() / 4]) / 2;
+			else { for (const FVector2D& Q : Pts) At += Q; At /= Pts.Num(); }
+			const TSharedRef<FJsonObject> N = MakeShared<FJsonObject>();
+			N->SetStringField(TEXT("kind"), Kind);
+			N->SetArrayField(TEXT("at"), { MakeShared<FJsonValueNumber>(FMath::RoundToDouble(At.X)), MakeShared<FJsonValueNumber>(FMath::RoundToDouble(At.Y)) });
+			if (CourseFileHas(**S, TEXT("sea"))) N->SetBoolField(TEXT("sea"), true);
+			if (bFlow) N->SetBoolField(TEXT("flow"), true);
+			Notes.Add(MakeShared<FJsonValueObject>(N));
+			G.Note = N;
+			const FCourseFileList* Orig = nullptr;
+			FString Src;
+			if (Own && (((*S)->TryGetStringField(TEXT("src"), Src) && Src == TEXT("user")) || (*S)->TryGetArrayField(TEXT("orig"), Orig) || Kind == TEXT("parking"))) ++*Own;
+		}
+		(*Features)->SetArrayField(Kind, Stay);
+	}
+	if (!Gone.Num()) return 0;
+	// (and what was drawn round them with the same outline)
+	auto Round = [&](const TSharedPtr<FJsonValue>& V, bool bPenalty) {
+		const TSharedPtr<FJsonObject>* S = nullptr;
+		if (!V.IsValid() || !V->TryGetObject(S) || (!bPenalty && !CourseFileHas(**S, TEXT("hole")))) return false;
+		const TArray<FVector2D> Pts = CourseFileOutline(**S, bPenalty);
+		const FGone* G = Gone.FindByPredicate([&](const FGone& X) { return CourseFileSame(Pts, X.Pts); });
+		if (G && bPenalty && G->Note.IsValid()) G->Note->SetBoolField(TEXT("penalty"), true);   // (put back with it, where it's found)
+		return G != nullptr;
+	};
+	for (const FString& Kind : Kinds)
+		if (const FCourseFileList* L = nullptr; (*Features)->TryGetArrayField(Kind, L))
+		{
+			FCourseFileList Stay = L->FilterByPredicate([&](const TSharedPtr<FJsonValue>& V) { return !Round(V, false); });
+			(*Features)->SetArrayField(Kind, Stay);
+		}
+	if (const FCourseFileList* L = nullptr; File->TryGetObjectField(TEXT("course"), Course) && (*Course)->TryGetArrayField(TEXT("Hazards"), L))
+	{
+		FCourseFileList Stay = L->FilterByPredicate([&](const TSharedPtr<FJsonValue>& V) { return !Round(V, true); });
+		(*Course)->SetArrayField(TEXT("Hazards"), Stay);
+	}
+	if (Notes.Num()) (*Real)->SetArrayField(TEXT("leftOut"), Notes);
+	return Notes.Num();
 }
 
 const TCHAR* const otg::coursefile::Format = TEXT("OpenTeeGolf course");

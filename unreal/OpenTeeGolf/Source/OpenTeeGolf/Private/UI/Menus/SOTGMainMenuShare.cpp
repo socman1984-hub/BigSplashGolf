@@ -218,6 +218,13 @@ TSharedRef<SWidget> SOTGMainMenu::SharePage()
 			*(K.Missing.Num() > Some.Num() ? FString::Printf(TEXT(" and %d more"), K.Missing.Num() - Some.Num()) : FString()), K.Missing.Num() == 1 ? TEXT("it") : TEXT("those")), 13, Gold)];
 	}
 	C.Wide(Mods, FMargin(0, 14));
+	if (K.FromPhoto)
+	{
+		FString T = K.FromPhoto == 1 ? TEXT("1 shape came from the aerial photo, like a stream's banks or a green the map doesn't have. It isn't sent: each player's PC finds it again in its own photo, so it may look a little different.")
+			: FString::Printf(TEXT("%d shapes came from the aerial photo, like a stream's banks or a green the map doesn't have. They aren't sent: each player's PC finds them again in its own photo, so they may look a little different."), K.FromPhoto);
+		if (K.FromPhotoOwn) T += K.FromPhotoOwn == 1 ? FString(TEXT(" You changed or added one of them, and that won't go with the course.")) : FString::Printf(TEXT(" You changed or added %d of them, and that won't go with the course."), K.FromPhotoOwn);
+		C.Wide(Para(T, 13, K.FromPhotoOwn ? Gold : Dim));
+	}
 	if (!K.From.IsEmpty()) C.Wide(Para(FString::Printf(TEXT("You began with %s's version. Say in the note what you changed: the library keeps that yours is based on theirs."), *K.From), 13, Dim));
 
 	C.Wide(SNew(SHorizontalBox)
@@ -481,7 +488,7 @@ void SOTGMainMenu::ShareTest(const FString& Ids)
 				Shot(TEXT("share_page_") + T->Ids[0]);
 				T->Shots = 1;
 				const UOTGCourseLibrary::FLook& K = L->Look();
-				UE_LOG(LogTemp, Display, TEXT("share: look %s trees=%d other=%d bytes=%lld mods=%d missing=[%s] changed=[%s] problem=[%s]"), *K.CourseId, K.Trees, K.bOther, L->BytesWith(ShareTicked), K.Mods.Num(), *FString::Join(K.Missing, TEXT("; ")), *FString::Join(K.Changed, TEXT("; ")), *K.Problem);
+				UE_LOG(LogTemp, Display, TEXT("share: look %s trees=%d other=%d photo=%d/%d bytes=%lld mods=%d missing=[%s] changed=[%s] problem=[%s]"), *K.CourseId, K.Trees, K.bOther, K.FromPhotoOwn, K.FromPhoto, L->BytesWith(ShareTicked), K.Mods.Num(), *FString::Join(K.Missing, TEXT("; ")), *FString::Join(K.Changed, TEXT("; ")), *K.Problem);
 				return EActiveTimerReturnType::Continue;
 			}
 			const FOTGCourseInfo* Info = CourseList.FindByPredicate([&](const FOTGCourseInfo& C) { return C.Id == T->Ids[0]; });

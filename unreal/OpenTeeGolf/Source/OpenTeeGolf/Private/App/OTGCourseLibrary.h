@@ -62,6 +62,7 @@ public:
 		int32 Trees = 0;
 		FString From;                // (another player's version from the library, not theirs alone: whose)
 		bool bOther = false;         // (anything else changed that the course's file shows)
+		int32 FromPhoto = 0, FromPhotoOwn = 0;   // (shapes an aerial photo gave it, which don't go; and of those, the player's own work)
 		int64 Bytes = 0;             // (the course alone, as it's sent)
 	};
 	void LookAt(const FOTGCourseInfo& Info);

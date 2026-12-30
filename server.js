@@ -26,6 +26,7 @@ import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate 
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
 import { blockedName, renameText, suggestNames } from './lib/blockednames.js';
 import { isOwnTerrain, unpackHeights, gridTerrain } from './lib/sharedheights.js';
+import { findAgain } from './lib/photoshapes.js';
 import { readShared } from './lib/coursecheck.js';
 import { listTerrainFiles, saveTerrainFile, addTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
@@ -782,12 +783,17 @@ async function runShared(id, b, cd, shared, sharedFile, log) {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, area: b.area || null, farKm: b.farKm || null, frame: b.frame || null, heights }, log);
     const rf = realFile(r.dataFile), built = JSON.parse(fs.readFileSync(rf, 'utf8'));
     // (the heights, as downloaded here unless they came with it, and said to be from there; everything else theirs)
-    const { grid: _g, geo: _geo, generated: _gen, version: _v, heights: _h, source, ...keep } = theirs;
+    const { grid: _g, geo: _geo, generated: _gen, version: _v, heights: _h, leftOut, source, ...keep } = theirs;
     const { sharedHeights: _s, ...from } = { ...built.source, ...source };
-    fs.writeFileSync(rf, JSON.stringify({ ...built, ...keep, grid: built.grid, geo: built.geo, ...ground,
+    // (what a photo gave its sharer isn't in it, only where it was: this PC's own photo has just given it here)
+    const now = readCourseData(r.dataFile), laid = { course: shared.course && typeof shared.course === 'object' ? shared.course : now, real: { ...keep, features: keep.features || structuredClone(built.features) } };
+    if (keep.features && leftOut?.length) {
+      const { found, lost } = findAgain({ course: now, real: built }, laid, leftOut);
+      log(`Found ${found} of its shapes in the aerial photo and the map again${lost ? `; ${lost} couldn't be found` : ''}.`);
+    }
+    fs.writeFileSync(rf, JSON.stringify({ ...built, ...laid.real, grid: built.grid, geo: built.geo, ...ground,
       source: heights ? { ...from, elevation: heights.source, sharedHeights: true } : { ...from, elevation: built.source.elevation } }));
     if (shared.course && typeof shared.course === 'object') {
-      const now = readCourseData(r.dataFile);
       fs.writeFileSync(r.dataFile, JSON.stringify({ ...shared.course, GolfSimBuilder: { ...(shared.course.GolfSimBuilder || {}), ...(now.GolfSimBuilder || {}), frame: b.frame || now.GolfSimBuilder?.frame } }, null, 1));
     }
     fs.rmSync(sharedFile, { force: true });
@@ -1133,7 +1139,7 @@ const httpServer = http.createServer(async (req, res) => {
           hole: !!w.hole, pts: w.pts.map((q) => [r2(q[0]), r2(q[1])]),
           ...(w.fit === 2 || w.fit === 'user' ? { fit: w.fit } : {}), ...(w.osm ? { osm: w.osm.map((q) => [r2(q[0]), r2(q[1])]) } : {}),
           // (where a bunker the map leaves out came from: traced from the photo, generated, the player's)
-          ...(['photo', 'gen', 'user'].includes(w.src) ? { src: w.src, ...(fin(w.conf) ? { conf: w.conf } : {}), ...(fin(w.forHole) ? { forHole: w.forHole } : {}), ...(w.ok ? { ok: true } : {}) } : {}),
+          ...(['photo', 'gen', 'user'].includes(w.src) ? { src: w.src, ...(fin(w.conf) ? { conf: w.conf } : {}), ...(fin(w.forHole) ? { forHole: w.forHole } : {}), ...(w.ok ? { ok: true } : {}), ...(w.photo === true ? { photo: true } : {}) } : {}),
         })) : null;
       if (!list) return json(res, { error: 'Bad bunker list' }, 400);
       const real = JSON.parse(fs.readFileSync(rf, 'utf8'));

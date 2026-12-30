@@ -165,7 +165,7 @@ async function load() {
   shapes = [];
   if (r?.features) {
     for (const [kind, list2] of Object.entries(r.features)) {
-      if (FEATURE_KINDS.includes(kind)) list2.forEach((f) => shapes.push({ kind, pts: f.pts.map((p) => [...p]), inner: !!f.hole, ...(f.flow ? { flow: true } : {}), ...(f.banks ? { banks: true } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(f.osm ? { osm: f.osm } : {}), ...(f.orig ? { orig: f.orig } : {}), ...(f.src ? { src: f.src, conf: f.conf, forHole: f.forHole, ...(f.ok ? { ok: true } : {}) } : {}) }));
+      if (FEATURE_KINDS.includes(kind)) list2.forEach((f) => shapes.push({ kind, pts: f.pts.map((p) => [...p]), inner: !!f.hole, ...(f.flow ? { flow: true } : {}), ...(f.banks ? { banks: true } : {}), ...(f.sea ? { sea: true } : {}), ...(f.photo || f.src === 'photo' ? { photo: true } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(f.osm ? { osm: f.osm } : {}), ...(f.orig ? { orig: f.orig } : {}), ...(f.src ? { src: f.src, conf: f.conf, forHole: f.forHole, ...(f.ok ? { ok: true } : {}) } : {}) }));
       else passthrough[kind] = list2;
     }
   }
@@ -559,9 +559,10 @@ async function save() {
   });
   const features = { ...passthrough };
   // (bunkers saved from the editor are the player's: the game never moves them again)
-  for (const k of FEATURE_KINDS) features[k] = shapes.filter((s) => s.kind === k).map((s) => ({ hole: !!s.inner, pts: s.pts.map(([x, z]) => [r2(x), r2(z)]), ...(k === 'water' && s.flow ? { flow: true } : {}), ...(k === 'water' && s.flow && s.banks ? { banks: true } : {}), ...(k === 'bunker' && !s.inner ? { fit: 'user' } : {}), ...(s.orig ? { orig: s.orig } : {}),
+  for (const k of FEATURE_KINDS) features[k] = shapes.filter((s) => s.kind === k).map((s) => ({ hole: !!s.inner, pts: s.pts.map(([x, z]) => [r2(x), r2(z)]), ...(k === 'water' && s.flow ? { flow: true } : {}), ...(k === 'water' && s.flow && s.banks ? { banks: true } : {}), ...(k === 'water' && s.sea ? { sea: true } : {}), ...(k === 'bunker' && !s.inner ? { fit: 'user' } : {}), ...(s.orig ? { orig: s.orig } : {}),
     // (a shape traced from the photo or generated keeps where it came from - the player's once moved)
-    ...(s.src ? { src: s.orig ? 'user' : s.src, ...(s.conf !== undefined ? { conf: s.conf } : {}), ...(s.forHole !== undefined ? { forHole: s.forHole } : {}), ...(s.ok ? { ok: true } : {}) } : {}) }));
+    // (photo: one the player moved since, its outline still from the photo)
+    ...(s.photo && (s.orig || s.src === 'user') ? { photo: true } : {}), ...(s.src ? { src: s.orig ? 'user' : s.src, ...(s.conf !== undefined ? { conf: s.conf } : {}), ...(s.forHole !== undefined ? { forHole: s.forHole } : {}), ...(s.ok ? { ok: true } : {}) } : {}) }));
   const treeAreas = shapes.filter((s) => s.kind === 'trees').map((s) => ({ ...areaData(s), pts: s.pts.map(([x, z]) => [r2(x), r2(z)]) }));
   const tallGrass = grassStrokes.map((s) => ({ pts: s.pts.map(([x, z]) => [r2(x), r2(z)]), r: s.r, ...(s.erase ? { clear: true } : {}) }));
   setStatus('Saving…');

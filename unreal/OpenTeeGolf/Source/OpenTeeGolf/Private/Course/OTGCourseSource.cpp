@@ -284,6 +284,10 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 					S.SrcPts = S.Pts;
 				}
 				else S.Src.Empty();
+				F->TryGetBoolField(TEXT("sea"), S.bSea);
+				// (one reshaped before this was kept: how sure the tracing was still says so)
+				bool bPhoto = false;
+				S.bPhoto = (F->TryGetBoolField(TEXT("photo"), bPhoto) && bPhoto) || S.Src == TEXT("photo") || (S.Src == TEXT("user") && S.Conf > 0);
 				if (S.Pts.Num() >= 3) Shapes.Add(MoveTemp(S));
 			}
 		}
@@ -711,7 +715,9 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 				if (S.Conf >= 0) F->SetNumberField(TEXT("conf"), FMath::RoundToDouble(S.Conf * 100) / 100);
 				if (S.ForHole > 0) F->SetNumberField(TEXT("forHole"), S.ForHole);
 				if (S.bOk && From != TEXT("user")) F->SetBoolField(TEXT("ok"), true);
+				if (S.bPhoto && From == TEXT("user")) F->SetBoolField(TEXT("photo"), true);
 			}
+			if (K == TEXT("water") && S.bSea) F->SetBoolField(TEXT("sea"), true);
 			if (K == TEXT("water") && S.bFlow) { F->SetBoolField(TEXT("flow"), true); if (S.bBanks) F->SetBoolField(TEXT("banks"), true); }
 			if (K == TEXT("bunker"))
 			{
