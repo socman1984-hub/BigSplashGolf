@@ -1,6 +1,7 @@
 // See SOTGHud.h.
 
 #include "UI/Hud/SOTGHud.h"
+#include "UI/Hud/SOTGRange.h"
 
 #include "Engine/Texture2D.h"   // (SOTGMinimap.h's pictures: whole here, built on its own)
 #include "Widgets/Images/SImage.h"
@@ -880,6 +881,7 @@ TSharedRef<SWidget> SOTGHud::PartWidget(const FString& Id) const
 {
 	if (Id == TEXT("hole")) return HoleBox.ToSharedRef();
 	if (Id == TEXT("wind")) return WindBox.ToSharedRef();
+	if (Id == TEXT("standings") && MiniScore) return MiniScore.ToSharedRef();
 	if (Id == TEXT("standings")) return StandBox.ToSharedRef();
 	if (Id == TEXT("map")) return MapBox.ToSharedRef();
 	return SNullWidget::NullWidget;
@@ -911,7 +913,9 @@ void SOTGHud::LayoutHud()
 		if (I < 0 || !otg::prefs::OnMainScreen(P.Id)) continue;
 		// (the range's panel in the minimap's place: given the room that's left, down to the keys, and
 		// it scrolls in it - the coach's part can run taller than a 900-line screen)
-		if (bPractice && FString(P.Id) == TEXT("map")) Stacks[I]->AddSlot().FillHeight(1).HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
+		if (MiniScore && FString(P.Id) == TEXT("map")) continue;
+		if ((bPractice && FString(P.Id) == TEXT("map")) || (MiniScore && FString(P.Id) == TEXT("standings")))
+			Stacks[I]->AddSlot().FillHeight(1).HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
 		else Stacks[I]->AddSlot().AutoHeight().HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
 	}
 	for (int32 i = 0; i < 6; i++)
@@ -1419,6 +1423,23 @@ void SOTGHud::SetStatus(const FString& Text, bool bReady)
 {
 	Status->SetText(FText::FromString(Text));
 	Status->SetColorAndOpacity(bReady ? Green : Soft);
+}
+
+void SOTGHud::SetMiniScore(const FOTGGame& Game, int32 Side, int32 Hole, int32 Strokes, int32 Limit)
+{
+	if (!MiniScore)
+	{
+		MiniScore = SNew(SOTGRangePanel);
+		LayoutHud();
+	}
+	FString Note;
+	TArray<FOTGStanding> Rows;
+	if (!Game.Single())
+	{
+		Rows = Game.Standings(Note);
+		SetStandings(Game.F.Name, Rows, Note); // Keep the second screen's standings up to date.
+	}
+	MiniScore->ShowMini(Game, Side, Hole, Strokes, Limit, Rows, Note);
 }
 
 void SOTGHud::SetStandings(const FString& Title, const TArray<FOTGStanding>& Rows, const FString& Summary)

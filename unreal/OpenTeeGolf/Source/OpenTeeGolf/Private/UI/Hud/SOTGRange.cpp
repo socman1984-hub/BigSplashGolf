@@ -1,6 +1,7 @@
 // See SOTGRange.h.
 
 #include "UI/Hud/SOTGRange.h"
+#include "Round/OTGPlayers.h"
 
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
@@ -30,12 +31,14 @@ namespace
 	constexpr double FtPerM = 3.2808399, YdPerM = 1.0936133;
 	double Val(double Yards) { return otg::units::DistanceValue(Yards / YdPerM); }
 	FString Yd(double Y) { return Whole(Val(Y)) + TEXT(" ") + otg::units::DistanceUnit(); }
+	FString Offline(double Y) { return Side(Val(Y), *(FString(TEXT(" ")) + otg::units::DistanceUnit())); }
 }
 
 void SOTGRangePanel::Construct(const FArguments&)
 {
 	// (scrolled when taller than the room the HUD gives it, its bar outside the panel so the text
 	// keeps its width; the empty room under it lets clicks through to the ground)
+	static const FSlateRoundedBoxBrush Card(FLinearColor::White, 10.f);
 	TSharedRef<SScrollBar> Bar = SNew(SScrollBar).Thickness(FVector2D(6, 6));
 	ChildSlot
 	[
@@ -47,11 +50,12 @@ void SOTGRangePanel::Construct(const FArguments&)
 				SNew(SScrollBox).Visibility(EVisibility::SelfHitTestInvisible).ExternalScrollbar(Bar)
 				+ SScrollBox::Slot()
 				[
-					SAssignNew(Frame, SBorder).Padding(FMargin(16, 12))
+					SNew(SBorder).Padding(FMargin(16, 12)).BorderImage(&Card).BorderBackgroundColor(FLinearColor(.012f, .029f, .023f, .88f))
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Summary, SVerticalBox)]
 						+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Body, SVerticalBox)]
+						+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Coaching, SVerticalBox)]
 					]
 				]
 			]
@@ -94,47 +98,48 @@ namespace
 		return Best < 0 ? FString(TEXT("—")) : BallScore(G.Game, G.Balls[Best].DistM);
 	}
 
+	void AddStat(SHorizontalBox& Row, const FString& Name, const FString& Value, FLinearColor Colour = Ink)
+	{
+		if (Row.NumSlots())
+			Row.AddSlot().AutoWidth().Padding(0, 4)[SNew(SBox).WidthOverride(1)[Box(SNullWidget::NullWidget, FMargin(0), ScoreRule)]];
+		Row.AddSlot().FillWidth(1)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Name, 12, Soft)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(3, 2, 3, 0)
+			[
+				SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+				.HAlign(HAlign_Center).VAlign(VAlign_Center)[Text(Value, 22, Colour, "Bold")]
+			]
+		];
+	}
+
 	// Solo games share the same three columns. Keep longer distances and fractions inside their column.
 	TSharedRef<SWidget> SoloScore(const FOTGTargetScore& G)
 	{
 		const FOTGTargetGame& R = G.Game;
 		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-		auto Stat = [&Row](const FString& Name, const FString& Value, FLinearColor Colour = Ink)
-		{
-			if (Row->NumSlots())
-				Row->AddSlot().AutoWidth().Padding(0, 4)[SNew(SBox).WidthOverride(1)[Box(SNullWidget::NullWidget, FMargin(0), ScoreRule)]];
-			Row->AddSlot().FillWidth(1)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Name, 12, Soft)]
-				+ SVerticalBox::Slot().AutoHeight().Padding(3, 2, 3, 0)
-				[
-					SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-					.HAlign(HAlign_Center).VAlign(VAlign_Center)[Text(Value, 22, Colour, "Bold")]
-				]
-			];
-		};
 		if (R.IsClosest() || R.IsLong())
 		{
 			int32 Valid = 0;
 			for (const auto& Ball : G.Balls) if (Ball.bCounts) ++Valid;
-			Stat(R.IsLong() ? TEXT("Longest") : TEXT("Closest"), BestBall(G, 0), Gold);
-			Stat(TEXT("Valid balls"), Whole(Valid));
-			Stat(G.bNewBest ? TEXT("New best") : TEXT("Record"), G.BestM < 0 ? FString(TEXT("—")) : BallScore(R, G.BestM), G.bNewBest ? Gold : Ink);
+			AddStat(Row.Get(), R.IsLong() ? TEXT("Longest") : TEXT("Closest"), BestBall(G, 0), Gold);
+			AddStat(Row.Get(), TEXT("Valid balls"), Whole(Valid));
+			AddStat(Row.Get(), G.bNewBest ? TEXT("New best") : TEXT("Record"), G.BestM < 0 ? FString(TEXT("—")) : BallScore(R, G.BestM), G.bNewBest ? Gold : Ink);
 		}
 		else if (R.UsesTotals())
 		{
 			const int32 Points = PlayerPoints(G, 0);
-			Stat(TEXT("Points"), Whole(Points), Gold);
+			AddStat(Row.Get(), TEXT("Points"), Whole(Points), Gold);
 			if (R.IsBocce())
 			{
-				Stat(TEXT("Play to"), Whole(R.PlayTo));
-				Stat(TEXT("Closest"), BestBall(G, 0));
+				AddStat(Row.Get(), TEXT("Play to"), Whole(R.PlayTo));
+				AddStat(Row.Get(), TEXT("Closest"), BestBall(G, 0));
 			}
 			else
 			{
-				Stat(TEXT("To go"), Whole(21 - Points));
-				Stat(TEXT("Shots left"), Whole(G.bOver ? 0 : R.Shots - G.Shot));
+				AddStat(Row.Get(), TEXT("To go"), Whole(21 - Points));
+				AddStat(Row.Get(), TEXT("Shots left"), Whole(G.bOver ? 0 : R.Shots - G.Shot));
 			}
 		}
 		else
@@ -142,29 +147,29 @@ namespace
 			FString Record = TEXT("Best score");
 			if (R.IsLadder())
 			{
-				Stat(TEXT("Inside"), Progress(G.AllNear, G.AllBalls), Gold);
-				Stat(TEXT("Goal"), Progress(R.Need, R.TotalShots()));
+				AddStat(Row.Get(), TEXT("Inside"), Progress(G.AllNear, G.AllBalls), Gold);
+				AddStat(Row.Get(), TEXT("Goal"), Progress(R.Need, R.TotalShots()));
 				Record = TEXT("Best in");
 			}
 			else if (R.IsScoring())
 			{
-				Stat(TEXT("Points"), Progress(G.Points, R.Need), Gold);
-				Stat(TEXT("Passed"), Progress(G.Passed, 3));
+				AddStat(Row.Get(), TEXT("Points"), Progress(G.Points, R.Need), Gold);
+				AddStat(Row.Get(), TEXT("Passed"), Progress(G.Passed, 3));
 				Record = TEXT("Best rounds");
 			}
 			else
 			{
-				Stat(TEXT("Points"), Whole(G.Points), Gold);
-				if (R.IsKnock()) Stat(TEXT("Blocks down"), Progress(G.Down, G.Blocks));
-				else if (R.UsesTargets()) Stat(R.Kind == TEXT("boats") ? FString(TEXT("Boats sunk")) : G.CountLabel(), Whole(G.Down));
+				AddStat(Row.Get(), TEXT("Points"), Whole(G.Points), Gold);
+				if (R.IsKnock()) AddStat(Row.Get(), TEXT("Blocks down"), Progress(G.Down, G.Blocks));
+				else if (R.UsesTargets()) AddStat(Row.Get(), R.Kind == TEXT("boats") ? FString(TEXT("Boats sunk")) : G.CountLabel(), Whole(G.Down));
 				else
 				{
 					int32 Bullseyes = 0;
 					for (int32 Shot : G.Each) if (Shot == otg::range::RingPoints[0]) ++Bullseyes;
-					Stat(TEXT("Bullseyes"), Whole(Bullseyes));
+					AddStat(Row.Get(), TEXT("Bullseyes"), Whole(Bullseyes));
 				}
 			}
-			Stat(G.bNewBest ? FString(TEXT("New best")) : Record, G.Best > 0 ? Whole(G.Best) : FString(TEXT("—")), G.bNewBest ? Gold : Ink);
+			AddStat(Row.Get(), G.bNewBest ? FString(TEXT("New best")) : Record, G.Best > 0 ? Whole(G.Best) : FString(TEXT("—")), G.bNewBest ? Gold : Ink);
 		}
 		return Row;
 	}
@@ -262,31 +267,28 @@ namespace
 	}
 }
 
-// The title, turn and moving target distance already appear by the club.
-bool SOTGRangePanel::ShowGameScore(const FOTGTargetScore& G)
+void SOTGRangePanel::ResetCard()
 {
-	const FOTGTargetGame& R = G.Game;
-	static const FSlateRoundedBoxBrush Card(FLinearColor::White, 10.f);
-	Frame->SetBorderImage(&Card);
-	Frame->SetBorderBackgroundColor(FLinearColor(.012f, .029f, .023f, .88f));
-	Summary->AddSlot().AutoHeight().Padding(0, 2, 0, 12)[R.NumPlayers() > 1 ? PlayerScores(G) : SoloScore(G)];
+	Summary->ClearChildren();
+	Body->ClearChildren();
+	Coaching->ClearChildren();
+	Body->SetVisibility(bShowDetails ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+}
+
+void SOTGRangePanel::AddHeader(const TSharedRef<SWidget>& Content)
+{
+	Summary->AddSlot().AutoHeight().Padding(0, 2, 0, 12)[Content];
 	Summary->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(1)[Box(SNullWidget::NullWidget, FMargin(0), ScoreRule)]];
-	// Range shots may belong to an earlier game. Don't show them before the first result.
-	if (R.TakesTurns() ? G.Balls.IsEmpty() : G.Each.IsEmpty())
-	{
-		if (G.End == 1 && G.AllBalls == 0) bShowDetails = false;
-		Summary->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 10, 0, 0)
-		[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).Text(FText::FromString(FirstShotTip(R))).WrapTextAt(325).Justification(ETextJustify::Center)];
-		return false;
-	}
-	bool bSuccess;
-	const FString Result = LastResult(G, bSuccess);
+}
+
+void SOTGRangePanel::AddFooter(const FString& Label, const FString& Value, FLinearColor Colour)
+{
 	Summary->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(TEXT("Last shot"), 13, Soft)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(Label, 13, Soft)]
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(10, 0)
-		[Text(Result, 14, bSuccess ? Green : Ink, "Bold")]
+		[SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left)[Text(Value, 14, Colour, "Bold")]]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
 			SNew(SButton).ButtonStyle(&ButtonStyle(false)).ContentPadding(FMargin(12, 6))
@@ -297,6 +299,24 @@ bool SOTGRangePanel::ShowGameScore(const FOTGTargetScore& G)
 			]
 		]
 	];
+}
+
+// The title, turn and moving target distance already appear by the club.
+bool SOTGRangePanel::ShowGameScore(const FOTGTargetScore& G)
+{
+	const FOTGTargetGame& R = G.Game;
+	AddHeader(R.NumPlayers() > 1 ? PlayerScores(G) : SoloScore(G));
+	// Range shots may belong to an earlier game. Don't show them before the first result.
+	if (R.TakesTurns() ? G.Balls.IsEmpty() : G.Each.IsEmpty())
+	{
+		if (G.End == 1 && G.AllBalls == 0) bShowDetails = false;
+		Summary->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 10, 0, 0)
+		[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).Text(FText::FromString(FirstShotTip(R))).WrapTextAt(325).Justification(ETextJustify::Center)];
+		return false;
+	}
+	bool bSuccess;
+	const FString Result = LastResult(G, bSuccess);
+	AddFooter(TEXT("Last shot"), Result, bSuccess ? Green : Ink);
 
 	if (!G.Each.IsEmpty())
 	{
@@ -333,66 +353,67 @@ bool SOTGRangePanel::ShowGameScore(const FOTGTargetScore& G)
 }
 
 void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Club, const FString& ClubName, const FOTGTargetScore* Game,
-	const TSharedPtr<SWidget>& Coach, bool bHideNumbers)
+	const TSharedPtr<SWidget>& Coach, bool bHideNumbers, const TSharedPtr<SWidget>& Analysis)
 {
-	Summary->ClearChildren();
-	Body->ClearChildren();
+	ResetCard();
 	if (Game)
 	{
-		const bool bHasResult = ShowGameScore(*Game);
-		Body->SetVisibility(bShowDetails ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
-		if (!bHasResult || Shots.IsEmpty()) return;
+		if (!ShowGameScore(*Game) || Shots.IsEmpty()) return;
 	}
 	else
 	{
-		Frame->SetBorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"));
-		Frame->SetBorderBackgroundColor(Panel);
-		Body->SetVisibility(EVisibility::SelfHitTestInvisible);
-		if (Coach && bHideNumbers && Shots.Num())
+		// Keep coaching controls independent of Details. A drill can suppress all shot numbers.
+		if (Coach) Coaching->AddSlot().AutoHeight()[Coach.ToSharedRef()];
+		if (bHideNumbers) return;
+		const FOTGRangeShot* Shot = Shots.IsEmpty() ? nullptr : &Shots.Last();
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		const FString Empty = TEXT("—");
+		AddStat(Row.Get(), TEXT("Carry"), Shot ? Yd(Shot->CarryYd) : Empty, Gold);
+		AddStat(Row.Get(), TEXT("Total"), Shot ? Yd(Shot->TotalYd) : Empty);
+		AddStat(Row.Get(), TEXT("Offline"), Shot ? Offline(Shot->OfflineYd) : Empty);
+		AddHeader(Row);
+		if (!Shot)
 		{
-			Body->AddSlot().AutoHeight()[Coach.ToSharedRef()];
+			bShowDetails = false;
+			if (Analysis)
+			{
+				Body->SetVisibility(EVisibility::Collapsed);
+				AddFooter(TEXT("Ready"), ClubName, Ink);
+				Body->AddSlot().AutoHeight()[Analysis.ToSharedRef()];
+			}
+			else Summary->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 10, 0, 0)
+				[Text(TEXT("Space for a test shot  ·  T for controls"), 13, Soft)];
 			return;
 		}
-		if (Shots.IsEmpty())
-		{
-			Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(TEXT("Driving range"), 15, Soft, "Bold")];
-			Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("Hit a ball with your launch monitor, or press T for the test shot panel (Space for a quick one). Each shot's numbers show here, with your recent shots and averages for the club in hand.")))
-				.Font(Font(13)).ColorAndOpacity(Ink).AutoWrapText(true)];
-			if (Coach) Body->AddSlot().AutoHeight()[Coach.ToSharedRef()];
-			return;
-		}
+		AddFooter(TEXT("Last shot"), Shot->ClubName, Ink);
 	}
-	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(FString::Printf(TEXT("Last shot  ·  %s"), *Shots.Last().ClubName), 15, Soft, "Bold")];
 	const FOTGRangeShot& L = Shots.Last();
+	if (Game) Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(FString::Printf(TEXT("Last shot  ·  %s"), *L.ClubName), 15, Soft, "Bold")];
 	TSharedRef<SGridPanel> Grid = SNew(SGridPanel);
 	TArray<TPair<FString, FString>> Cells = {
-		{ TEXT("Carry"), Yd(L.CarryYd) }, { TEXT("Total"), Yd(L.TotalYd) }, { TEXT("Offline"), Side(Val(L.OfflineYd), *(FString(TEXT(" ")) + otg::units::DistanceUnit())) },
+		{ TEXT("Carry"), Yd(L.CarryYd) }, { TEXT("Total"), Yd(L.TotalYd) }, { TEXT("Offline"), Offline(L.OfflineYd) },
 		{ TEXT("Ball speed"), otg::units::Speed(L.Mph, 1) }, { TEXT("Launch"), FString::Printf(TEXT("%.1f°"), L.Launch) }, { TEXT("Apex"), otg::units::Height(L.ApexFt / FtPerM) },
 		{ TEXT("Spin"), L.EarlySpin >= 0 ? Whole(L.EarlySpin) + TEXT(" first\n") + Whole(L.Spin) + TEXT(" final") : Whole(L.Spin) + TEXT(" rpm") }, { TEXT("Spin axis"), Side(L.Axis, TEXT("°"), 1) }, { TEXT("Direction"), Side(L.Direction, TEXT("°"), 1) },
 	};
 	if (L.LmCarryYd >= 0) Cells.Add({ TEXT("Monitor's carry"), Yd(L.LmCarryYd) });
-	for (int32 i = 0; i < Cells.Num(); i++)
+	const int32 First = Game ? 0 : 3; // The driving range already shows the first three above.
+	for (int32 i = First; i < Cells.Num(); i++)
 	{
-		Grid->AddSlot(i % 3, i / 3).Padding(0, 0, 14, 8)
+		Grid->AddSlot(i % 3, (i - First) / 3).Padding(0, 0, 14, 8)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Key, 11, Soft)]
 			+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Value, i < 3 ? 20 : 16, i < 3 ? Gold : Ink, "Bold")]
 		];
 	}
-	Body->AddSlot().AutoHeight()[Grid];
+	Body->AddSlot().AutoHeight().Padding(0, Game ? 0 : 14, 0, 0)[Grid];
 
-	// the coach's part, in place of the club's shots
-	if (Coach && !Game)
-	{
-		Body->AddSlot().AutoHeight()[Coach.ToSharedRef()];
-		return;
-	}
+	if (Analysis && !Game) Body->AddSlot().AutoHeight()[Analysis.ToSharedRef()];
 	// the club in hand's shots
 	TArray<const FOTGRangeShot*> Mine;
 	for (int32 i = Shots.Num() - 1; i >= 0; i--) if (Shots[i].Club == Club) Mine.Add(&Shots[i]);
-	if (Game) Body->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Text(TEXT("Current club history"), 12, Soft)];
-	Body->AddSlot().AutoHeight().Padding(0, Game ? 2 : 8, 0, 4)[Text(FString::Printf(TEXT("%s  ·  %d shot%s"), *ClubName, Mine.Num(), Mine.Num() == 1 ? TEXT("") : TEXT("s")), 15, Soft, "Bold")];
+	Body->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Text(TEXT("Current club history"), 12, Soft)];
+	Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[Text(FString::Printf(TEXT("%s  ·  %d shot%s"), *ClubName, Mine.Num(), Mine.Num() == 1 ? TEXT("") : TEXT("s")), 15, Soft, "Bold")];
 	if (!Mine.Num())
 	{
 		Body->AddSlot().AutoHeight()[Text(TEXT("No shots with this club yet"), 13, Soft)];
@@ -426,8 +447,92 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		];
 }
 
+// Putt-putt uses the round's recorded holes. A live stroke belongs in the total
+// only until the side has a final score for this hole.
+void SOTGRangePanel::ShowMini(const FOTGGame& Game, int32 Side, int32 Hole, int32 Strokes, int32 Limit,
+	const TArray<FOTGStanding>& Rows, const FString& Note)
+{
+	ResetCard();
+	if (!Game.Sides.IsValidIndex(Side) || !Game.Holes.IsValidIndex(Hole)) return;
+	const FOTGSide& Active = Game.Sides[Side];
+	const bool bFinished = Active.Scores[Hole] > 0;
+	const int32 Current = bFinished ? Active.Scores[Hole] : Strokes;
+	if (Game.Single())
+	{
+		int32 Done = 0, Total = bFinished ? 0 : Strokes, ToPar = 0;
+		for (int32 H = 0; H < Game.Holes.Num(); ++H)
+		{
+			if (Active.Scores[H] <= 0) continue;
+			++Done;
+			Total += Active.Scores[H];
+			ToPar += Active.Scores[H] - Game.Holes[H].Par;
+		}
+		const FString Relative = !Done ? FString(TEXT("—")) : ToPar == 0 ? FString(TEXT("E")) : FString::Printf(TEXT("%+d"), ToPar);
+		TSharedRef<SHorizontalBox> Stats = SNew(SHorizontalBox);
+		AddStat(Stats.Get(), TEXT("This hole"), Whole(Current), Gold);
+		AddStat(Stats.Get(), TEXT("Total"), Whole(Total));
+		AddStat(Stats.Get(), TEXT("To par"), Relative, ToPar < 0 ? Green : Ink);
+		AddHeader(Stats);
+		AddFooter(TEXT("Completed"), Progress(Done, Game.Holes.Num()) + TEXT(" holes"), Ink);
+	}
+	else
+	{
+		// Preserve the format's own ranking, including team games, matches and ties.
+		TSharedRef<SVerticalBox> Leaders = SNew(SVerticalBox);
+		Leaders->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(Game.F.Name, 12, Soft)];
+		static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 6.f);
+		for (const FOTGStanding& Entry : Rows)
+		{
+			const FText Name = FText::FromString(Entry.Name);
+			Leaders->AddSlot().AutoHeight().Padding(0, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+				[SNew(SBox).WidthOverride(11).HeightOverride(11)[SNew(SBorder).BorderImage(&Dot).BorderBackgroundColor(Entry.Colour).Padding(0)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[SNew(STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink).Text(Name).ToolTipText(Name)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[Text(Entry.Sub, 12, Soft)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(Entry.Value, 15, Entry.Sort == Rows[0].Sort ? Gold : Ink, "Bold")]
+			];
+		}
+		if (!Note.IsEmpty()) Leaders->AddSlot().AutoHeight().Padding(0, 5, 0, 0)
+			[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).Text(FText::FromString(Note)).AutoWrapText(true)];
+		AddHeader(Leaders);
+		AddFooter(TEXT("This hole"), FString::Printf(TEXT("%d stroke%s"), Current, Current == 1 ? TEXT("") : TEXT("s")), Ink);
+	}
+
+	// Nine holes fit on a single line. Show posted scores only, as on the full scorecard.
+	TSharedRef<SGridPanel> Table = SNew(SGridPanel).FillColumn(0, 1.f);
+	Table->AddSlot(0, 0)[Text(TEXT("Hole"), 12, Soft)];
+	Table->AddSlot(0, 1)[Text(TEXT("Par"), 12, Soft)];
+	for (int32 H = 0; H < Game.Holes.Num(); ++H)
+	{
+		Table->AddSlot(H + 1, 0).Padding(0, 0, 0, 4)
+			[SNew(SBox).WidthOverride(25).HAlign(HAlign_Center)[Text(Whole(H + 1), 12, H == Hole ? Gold : Soft, "Bold")]];
+		Table->AddSlot(H + 1, 1).HAlign(HAlign_Center)[Text(Whole(Game.Holes[H].Par), 12, Soft)];
+	}
+	for (int32 I = 0; I < Game.Sides.Num(); ++I)
+	{
+		const FOTGSide& Player = Game.Sides[I];
+		const FText Name = FText::FromString(Game.Single() ? FString(TEXT("Score")) : Player.Name);
+		Table->AddSlot(0, I + 2).Padding(0, 6, 4, 0)
+			[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(I == Side ? Gold : Ink).Text(Name).ToolTipText(Name)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds)];
+		for (int32 H = 0; H < Game.Holes.Num(); ++H)
+		{
+			const int32 Score = Player.Scores[H];
+			Table->AddSlot(H + 1, I + 2).HAlign(HAlign_Center).Padding(0, 6, 0, 0)
+				[Text(Score > 0 ? Whole(Score) : FString(TEXT("–")), 12, Score <= 0 ? Soft : Score < Game.Holes[H].Par ? Green : Ink, "Bold")];
+		}
+	}
+	Body->AddSlot().AutoHeight().Padding(0, 14, 0, 10)[Table];
+	Body->AddSlot().AutoHeight()[Text(FString::Printf(TEXT("Maximum %d strokes per hole"), Limit), 12, Soft)];
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "UI/Hud/SOTGCoach.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGBoatScoreTest, "OpenTeeGolf.UI.BoatScore",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -520,6 +625,76 @@ bool FOTGBoatScoreTest::RunTest(const FString&)
 		Refresh();
 		TestTrue(Kind + TEXT(" invalid shot"), Visible(Card.Get()).Contains(Game.Game.IsTwentyOne() ? TEXT("Miss") : TEXT("No score")));
 	}
+	// Driving range: changing clubs keeps the last shot's club and updates the history.
+	Shots.Last().CarryYd = 120;
+	Shots.Last().OfflineYd = -4;
+	Shots.Last().Club = TEXT("GW");
+	Card->Show(Shots, TEXT("8i"), TEXT("8 Iron"));
+	Toggle.Reset();
+	const FString Range = Visible(Card.Get());
+	TestTrue(TEXT("Range summary"), Range.Contains(TEXT("Carry")) && Range.Contains(TEXT("Total")) && Range.Contains(TEXT("Offline")) && Range.Contains(TEXT("Gap Wedge")));
+	TestFalse(TEXT("No launch data until expanded"), Range.Contains(TEXT("Launch")));
+	if (!TestTrue(TEXT("Range Details"), Toggle.IsValid())) return false;
+	Press();
+	TestTrue(TEXT("Range details show shot and club"), Visible(Card.Get()).Contains(TEXT("Launch")) && Visible(Card.Get()).Contains(TEXT("8 Iron")));
+	Card->Show(Shots, TEXT("GW"), TEXT("Gap Wedge"));
+	TestTrue(TEXT("Club history updates while open"), Visible(Card.Get()).Contains(TEXT("Avg")));
+	const TSharedRef<SWidget> Coach = Text(TEXT("Coach feedback"), 12, Ink);
+	Card->Show(Shots, TEXT("GW"), TEXT("Gap Wedge"), nullptr, Coach, true);
+	TestEqual(TEXT("Coach withholds numbers"), Visible(Card.Get()), FString(TEXT("Coach feedback")));
+	Card->Show(Shots, TEXT("GW"), TEXT("Gap Wedge"), nullptr, Coach);
+	Visible(Card.Get());
+	Press();
+	TestTrue(TEXT("Coach remains visible"), Visible(Card.Get()).Contains(TEXT("Coach feedback")));
+	FOTGCoachView View;
+	View.Mode = TEXT("coach");
+	View.bHasLast = true;
+	View.Answer = TEXT("Live answer");
+	View.Headline = TEXT("Swing analysis");
+	TSharedPtr<SWidget> Analysis;
+	const TSharedRef<SWidget> Feedback = otg::coachui::Make(View, Analysis);
+	Card->Show(Shots, TEXT("GW"), TEXT("Gap Wedge"), nullptr, Feedback, false, Analysis);
+	const FString Closed = Visible(Card.Get());
+	TestTrue(TEXT("Direct coach answers remain visible"), Closed.Contains(TEXT("Live answer")));
+	TestFalse(TEXT("Swing report starts closed"), Closed.Contains(TEXT("Swing analysis")));
+	Press();
+	const FString Report = Visible(Card.Get());
+	TestTrue(TEXT("Details offers analysis and history"), Report.Contains(TEXT("Swing analysis")) && Report.Contains(TEXT("Avg")));
+	Press();
+	Card->Show({}, TEXT("GW"), TEXT("Gap Wedge"));
+	TestFalse(TEXT("Empty range resets last shot"), Visible(Card.Get()).Contains(TEXT("Last shot")));
+
+	TArray<FOTGHoleInfo> Holes;
+	Holes.Init({ 3, 0 }, 9);
+	FOTGGamePlayer Alex, Sam;
+	Alex.Name = TEXT("Alex");
+	Sam.Name = TEXT("Sam");
+	Alex.Colour = Gold;
+	Sam.Colour = Green;
+	FOTGGame Mini({ Alex }, TEXT("stroke"), false, Holes);
+	Mini.Sides[0].Scores[0] = 2;
+	Card->ShowMini(Mini, 0, 1, 1, 6, {}, {});
+	Toggle.Reset();
+	const FString Live = Visible(Card.Get());
+	TestTrue(TEXT("Live stroke counts only toward total"), Live.Contains(TEXT("This hole1Total3To par-1")) && Live.Contains(TEXT("1/9 holes")));
+	TestFalse(TEXT("Hole history starts closed"), Live.Contains(TEXT("Maximum")));
+	if (!TestTrue(TEXT("Putt-putt Details"), Toggle.IsValid())) return false;
+	Press();
+	Mini.Sides[0].Scores[1] = 4;
+	Card->ShowMini(Mini, 0, 1, 4, 6, {}, {});
+	const FString Posted = Visible(Card.Get());
+	TestTrue(TEXT("Posted score replaces live strokes"), Posted.Contains(TEXT("This hole4Total6To parE")) && Posted.Contains(TEXT("2/9 holes")));
+	TestTrue(TEXT("Hole history remains open"), Posted.Contains(TEXT("Maximum 6 strokes")) && Posted.Contains(TEXT("Score24")));
+	Press();
+	FOTGGame Together({ Alex, Sam }, TEXT("stroke"), false, Holes);
+	Together.Sides[0].Scores[0] = 3;
+	Together.Sides[1].Scores[0] = 2;
+	FString Note;
+	const TArray<FOTGStanding> Rows = Together.Standings(Note);
+	Card->ShowMini(Together, 0, 1, 2, 6, Rows, Note);
+	const FString Players = Visible(Card.Get());
+	TestTrue(TEXT("Putt-putt preserves standings"), Players.Contains(TEXT("Sam")) && Players.Find(TEXT("Sam")) < Players.Find(TEXT("Alex")));
+	TestTrue(TEXT("Putt-putt shows active strokes"), Players.Contains(TEXT("This hole2 strokes")));
 	return true;
 }
 #endif

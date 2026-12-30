@@ -84,9 +84,13 @@ int32 SOTGFacePath::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
 	return Layer + 5;
 }
 
-TSharedRef<SWidget> otg::coachui::Make(const FOTGCoachView& V)
+TSharedRef<SWidget> otg::coachui::Make(const FOTGCoachView& V, TSharedPtr<SWidget>& Analysis)
 {
-	TSharedRef<SVerticalBox> B = SNew(SVerticalBox);
+	// Keep instructions and direct answers on screen. Charts and supporting numbers go under Details.
+	TSharedRef<SVerticalBox> Live = SNew(SVerticalBox);
+	TSharedRef<SVerticalBox> Report = SNew(SVerticalBox);
+	Analysis = Report;
+	TSharedRef<SVerticalBox> B = Report;
 	auto Para = [&B](const FString& S, int32 Size, const FLinearColor& C, float Top = 2, const char* Weight = "Regular") {
 		if (S.IsEmpty()) return;
 		B->AddSlot().AutoHeight().Padding(0, Top, 0, 0)[SNew(STextBlock).Text(FText::FromString(S)).Font(Font(Size, Weight)).ColorAndOpacity(C).WrapTextAt(W)];
@@ -113,15 +117,16 @@ TSharedRef<SWidget> otg::coachui::Make(const FOTGCoachView& V)
 				.Text(FText::FromString(TEXT("Start across, curve right up / left down. Green: where they should land.")))]]
 		];
 	}
-	else if (V.bHideNumbers) Para(TEXT("Numbers held back till the set's done: feel it, and watch the ball."), 12, Soft, 4);
 
 	// the priority
-	Para(V.Headline, 14, Gold, 8, "Bold");
+	if (V.Mode != TEXT("test")) Para(V.Headline, 14, Gold, 8, "Bold");
 	if (V.Mode == TEXT("coach")) { Para(V.Seen, 12, Ink); Para(V.Why, 12, Soft); }
-	if (!V.Cue.IsEmpty()) Para(TEXT("Feel: ") + V.Cue, 12, Green, 4);
 	Para(V.Measure, 11, Soft, 2);
 	Para(V.Note, 11, Soft, 2);
 
+	B = Live;
+	if (V.bHideNumbers) Para(TEXT("Shot numbers hidden for this drill step."), 12, Soft, 4);
+	if (!V.Cue.IsEmpty()) Para(V.Cue, 12, Green, 6);
 	// a drill
 	if (V.Mode == TEXT("drill") && !V.DrillName.IsEmpty())
 	{
@@ -146,6 +151,7 @@ TSharedRef<SWidget> otg::coachui::Make(const FOTGCoachView& V)
 	// the skills test
 	if (V.Mode == TEXT("test"))
 	{
+		Para(V.Headline, 14, Gold, 8, "Bold");
 		Para(FString::Printf(TEXT("Ball %d of %d  ·  %d points so far"), FMath::Min(V.TestBall + 1, V.TestOf), V.TestOf, V.TestPoints), 13, Ink, 8, "Bold");
 		Para(V.TestLine, 12, Soft);
 		if (V.PastTests.Num())
@@ -155,6 +161,8 @@ TSharedRef<SWidget> otg::coachui::Make(const FOTGCoachView& V)
 			Para(TEXT("Scores before: ") + FString::Join(P, TEXT("  ·  ")), 12, Soft, 4);
 		}
 	}
+	Para(V.Answer.IsEmpty() ? FString() : TEXT("Coach: ") + V.Answer, 12, Ink, 8);
+	B = Report;
 	// the camera
 	auto Frames = [&B](const TArray<TSharedPtr<FSlateBrush>>& F, const TCHAR* Label) {
 		if (F.Num() < 4) return;
@@ -171,8 +179,7 @@ TSharedRef<SWidget> otg::coachui::Make(const FOTGCoachView& V)
 		Frames(V.BestFrames, TEXT("Best today"));
 		if (V.Frames.Num() >= 4) Para(TEXT("address  ·  top  ·  impact  ·  finish"), 10, Soft, 1);
 	}
-	Para(V.Answer.IsEmpty() ? FString() : TEXT("Coach: ") + V.Answer, 12, Ink, 8);
 	Para(V.Trend, 11, Soft, 6);
 	Para(V.OnCourse, 11, Soft, 2);
-	return B;
+	return Live;
 }

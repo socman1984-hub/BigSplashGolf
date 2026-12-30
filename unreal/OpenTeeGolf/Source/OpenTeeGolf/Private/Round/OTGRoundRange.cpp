@@ -143,8 +143,13 @@ void FOTGRoundRangeMode::NewBall()
 // The range panel, and a gold mark where each of the last ten shots with this club stopped
 void FOTGRoundRangeMode::UpdateRange()
 {
-	if (RangePanel) RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr,
-		Game ? nullptr : Round->Coach.Panel(), !Game && Round->Coach.HideNumbers());
+	if (RangePanel)
+	{
+		TSharedPtr<SWidget> Analysis;
+		const TSharedPtr<SWidget> Feedback = Game ? nullptr : Round->Coach.Panel(Analysis);
+		RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr,
+			Feedback, !Game && Round->Coach.HideNumbers(), Analysis);
+	}
 	if (!RangeDots) return;
 	RangeDots->ClearInstances();
 	if (Game) return;   // (a game: its rings or marks instead)

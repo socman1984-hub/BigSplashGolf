@@ -14,6 +14,7 @@
 class STextBlock;
 class SOTGMinimap;
 class SOTGWind;
+class SOTGRangePanel;
 class SOTGShotPanel;
 class SOTGWeatherPanel;
 class SOTGCourseDesigner;
@@ -125,6 +126,7 @@ public:
 	bool IsShotSettingsShown() const;
 	void SetStatus(const FString& Text, bool bReady);
 	void SetStandings(const FString& Title, const TArray<FOTGStanding>& Rows, const FString& Summary);
+	void SetMiniScore(const FOTGGame& Game, int32 Side, int32 Hole, int32 Strokes, int32 Limit);
 	// Players together: everyone in order of play, top left under the hole, whoever is hitting ringed.
 	// OnPick set: each name a button - a click makes it that player's turn (taking turns)
 	struct FPlayerRow { FString Name, Note; FLinearColor Colour; bool bUp = false; };
@@ -182,6 +184,7 @@ private:
 	TSharedPtr<STextBlock> Info1, Info2, ClubText, Shot1, Shot2, Status, BannerTitle, BannerSmall, ToastText, Keys;
 	TSharedPtr<SBorder> BannerBox, ToastBox, ShotBox, StandBox;
 	TSharedPtr<SVerticalBox> StandList, PlayerList;
+	TSharedPtr<SOTGRangePanel> MiniScore;
 	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox, ChoiceSlot, VoteSlot;
 	TSharedPtr<SOverlay> PlayLayer;
 	TSharedPtr<SWidget> MenuButton;

@@ -474,7 +474,7 @@ struct FOTGRoundCoach
 	void Tick(float Dt);
 	void Stop();                         // (the range left: the session kept)
 	void UpdateBar();
-	TSharedPtr<class SWidget> Panel();   // (its part of the range panel: null when off)
+	TSharedPtr<class SWidget> Panel(TSharedPtr<class SWidget>& Analysis); // live feedback and expandable analysis
 	bool HideNumbers() const;            // (the last shot's numbers held back for the set)
 	TSharedRef<class FJsonObject> Situation();   // (what Claude is told: the coach's numbers)
 	void Explain();                      // (the bar's Ask the coach)

@@ -560,7 +560,9 @@ void FOTGRoundHud::UpdateHudInfo()
 		}
 		Round->Hud->SetPlayers(Rows, Pick, Round->Turns.UpNext());
 	}
-	if (!Round->Turns.Game->Single())
+	if (Round->bMini)
+		Round->Hud->SetMiniScore(*Round->Turns.Game, Round->Turns.SideIdx, Round->HoleIndex, Round->Strokes, Round->MaxStrokes());
+	else if (!Round->Turns.Game->Single())
 	{
 		FString Summary;
 		Round->Hud->SetStandings(Round->Turns.Game->F.Name, Round->Turns.Game->Standings(Summary), Summary);

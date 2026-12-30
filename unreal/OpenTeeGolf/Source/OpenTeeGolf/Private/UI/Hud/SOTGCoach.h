@@ -64,5 +64,5 @@ private:
 
 namespace otg::coachui
 {
-	TSharedRef<SWidget> Make(const FOTGCoachView& V);
+	TSharedRef<SWidget> Make(const FOTGCoachView& V, TSharedPtr<SWidget>& Analysis);
 }

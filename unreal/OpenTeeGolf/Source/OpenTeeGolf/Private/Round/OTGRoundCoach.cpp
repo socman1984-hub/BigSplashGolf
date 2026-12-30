@@ -537,8 +537,9 @@ bool FOTGRoundCoach::HideNumbers() const
 	return Marks.Num() % Every != 0;
 }
 
-TSharedPtr<SWidget> FOTGRoundCoach::Panel()
+TSharedPtr<SWidget> FOTGRoundCoach::Panel(TSharedPtr<SWidget>& Analysis)
 {
+	Analysis.Reset();
 	AOTGRound* R = Round;
 	if (!On() || !R || R->RangeMode.Game) return nullptr;
 	const FString Club = R->Club;
@@ -635,7 +636,7 @@ TSharedPtr<SWidget> FOTGRoundCoach::Panel()
 		}
 	}
 	V.OnCourse = Course.Line(V.bLefty);
-	return otg::coachui::Make(V);
+	return otg::coachui::Make(V, Analysis);
 }
 
 // ------------------------------------------------------------------ Claude: what it's told
