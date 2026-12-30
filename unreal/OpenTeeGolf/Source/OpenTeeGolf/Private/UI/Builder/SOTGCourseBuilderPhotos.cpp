@@ -1,7 +1,7 @@
 // The course builder's aerial photo picker (see SOTGCourseBuilder.h): a built course's aerial
-// photos from every source, as the helper downloaded and scored them (lib/imagery.js: clarity -
+// photos from every source, as the helper scored them (lib/imagery.js: clarity -
 // haze and cloud - sharpness and natural colour), side by side, the one in use marked. A click on
-// another puts it in use (the helper keeps every source's photo, so nothing is downloaded again)
+// another puts it in use (the helper downloads it the first time it's picked, and keeps it)
 // and, for a course in the game, gets it ready for the game again so its photo.jpg is the new one.
 
 #include "UI/Builder/SOTGCourseBuilder.h"

@@ -846,8 +846,8 @@ async function runBuild(b, log) {
   // (grass colours chosen in the builder)
   if (b.surface === 'photo') { const cd0 = readCourseData(r.dataFile); cd0.Surface = 'photo'; fs.writeFileSync(r.dataFile, JSON.stringify(cd0, null, 1)); }
   ensurePhoto(path.dirname(r.dataFile), photoInfo(r.dataFile), { log: (m) => console.log(`[photo] ${m}`) });
-  // (the aerial photos: every source's downloaded and scored, the best in use - the course builder
-  // shows them all to pick another; if it fails here, they're downloaded when the course is opened)
+  // (the aerial photos: every source's scored, the best downloaded - the course builder shows
+  // them all to pick another; if it fails here, they're downloaded when the course is opened)
   log('', { step: 'imagery' });
   const id = path.basename(path.dirname(r.dataFile));
   try {

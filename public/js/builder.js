@@ -452,7 +452,7 @@ async function updateCourse(c) {
 }
 
 // ------------------------------------------------------------------ aerial photo
-// Every source's aerial photo of a course, downloaded and kept when it was built (lib/imagery.js),
+// Every source's aerial photo of a course, scored when it was built (lib/imagery.js),
 // side by side with its scores (clarity: haze and cloud; sharpness; natural colour), the one in
 // use marked; picking another puts it in use - the course's photo.jpg is made from it the next
 // time the course is put in the game. Returns how many sources there are.
