@@ -58,6 +58,10 @@ public:
 
 	// The windmill's sails, for a shot struck now
 	void AddMovers(otg::ShotOptions& O) const;
+	// A camera's place that sees the ball past the windmill and the tunnel (the level's cm): nearer over it
+	// if one stands between them. With the ball in one - or the camera still in there after it (Now: where
+	// it is) - low behind the ball, along the way through (bInside). True if it moved it
+	bool ClearView(const FVector& Ball, FVector& Eye, const FVector& Now, bool& bInside) const;
 
 private:
 	FVector W(double X, double Y, double Z) const;   // course metres to the level's cm

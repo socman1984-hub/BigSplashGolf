@@ -100,6 +100,7 @@ struct FOTGRoundCamera
 	bool Broadcast(const FVector& Ball, bool bPutt);
 	void ResetLens();
 	bool bBroadcast = false, bLow = false;
+	bool bInside = false;   // (the putt-putt: at a ball that stopped in the tunnel)
 	void ResetFlight();   // (a shot setting off, or a replay of one: from ShotFrom)
 	// Where to watch a ball come down from so the pin's in the picture with it, where it lands and where it
 	// stops: the turn round the ball from the way it flies, how far back and how high - worked out once for

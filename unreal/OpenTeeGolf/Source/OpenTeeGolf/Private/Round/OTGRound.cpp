@@ -1347,6 +1347,8 @@ void AOTGRound::Tick(float Dt)
 			const FVector Dh = FVector(Pw.X - Camera.ShotFrom.X, Pw.Y - Camera.ShotFrom.Y, 0).GetSafeNormal();
 			Camera.CamGoal = B - Dh * 330 + FVector(0, 0, 300);
 			Camera.CamSpeed = 2.f;
+			// (the windmill or the tunnel: through it after the ball, or over it, quicker)
+			if (const AOTGMiniGolf* M = AOTGMiniGolf::In(GetWorld()); M && M->ClearView(B, Camera.CamGoal, Camera.CamPos, Camera.bInside)) Camera.CamSpeed = Camera.bInside ? 7.f : 5.f;
 			Camera.CamLook = Camera.CamLookNow = Camera.EaseLook(B);
 		}
 		else if (bPutt)

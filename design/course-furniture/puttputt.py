@@ -114,6 +114,7 @@ def mill():
     rbox('timber', (.05, .30, .46), (-.70, 0, .86), (0, .20, 0), .008); rbox('white', (.045, .36, .51), (-.690, 0, .87), (0, .20, 0), .006); lathe('bronze', [(.012, 0), (.012, .02), (0, .022)], at((-.735, .10, .85), (0, -math.pi / 2, 0)), 10)
     rbox('timber', (.62, .15, .15), (.56, 0, .985), r=.015); rbox('shingle', (.60, .26, .030), (.54, .060, 1.085), (-.55, 0, 0), .006); rbox('shingle', (.60, .26, .030), (.54, -.060, 1.085), (.55, 0, 0), .006); tube('iron', [(.80, 0, .985), (.905, 0, .985)], .026, 14)      # the shaft's housing
     lathe('white', [(.555, 1.765), (.590, 1.775), (.590, 1.815), (.555, 1.825)], Matrix.Rotation(math.pi / 8, 4, 'Z') @ Matrix.Diagonal((1, .96, 1, 1)), 24)
+    lathe('shingle', [(.596 * math.cos(t * math.pi / 2) ** .80, 1.812 + .56 * math.sin(t * math.pi / 2)) for t in np.linspace(0, .97, 12)] + [(0, 2.37)], Matrix.Diagonal((1, .96, 1, 1)), 34)      # (under the shingles, so nothing shows between them)
     for j in range(11 if Q > .3 else 4):                                                                      # the cap, shingled
         m = 11 if Q > .3 else 4; f = lambda t: (.600 * math.cos(t * math.pi / 2) ** .80, 1.815 + .56 * math.sin(t * math.pi / 2) ** 1.0); (r0, z0), (r1, z1) = f(j / m), f(min(.985, (j + 1) / m)); k = seg(34 - j * 2, 10)
         for i in range(k):

@@ -214,6 +214,11 @@ void FOTGRoundCamera::AddressView(bool bSnap)
 		CamLook = FVector(CamGoal.X, CamGoal.Y, B.Z) + Face * (Back + Ahead);
 		AsideYaw = Face.Rotation().Yaw;
 	}
+	// (the putt-putt: the windmill or the tunnel in the way - the camera over it, looking down at the ball, or
+	// low behind a ball that stopped inside)
+	bInside = false;
+	if (Round->bMini)
+		if (const AOTGMiniGolf* M = AOTGMiniGolf::In(Round->GetWorld()); M && M->ClearView(B, CamGoal, B, bInside)) CamLook = B + D * (bInside ? 200 : 80);
 	CamSpeed = 2.5f;
 	OverviewLeft = 0;
 	OrbitCentre = B;
@@ -469,7 +474,7 @@ void FOTGRoundCamera::UpdateCamera(float Dt)
 	if (FMath::IsFinite(G))
 	{
 		// (a metre: lower, following the ball in, it skimmed the grass)
-		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + (bLow ? 32 : 100);
+		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + (bInside ? 15 : bLow ? 32 : 100);
 		if (CamPos.Z < MinZ) CamPos.Z = MinZ;
 	}
 	// (nor under the water: there's nothing to see down there)

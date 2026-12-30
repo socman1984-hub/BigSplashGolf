@@ -4,12 +4,19 @@
 
 void UOTGShotTracerComponent::Draw(const TArray<FVector>& Path, const FVector& Head, const FVector& CameraPos, float Fade)
 {
-	// The path so far, thinned to about a point a metre, as a ribbon facing the camera
+	// The path so far, thinned to about a point a metre and one wherever it turns (a putt off a board: a
+	// metre apart alone, the line cut the corner well short of it), as a ribbon facing the camera
 	Points.Reset();
-	for (const FVector& At : Path)
+	for (int32 i = 0; i < Path.Num(); i++)
 	{
-		const FVector W = At + FVector(0, 0, 2);
-		if (!Points.Num() || FVector::DistSquared(W, Points.Last()) > 100 * 100) Points.Add(W);
+		const FVector W = Path[i] + FVector(0, 0, 2);
+		bool bKeep = !Points.Num() || FVector::DistSquared(W, Points.Last()) > 100 * 100;
+		if (!bKeep && i + 1 < Path.Num())
+		{
+			const FVector In = (W - Points.Last()).GetSafeNormal(), Out = (Path[i + 1] - Path[i]).GetSafeNormal();
+			bKeep = !In.IsZero() && !Out.IsZero() && (In | Out) < 0.985;   // (10 degrees)
+		}
+		if (bKeep) Points.Add(W);
 	}
 	Points.Add(Head + FVector(0, 0, 2));
 	Build(CameraPos, Fade);
