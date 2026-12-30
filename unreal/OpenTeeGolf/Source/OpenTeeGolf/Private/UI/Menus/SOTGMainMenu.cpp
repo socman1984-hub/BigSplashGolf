@@ -1413,7 +1413,7 @@ TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 {
 	if (!Info || Info->ExportDir.IsEmpty()) return SNullWidget::NullWidget;
 	const bool bEditor = otg::addons::On(TEXT("editor"));
-	const bool bHome = bModern && Page == EPage::Play && PlayView == EPlayView::Home;   // (there it's a button, and says so when the add-on is off)
+	const bool bHome = bModern && Page == EPage::Play && PlayView == EPlayView::Home;
 	if (Net() && Net()->InSession()) return !bEditor ? SNullWidget::NullWidget : Para(TEXT("Editing is off while you're in an online game"), 12, Dim);
 	UGameInstance* G = GameInstance();
 	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
@@ -1424,13 +1424,14 @@ TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 		// its trees, grass and looks are kept)
 		const bool bQueued = H->ActiveFor(Id) != nullptr;
 		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[bHome ? StaticCastSharedRef<SWidget>(Button(TEXT("Edit this course"), [this, Id, bEditor]() { if (bEditor) OpenEditor(Id); else AskForAddOn(TEXT("editor")); }, 14))
-				: bEditor ? StaticCastSharedRef<SWidget>(Ghost(TEXT("Edit this course"), [this, Id]() { OpenEditor(Id); }, 13)) : SNullWidget::NullWidget]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(bEditor || bHome ? 8 : 0, 0, 0, 0).VAlign(VAlign_Center)
+			+ SHorizontalBox::Slot().AutoWidth()[bHome || bEditor ? CourseTool(ECourseTool::Edit, [this, Id, bEditor]() {
+				if (bEditor) OpenEditor(Id); else AskForAddOn(TEXT("editor"));
+			}) : SNullWidget::NullWidget]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(!bHome && bEditor ? 8 : 0, 0, 0, 0).VAlign(VAlign_Center)
 			[
 				bQueued ? StaticCastSharedRef<SWidget>(Para(TEXT("Updating (see the Course builder)"), 12, Dim))
 					: StaticCastSharedRef<SWidget>(SNew(SBox).ToolTipText(FText::FromString(TEXT("Fetch its OpenStreetMap data, heights and photos again, then put it in the game again. Your trees, grass and looks are kept.")))
-						[Ghost(TEXT("Update its map data"), [this, Id]() { if (UGameInstance* G2 = GameInstance()) if (UOTGHelperSubsystem* H2 = G2->GetSubsystem<UOTGHelperSubsystem>()) H2->Update(Id); Rebuild(); }, 13)])
+						[CourseTool(ECourseTool::Update, [this, Id]() { if (UGameInstance* G2 = GameInstance()) if (UOTGHelperSubsystem* H2 = G2->GetSubsystem<UOTGHelperSubsystem>()) H2->Update(Id); Rebuild(); })])
 			];
 	}
 	if (!bEditor) return SNullWidget::NullWidget;

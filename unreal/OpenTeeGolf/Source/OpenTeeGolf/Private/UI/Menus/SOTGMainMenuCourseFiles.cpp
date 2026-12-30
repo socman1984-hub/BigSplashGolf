@@ -339,7 +339,6 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 	}
 	const FString NoShare = WhyNoShare(I);
 	const bool bHome = bModern && Page == EPage::Play && PlayView == EPlayView::Home;
-	auto ShareButton = [bHome](const TCHAR* Label, TFunction<void()> Do, int32 Size) -> TSharedRef<SWidget> { return bHome ? StaticCastSharedRef<SWidget>(Button(Label, Do, 14)) : StaticCastSharedRef<SWidget>(Ghost(Label, Do, Size)); };
 	V->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
@@ -348,14 +347,17 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 			SNew(SBox).IsEnabled(NoShare.IsEmpty()).ToolTipText(FText::FromString(NoShare.IsEmpty()
 				? FString(TEXT("Save it as one small file (its design, shapes, trees and settings - not the downloads) to send to a friend. They load it with Load a shared course; their game downloads the map data, heights and photos itself. If you built it with your own lidar, those heights go with it."))
 				: NoShare))
-			[ShareButton(SharedLib() ? TEXT("Share with a friend") : TEXT("Share this course"), [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend.%s"), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0, *Why) : Why; Rebuild(); }, 13)]
+			[CourseTool(ECourseTool::Share, [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend.%s"), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0, *Why) : Why; Rebuild(); })]
 		]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(SharedLib() ? 8 : 0, 0, 0, 0)[ShareAllTool(I)]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)
-		[Ghost(TEXT("Delete…"), [this, I]() { ConfirmDelete = I.Id; CourseFileNote.Empty(); Rebuild(); }, 13)]
+		+ SHorizontalBox::Slot().AutoWidth()[ShareAllTool(I)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4,0)
+		[bHome ? StaticCastSharedRef<SWidget>(SNew(SBox).WidthOverride(1).HeightOverride(20)
+			[Box(SNullWidget::NullWidget,FMargin(0),FLinearColor(1,1,1,.18f))]) : SNullWidget::NullWidget]
+		+ SHorizontalBox::Slot().AutoWidth()
+		[CourseTool(ECourseTool::Delete, [this, I]() { ConfirmDelete = I.Id; CourseFileNote.Empty(); Rebuild(); })]
 	];
 	if (!bHome) V->AddSlot().AutoHeight().Padding(10, 0, 0, 0)[CameFromLine(I, 4)];
-	if (!CourseFileNote.IsEmpty()) V->AddSlot().AutoHeight().Padding(10, 4, 0, 0)[Para(CourseFileNote, 12, Dim)];
+	if (!bHome && !CourseFileNote.IsEmpty()) V->AddSlot().AutoHeight().Padding(10, 4, 0, 0)[Para(CourseFileNote, 12, Dim)];
 	return V;
 }
 

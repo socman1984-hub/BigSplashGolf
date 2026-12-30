@@ -3,6 +3,7 @@
 #include "App/OTGNetSubsystem.h"
 #include "UI/Menus/SOTGMenuStyle.h"
 #include "App/OTGAddOns.h"
+#include "Brushes/SlateImageBrush.h"
 
 using namespace otg::menu;
 
@@ -187,6 +188,35 @@ TSharedRef<SWidget> SOTGMainMenu::Navigation()
 		[SNew(SBox).MinDesiredWidth(1520).HeightOverride(70)[Bar]]];
 }
 
+TSharedRef<SWidget> SOTGMainMenu::CourseTool(ECourseTool Tool, TFunction<void()> OnClick)
+{
+	struct FTool
+	{
+		const TCHAR* Label;
+		FSlateVectorImageBrush Icon;
+	};
+	static const FString Art = FPaths::ProjectDir() / TEXT("MenuArt/Course");
+	static const FTool Tools[] = {
+		{ TEXT("Edit this course"),    { Art / TEXT("Edit.svg"),   FVector2D(18,18) } },
+		{ TEXT("Update its map data"), { Art / TEXT("Update.svg"), FVector2D(18,18) } },
+		{ TEXT("Share this course"),   { Art / TEXT("Share.svg"),  FVector2D(18,18) } },
+		{ TEXT("Delete…"),             { Art / TEXT("Delete.svg"), FVector2D(18,18) } }
+	};
+	const FTool& Item = Tools[static_cast<int32>(Tool)];
+	const TCHAR* Label = Tool == ECourseTool::Share && SharedLib() ? TEXT("Share with a friend") : Item.Label;
+	if (!bModern || Page != EPage::Play || PlayView != EPlayView::Home)
+		return Ghost(Label, MoveTemp(OnClick), 13);
+
+	const FLinearColor Colour = Tool == ECourseTool::Delete ? Warn : otg::menu::Mist;
+	return SNew(SButton).ButtonStyle(&TabStyle()).ContentPadding(FMargin(14,10)).VAlign(VAlign_Center)
+		.OnClicked_Lambda([Fn = MoveTemp(OnClick)]() { Fn(); return FReply::Handled(); })
+		[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[SNew(SImage).Image(&Item.Icon).ColorAndOpacity(Colour)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,0,0)
+				[Text(Label,14,Colour,"Bold")]];
+}
+
 TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCourseData* Course, int32 Par, double LengthM,
 	const TSharedRef<SWidget>& Browser, const TSharedRef<SWidget>& StartBar)
 {
@@ -272,7 +302,7 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 	Add(Quick);
 	Add(Action(Switch,Toggle));
 	Add(Action(Like,Favorite));
-	if (PageOn(EPage::Online)) Add(Ghost(TEXT("Online"),[this]() { GoToPage(EPage::Online); },15));
+	if (PageOn(EPage::Online)) Add(Action(TEXT("Online"),[this]() { GoToPage(EPage::Online); }));
 
 	// Use a stable recent-first order so selecting a card never moves it to the front.
 	TArray<int32> Recent;
@@ -310,18 +340,39 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,7)[Title(Name,76,123)]
 		+ SVerticalBox::Slot().AutoHeight()[Text(Stats,17,Ink,"Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,32,0,0)[Buttons];
-	// Editing the course, sharing it, and what others have shared
-	auto Tools = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8,8));
-	if (ConfirmDelete != Id) Tools->AddSlot()[EditLink(&Info)];
-	Tools->AddSlot()[CourseFileRow(&Info)];
-	if (ConfirmDelete != Id && !(Net() && Net()->InSession()))
+	const bool InSession = Net() && Net()->InSession();
+	if (ConfirmDelete == Id)
+		Hero->AddSlot().AutoHeight().Padding(0,20,0,0)[CourseFileRow(&Info)];
+	else if (!Info.ExportDir.IsEmpty())
 	{
-		Tools->AddSlot()[Button(TEXT("Load a shared course"),[this]() { bShowLoadShared = true; OpenPlay(EPlayView::Library); },14)];
-		if (PageOn(EPage::Mods)) Tools->AddSlot()[Button(TEXT("Mods"),[this]() { GoToPage(EPage::Mods); },14)];
-		if (SharedLib()) Tools->AddSlot()[MySharedLink(14)];
+		if (InSession)
+			Hero->AddSlot().AutoHeight().Padding(0,16,0,0)[EditLink(&Info)];
+		else
+		{
+			static const FSlateRoundedBoxBrush Tray(FLinearColor(.007f,.018f,.013f,.76f), 10.f, FLinearColor(1,1,1,.13f), 1.f);
+			Hero->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0,20,0,0)
+			[SNew(SBorder).BorderImage(&Tray).Padding(4)
+				[SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[EditLink(&Info)]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[CourseFileRow(&Info)]]];
+			Hero->AddSlot().AutoHeight()[CameFromLine(Info, 10)];
+			if (!CourseFileNote.IsEmpty())
+				Hero->AddSlot().AutoHeight().Padding(0,8,0,0)[Para(CourseFileNote,13,Mist)];
+		}
 	}
-	Hero->AddSlot().AutoHeight().Padding(0,16,0,0)[Tools];
-	if (ConfirmDelete != Id) Hero->AddSlot().AutoHeight()[CameFromLine(Info, 10)];
+
+	// Actions for the whole collection stay with the course strip.
+	auto LibraryLinks = SNew(SHorizontalBox);
+	if (ConfirmDelete != Id && !InSession)
+	{
+		if (PageOn(EPage::Mods))
+			LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,12,0)
+				[Ghost(TEXT("Mods"),[this]() { GoToPage(EPage::Mods); },15)];
+		LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,12,0)
+			[Ghost(TEXT("Load a shared course"),[this]() { bShowLoadShared = true; OpenPlay(EPlayView::Library); },15)];
+		LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,SharedLib() ? 12 : 0,0)[MySharedLink(15)];
+	}
+	LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center)[Ghost(TEXT("Course library"),Browse,17)];
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(24,0)[UnfinishedCard()]
 		+ SVerticalBox::Slot().FillHeight(1).Padding(24,10)
@@ -329,7 +380,7 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 			[SNew(SBox).WidthOverride(990)[Hero]]]
 		+ SVerticalBox::Slot().AutoHeight().Padding(24,0,24,6)[Credit]
 		+ SVerticalBox::Slot().AutoHeight().Padding(24,0)
-		[CardStrip(TEXT("Your courses"), TEXT("courses"), CoursesPage, Total, Ghost(TEXT("Course library"),Browse,17), MoveTemp(CourseCard))];
+		[CardStrip(TEXT("Your courses"), TEXT("courses"), CoursesPage, Total, LibraryLinks, MoveTemp(CourseCard))];
 }
 
 TSharedRef<SWidget> SOTGMainMenu::PracticeHome()
