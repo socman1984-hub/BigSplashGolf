@@ -387,6 +387,26 @@ void AOTGPlayerController::StickTest(float Dt)
 		{ TEXT("over"), 1, 2.0, 0.11, 0, true }, { TEXT("letgo"), 1, 0.8, 0.05, 0, false },
 	};
 	StickTestT += Dt;
+	// (-stickchip: on a course, two chips of 10 yards: the meter opened with X and swung with the stick, then with X alone)
+	static const bool bChip = FParse::Param(FCommandLine::Get(), TEXT("stickchip"));
+	if (bChip)
+	{
+		static int32 Do = 0;
+		static double From = 0;
+		const double In = StickTestT - From;
+		auto Next = [&]() { Do++; From = StickTestT; };
+		auto Say = [&](const TCHAR* What) { UE_LOG(LogOTGGame, Display, TEXT("stickchip: %s: %s, %.1f s, meter stage %d at %.3f, stick %d at %.3f, tick %.3f"), What, *R->ClubNow(), In, R->Swing.Stage, R->Swing.Marker, R->Stick.bOn ? 1 : 0, R->Stick.Marker, R->SwingTarget()); };
+		if (Do == 0 || Do == 5) { Move(0, 0); if (R->MaySwing(false)) { R->DropNearPin(10); if (R->ClubNow() == TEXT("PT")) R->ChangeClub(1); Next(); } }   // (the putter, on a green that size: a wedge)
+		else if ((Do == 1 || Do == 6) && In > 2) { Press(FGamepadKeyNames::FaceButtonLeft); Next(); }
+		else if (Do == 2 && In > 2) { Say(TEXT("opened")); Shot(TEXT("chip_open")); Next(); }
+		else if (Do == 3 && In > 1) { Move(0, -1); if (R->Stick.bOn && R->Stick.Marker >= R->Stick.Target) { Say(TEXT("stick at the tick")); Next(); } }
+		else if (Do == 4) { Move(0, FMath::Min(1.0, In / 0.11 - 1)); if (In > 0.6) { Say(TEXT("stick through")); Next(); } }
+		else if (Do == 7 && In > 2) { Say(TEXT("opened again")); Press(FGamepadKeyNames::FaceButtonLeft); Next(); }
+		else if (Do == 8 && R->Swing.Marker >= R->Swing.Target) { Say(TEXT("bar at the tick")); Press(FGamepadKeyNames::FaceButtonLeft); Next(); }
+		else if (Do == 9 && R->Swing.Marker <= 0.01) { Say(TEXT("back at the line")); Press(FGamepadKeyNames::FaceButtonLeft); Next(); }
+		else if (Do == 10 && In > 2) { Say(TEXT("struck")); Next(); FPlatformMisc::RequestExit(false, TEXT("stickchip")); }
+		return;
+	}
 	// (-stickbuttons: just the buttons. -stickputt: on a course, two putts from near the pin, then the buttons)
 	static const bool bButtons = FParse::Param(FCommandLine::Get(), TEXT("stickbuttons")), bPutt = FParse::Param(FCommandLine::Get(), TEXT("stickputt"));
 	static bool bDropped = false;

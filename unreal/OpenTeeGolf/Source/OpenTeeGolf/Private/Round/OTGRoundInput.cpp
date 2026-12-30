@@ -171,13 +171,14 @@ void AOTGRound::SwingKey()
 		if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
 		if (Phase != EPhase::Ready) return;
 		Swing = FSwingMeter();
-		Swing.Stage = 1;
+		Swing.Stage = 3;
 		Swing.Target = SwingTarget();
 		return;
 	}
+	if (Swing.Stage == 3) { Swing.Stage = 1; return; }   // (seen: the bar starts)
 	if (Swing.Stage == 1)
 	{
-		if (Swing.Marker < 0.05) return;   // (a double press: not a swing yet)
+		if (Swing.Marker < FMath::Min(0.05, Swing.Target * 0.5)) return;   // (a double press: not a swing yet)
 		Swing.Power = Swing.Marker;
 		Swing.Stage = 2;
 		return;
@@ -227,7 +228,7 @@ void AOTGRound::TickSwing(float Dt)
 		static int32 Step = 0;
 		static double At = -1;
 		auto Shot = [this](const TCHAR* Name) { if (GEngine) GEngine->Exec(GetWorld(), *FString::Printf(TEXT("OTG.Shot swing_%s"), Name)); };
-		if (Step == 0 && Phase == EPhase::Ready && RoundTime > 8 && !Flyover.bOn) { SwingKey(); if (Swing.Stage == 1) Step = 1; }
+		if (Step == 0 && Phase == EPhase::Ready && RoundTime > 8 && !Flyover.bOn) { SwingKey(); SwingKey(); if (Swing.Stage == 1) Step = 1; }
 		else if (Step == 1 && Swing.Stage == 1 && Swing.Marker >= 0.5 && At < 0) { Shot(TEXT("power")); At = RoundTime; }
 		else if (Step == 1 && Swing.Stage == 1 && Swing.Marker >= 0.9) { SwingKey(); Step = 2; At = -1; }
 		else if (Step == 2 && Swing.Stage == 2 && Swing.Marker <= 0.45 && At < 0) { Shot(TEXT("strike")); At = RoundTime; }
@@ -245,9 +246,19 @@ void AOTGRound::TickSwing(float Dt)
 		if (Hud) Hud->SetSwingMeter(false, 0, -1, -1, 2, FString());
 		return;
 	}
+	if (Stick.bOn) return;   // (the stick swinging from the open meter: the bar is its own)
+	if (Swing.Stage == 3)
+	{
+		Swing.Target = SwingTarget();   // (the aim or the club changed meanwhile)
+		const FString Again = otg::keys::PadInUse() ? otg::keys::KeyName(otg::keys::Pad(TEXT("swing"))) : otg::keys::Names(TEXT("swing"));
+		if (Hud) Hud->SetSwingMeter(true, 0, -1, float(Swing.Target), 1, otg::keys::PadInUse()
+			? FString::Printf(TEXT("The gold tick is the power this shot needs. Pull the right stick back to swing, or press %s to start the bar"), *Again)
+			: FString::Printf(TEXT("The gold tick is the power this shot needs. Press %s to start the bar"), *Again));
+		return;
+	}
 	if (Swing.Stage == 1)
 	{
-		Swing.Marker += (Swing.bRising ? SwingRise : -SwingRise) * Dt;
+		Swing.Marker += (Swing.bRising ? SwingRise * SwingPace(Swing.Target, Swing.Marker) : -SwingRise) * Dt;
 		if (Swing.Marker >= SwingOver) { Swing.Marker = SwingOver; Swing.bRising = false; }
 		if (Swing.Marker <= 0 && !Swing.bRising)
 		{
@@ -258,7 +269,7 @@ void AOTGRound::TickSwing(float Dt)
 	}
 	else
 	{
-		Swing.Marker -= SwingFall * Dt;
+		Swing.Marker -= SwingFall * SwingPace(Swing.Power, 0) * Dt;   // (a short swing comes back as slowly as it went)
 		if (Swing.Marker <= SwingPast) { Swing.Marker = SwingPast; SwingKey(); return; }   // (never struck: as late as it gets)
 	}
 	if (Hud) Hud->SetSwingMeter(true, float(Swing.Marker), float(Swing.Power), float(Swing.Target), Swing.Stage,

@@ -135,7 +135,7 @@ public:
 	void Toast(const FString& Text, float Seconds);
 	// The swing meter (AOTGRound::SwingKey): the marker along the bar (-0.15 past the strike line .. 1.1
 	// an overswing), the power set (below 0: not yet), the power the shot needs (below 0: none), and
-	// which press is next (1 the power, 2 the strike)
+	// which press is next (1 the power - or, the marker standing at 0, the start - 2 the strike)
 	void SetSwingMeter(bool bShow, float Marker, float Power, float Target, int32 Stage, const FString& Hint);
 	void ShowScorecard(const FOTGCard& Card);
 	void HideScorecard();

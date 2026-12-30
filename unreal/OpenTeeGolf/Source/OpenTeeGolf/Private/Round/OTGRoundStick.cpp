@@ -8,6 +8,8 @@
 //   - its tempo: how long the push took to get there. Slow loses speed and leaves it right; rushed, a
 //     little speed and it goes left,
 //   - its path: the way the push went. Straight up flies straight; off to a side it starts and curves there.
+// For a short shot the bar rises more slowly (AOTGRound::SwingPace). With the swing meter's button pressed
+// first, the bar's there to look at before the stick is touched.
 // How far off either may be before it shows is the player's: otg::prefs::StickForgive. Letting go of the
 // stick instead drops the swing, with nothing hit.
 
@@ -52,7 +54,7 @@ void AOTGRound::StickSwing(double X, double Y, float Dt)
 	{
 		// (back to the middle between swings: one held back, or still forward from the last, starts nothing)
 		if (Pull < 0.2) Stick.bArmed = true;
-		if (!Stick.bArmed || Y > -StickStart || Swing.Stage != 0 || !MaySwing(false)) return;
+		if (!Stick.bArmed || Y > -StickStart || (Swing.Stage != 0 && Swing.Stage != 3) || !MaySwing(false)) return;
 		Replay.Stop();
 		if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
 		if (Phase != EPhase::Ready) return;
@@ -60,18 +62,18 @@ void AOTGRound::StickSwing(double X, double Y, float Dt)
 		Stick.bOn = true;
 		Stick.Target = SwingTarget();
 	}
-	if (Swing.Stage != 0 || !MaySwing(false)) { DropStick(); return; }
+	if ((Swing.Stage != 0 && Swing.Stage != 3) || !MaySwing(false)) { DropStick(); return; }
 
 	const double Step = FMath::Min(double(Dt), 0.05);   // (a hitch isn't a slow push)
 	Stick.T += Step;
 	// the bar, after the stick
 	const double Goal = Y > 0 ? 0.0 : Pull >= StickFull ? 1.1 : FMath::Clamp((Pull - 0.15) / (StickFull - 0.15), 0.0, 1.0);
-	if (Stick.Marker < Goal) Stick.Marker = FMath::Min(Goal, Stick.Marker + (Stick.Marker < 1 ? StickRise : StickOver) * Step);
+	if (Stick.Marker < Goal) Stick.Marker = FMath::Min(Goal, Stick.Marker + (Stick.Marker < 1 ? StickRise * SwingPace(Stick.Target, Stick.Marker) : StickOver) * Step);
 	else Stick.Marker = FMath::Max(Goal, Stick.Marker - StickEase * Step);
 	Stick.Past.Add({ Stick.T, X, Y, Stick.Marker });
 	while (Stick.Past.Num() > 2 && Stick.Past[0].T < Stick.T - StickKeep) Stick.Past.RemoveAt(0);
 
-	// let go: no swing
+	// let go: no swing (the meter, if its button opened it, stands there again)
 	Stick.Still = Pull < 0.2 ? Stick.Still + Step : 0.0;
 	if (Stick.Still > 0.2) { DropStick(); return; }
 
@@ -100,7 +102,8 @@ void AOTGRound::StickSwing(double X, double Y, float Dt)
 	const double Took = (When(Mid, 0.0) - When(FMath::Min(From + 1, Last), Top)) / FMath::Max(0.3, -Top);
 	const double Angle = FMath::RadiansToDegrees(FMath::Atan2(P[Last].X - P[From].X, FMath::Max(0.1, P[Last].Y - P[From].Y)));
 	DropStick();
-	if (Power < 0.05) return;
+	if (Power < 0.02) return;
+	Swing.Stage = 0;   // (the meter it swung from: done)
 
 	const FForgive F = ForgiveNow();
 	// (a slow computer sees fewer of the stick's places: that much more room)

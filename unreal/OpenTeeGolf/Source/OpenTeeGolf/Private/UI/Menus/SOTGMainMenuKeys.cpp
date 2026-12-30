@@ -146,7 +146,7 @@ TSharedRef<SWidget> SOTGMainMenu::KeysPage()
 	}
 	FSetCard Always;
 	Always.Wide(Para(TEXT("A click on the ground or the map aims. In the free view W A S D, Q / E and Space fly and the right mouse button looks round. Esc opens the menu whatever the menu's key is."), 13, Soft), FMargin(0, 4));
-	if (bPads) Always.Wide(Para(TEXT("On a gamepad the right stick swings: pull it back and push it through. The left stick aims. In the free view the left stick flies, the right one looks round and the D-pad goes up and down."), 13, Soft), FMargin(0, 4));
+	if (bPads) Always.Wide(Para(TEXT("On a gamepad the right stick swings: pull it back and push it through. Press the swing meter's button first to see the power you need. The left stick aims. In the free view the left stick flies, the right one looks round and the D-pad goes up and down."), 13, Soft), FMargin(0, 4));
 	FSetCard Round;
 	Round.Wide(Rows, FMargin(0));
 	return SetPage(SetHeader(TEXT("Key bindings"), TEXT("The keys used while you play. Click a key, then press the one you want there. Each action can have two") + FString(bPads ? TEXT(", and a gamepad button") : TEXT("")) + TEXT(". They take effect from the next round you start."),

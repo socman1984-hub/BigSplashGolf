@@ -57,17 +57,26 @@ public:
 	void AimBy(double Degrees);
 	void ChangeClub(int32 Step);       // +1 longer club, -1 shorter
 	void TestShot();                   // a shot for the club and distance, without a launch monitor
-	// The swing meter (X): a swing played on the keyboard, for a game without a launch monitor. Three
-	// presses: the first starts the bar rising, the second sets the power (a tick marks what the shot
-	// needs; past full is an overswing - a little more speed, much less forgiving), and the third, as the
+	// The swing meter (X): a swing played on the keyboard, for a game without a launch monitor. The first
+	// press opens it, standing still, so the power the shot needs can be seen first (Stage 3; the aim and the
+	// club can still be changed, and the gamepad's stick can swing from there). Then three more: one
+	// starts the bar rising (Stage 1), the next sets the power (Stage 2) (a tick marks what the shot
+	// needs; past full is an overswing - a little more speed, much less forgiving), and the last, as the
 	// marker comes back down, is the strike: on the line it flies straight, early it's pushed and
-	// sliced, late pulled and hooked. Let the bar run out before the second press and nothing's hit.
+	// sliced, late pulled and hooked. Let the bar run out before the power's set and nothing's hit.
 	void SwingKey();
 	void TickSwing(float Dt);
 	struct FSwingMeter { int32 Stage = 0; double Marker = 0, Power = -1, Target = -1; bool bRising = true; };
 	FSwingMeter Swing;
 	bool MaySwing(bool bSay);          // (the player's own turn, with nothing else on the screen; bSay: a toast says why not)
 	double SwingTarget() const;        // (the power the shot needs, on the bar)
+	// (the bar's share of its full speed: slower for a short shot, whose tick it would pass before anyone
+	// could react - at least 0.7 s up to it - and back to full speed once well past the tick)
+	static double SwingPace(double Target, double Marker)
+	{
+		const double Slow = FMath::Clamp(Target / 0.55, 0.05, 1.0);
+		return FMath::Lerp(Slow, 1.0, FMath::Clamp((Marker - Target * 1.5) / 0.2, 0.0, 1.0));
+	}
 	// (the ball struck: the power, how far off - 1 a full miss, + right - and the speed kept)
 	void StrikeSwing(double Power, double Miss, double Speed, const TCHAR* Source);
 	// The stick swing (OTGRoundStick.cpp): the gamepad's right stick pulled back and pushed through, given

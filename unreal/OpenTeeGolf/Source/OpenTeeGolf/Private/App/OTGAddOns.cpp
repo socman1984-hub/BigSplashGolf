@@ -115,7 +115,7 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 		{ TEXT("gamepad"), TEXT("Gamepad and stick swing"),
 			TEXT("Play with a gamepad: pull the right stick back and push it through to swing, with your power, tempo and path shaping the shot. The other buttons aim, change club and more: see Settings > Key bindings. How forgiving it is: Settings > Game > Playing. No launch monitor needed."),
 			{ TEXT("Play with a gamepad. You don't need a launch monitor."),
-				TEXT("Pull the right stick back, then push it through to swing."),
+				TEXT("Pull the right stick back, then push it through to swing. Press X first to see the power you need."),
 				TEXT("Your power, tempo and path shape the shot, and you choose how forgiving it is."),
 				TEXT("The other buttons aim, change club and more. The main menu still needs a mouse.") },
 			TEXT("In a round or on the range. Buttons are in Settings > Key bindings"), false },
