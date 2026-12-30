@@ -209,6 +209,18 @@ void OTGShareTestSet(UOTGCourseLibrary* L);
 #endif
 
 bool UOTGCourseLibrary::Available() { return !LibServer().IsEmpty(); }
+const FString& UOTGCourseLibrary::Server() { return LibServer(); }
+
+FString UOTGCourseLibrary::Tidy(const FString& S)
+{
+	FString Out;
+	for (const TCHAR C : S)
+	{
+		if (C == TEXT('\n') || C == TEXT('\t')) Out.AppendChar(TEXT(' '));
+		else if (C >= 32 && C != 127 && !(C >= 0x80 && C < 0xA0) && C != 0xAD && C != 0x61C && !(C >= 0x200B && C <= 0x200F && C != 0x200D) && !(C >= 0x2028 && C <= 0x202E) && !(C >= 0x2060 && C <= 0x206F) && C != 0xFEFF) Out.AppendChar(C);
+	}
+	return Out.TrimStartAndEnd();
+}
 
 void UOTGCourseLibrary::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -353,10 +365,19 @@ void UOTGCourseLibrary::LookAt(const FOTGCourseInfo& Info)
 	struct FAsked { FMod M; TArray<otg::modpack::FOffer> Offers; };
 	TArray<FAsked> Asked;
 	TMap<FString, FString> NameOf;
-	const TArray<otg::modpack::FOffer> Offers = otg::modpack::OffersForRound();
-	for (const otg::mods::FMod& M : otg::mods::All())
+	otg::mods::OnCourse(FString(), false);   // (whatever came with the course last played isn't in use here)
+	const TArray<otg::modpack::FOffer> Round = otg::modpack::OffersForRound();
+	// (one that came from the library: its mods came with it, and go on with it. One of the player's own by the same
+	// name isn't the one on the course)
+	const otg::coursefile::FCameFrom Came = otg::coursefile::ReadCameFrom(FPaths::Combine(H->SourcesDir(), Info.Id));
+	const TArray<otg::mods::FMod> With = Came.IsSet() ? otg::mods::InLibraryFor(Info.Id) : TArray<otg::mods::FMod>();
+	TArray<const otg::mods::FMod*> Each;
+	for (const otg::mods::FMod& M : With) Each.Add(&M);
+	for (const otg::mods::FMod& M : otg::mods::All()) if (otg::mods::On(M.Id) && !With.ContainsByPredicate([&](const otg::mods::FMod& X) { return X.Id == M.Id; })) Each.Add(&M);
+	for (int32 At = 0; At < Each.Num(); At++)
 	{
-		if (!otg::mods::On(M.Id)) continue;
+		const otg::mods::FMod& M = *Each[At];
+		const TArray<otg::modpack::FOffer> Offers = At < With.Num() ? otg::modpack::OffersIn(M) : Round;
 		for (const otg::mods::FThing& T : M.Things) NameOf.Add(M.Id + FPaths::GetCleanFilename(T.File), T.Name);
 		for (const bool bModels : { true, false })
 		{
@@ -381,8 +402,9 @@ void UOTGCourseLibrary::LookAt(const FOTGCourseInfo& Info)
 	TMap<FString, FString> PartOf;
 	for (const otg::mods::FPart& P : otg::mods::Parts()) PartOf.Add(P.Key, FString(P.Name).ToLower());
 	TWeakObjectPtr<UOTGCourseLibrary> Self(this);
-	Async(EAsyncExecution::ThreadPool, [Self, Run, Info, Src = FPaths::Combine(H->SourcesDir(), Info.Id), Asked = MoveTemp(Asked), NameOf, PartOf]() mutable {
+	Async(EAsyncExecution::ThreadPool, [Self, Run, Info, Src = FPaths::Combine(H->SourcesDir(), Info.Id), Asked = MoveTemp(Asked), NameOf, PartOf, Came]() mutable {
 		FLook L;
+		L.From = Came.By;
 		L.CourseId = Info.Id;
 		bool bEdited = false;
 		const TSharedPtr<FJsonObject> File = otg::coursefile::Make(Src, Info.ExportDir, Info.Id, Info.Name, Info.Location, Info.Holes, true);
@@ -418,18 +440,19 @@ void UOTGCourseLibrary::LookAt(const FOTGCourseInfo& Info)
 			}
 			for (const FString& T : Types) if (!Has.Contains(T)) L.Missing.Add(T);
 		}
-		AsyncTask(ENamedThreads::GameThread, [Self, Run, L = MoveTemp(L), bEdited]() mutable {
+		AsyncTask(ENamedThreads::GameThread, [Self, Run, L = MoveTemp(L), bEdited, Got = Came.Got]() mutable {
 			if (!Self.IsValid() || Self->LookRun != Run) return;
 			TArray<FString> Names;   // (asked here: the mods are the game thread's)
 			for (const FString& T : L.Missing) Names.AddUnique(otg::mods::ThingName(T).Replace(TEXT(" (mod missing)"), TEXT("")));
 			L.Missing = MoveTemp(Names);
 			Self->Looked = MoveTemp(L);
-			auto Done = [Self, Run, bEdited](int32 Kept) {
+			auto Done = [Self, Run, bEdited, Got](int32 Kept) {
 				if (!Self.IsValid() || Self->LookRun != Run) return;
 				FLook& X = Self->Looked;
 				// (Kept: how many changes since the first version here; less than none, there isn't one to compare with)
 				if (!X.Trees && !X.bOther && !X.Changed.Num() && !X.Mods.ContainsByPredicate([](const FMod& M) { return M.Models > 0; }) && (!bEdited || Kept == 0))
 					X.Problem = TEXT("You haven't changed anything on this course yet. Anyone can already build it like this themselves.");
+				if (Got && Kept == 0) X.Problem = FString::Printf(TEXT("This is %s's version as it came, and it's in the library already. Once you've changed something on it, you can share yours."), *X.From);
 				X.bReady = true;
 				Self->LookRev++;
 			};
@@ -437,12 +460,26 @@ void UOTGCourseLibrary::LookAt(const FOTGCourseInfo& Info)
 			if (!Self->Looked.Problem.IsEmpty() || !Help || !Help->Available()) { Done(-1); return; }
 			// What's different from the course as it was first kept here (lib/history.js), if it has been
 			const FString Path = TEXT("/api/courses/") + Self->Looked.CourseId + TEXT("/history");
-			Help->Get(Path, [Self, Run, Path, Done](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
+			Help->Get(Path, [Self, Run, Path, Done, Got](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
 				if (!Self.IsValid() || Self->LookRun != Run) return;
 				const TArray<TSharedPtr<FJsonValue>>* Vs = nullptr;
 				const TSharedPtr<FJsonObject>* O = nullptr;
 				if (Code != 200 || !J.IsValid() || !J->TryGetObject(O) || !(*O)->TryGetArrayField(TEXT("versions"), Vs) || !Vs->Num()) { Done(-1); return; }
-				Self->GetGameInstance()->GetSubsystem<UOTGHelperSubsystem>()->Get(Path + TEXT("/compare?b=now&a=") + LibText(Vs->Last()->AsObject(), TEXT("id")), [Self, Run, Done](int32 Code2, TSharedPtr<FJsonValue> J2, const FString&) {
+				// (one from the library: since it came, not since what it may have replaced. Newest first)
+				TSharedPtr<FJsonObject> Since = Vs->Last()->AsObject();
+				FDateTime When;
+				bool bCame = false;
+				for (int32 i = Vs->Num() - 1; Got && i >= 0; i--)
+				{
+					const TSharedPtr<FJsonObject> V = (*Vs)[i]->AsObject();
+					if (!FDateTime::ParseIso8601(*LibText(V, TEXT("at")), When) || When < LibTime(Got)) continue;
+					// (built: as it came. One before that is what its folder had while it was being built)
+					const bool bBuilt = LibText(V, TEXT("kind")) == TEXT("update");
+					if (!bCame || bBuilt) Since = V;
+					bCame = true;
+					if (bBuilt) break;
+				}
+				Self->GetGameInstance()->GetSubsystem<UOTGHelperSubsystem>()->Get(Path + TEXT("/compare?b=now&a=") + LibText(Since, TEXT("id")), [Self, Run, Done](int32 Code2, TSharedPtr<FJsonValue> J2, const FString&) {
 					if (!Self.IsValid() || Self->LookRun != Run) return;
 					const TArray<TSharedPtr<FJsonValue>>* Gs = nullptr;
 					const TSharedPtr<FJsonObject>* O2 = nullptr;
@@ -482,17 +519,7 @@ FString UOTGCourseLibrary::Wrong(const FString& InBy, const FString& InNote)
 
 bool UOTGCourseLibrary::Share(const FOTGCourseInfo& Info, const FString& InBy, const FString& InNote, const TSet<FString>& Ticked, FString& Why)
 {
-	// (no line breaks or anything unseen: the server wouldn't take them)
-	auto Clean = [](const FString& S) {
-		FString Out;
-		for (const TCHAR C : S)
-		{
-			if (C == TEXT('\n') || C == TEXT('\t')) Out.AppendChar(TEXT(' '));
-			else if (C >= 32 && C != 127 && !(C >= 0x80 && C < 0xA0) && C != 0xAD && C != 0x61C && !(C >= 0x200B && C <= 0x200F && C != 0x200D) && !(C >= 0x2028 && C <= 0x202E) && !(C >= 0x2060 && C <= 0x206F) && C != 0xFEFF) Out.AppendChar(C);
-		}
-		return Out.TrimStartAndEnd();
-	};
-	const FString B = Clean(InBy), N = Clean(InNote);
+	const FString B = Tidy(InBy), N = Tidy(InNote);
 	Why = Wrong(B, N);
 	if (Why.IsEmpty() && (!Looked.bReady || Looked.CourseId != Info.Id)) Why = TEXT("Still looking at the course: try again in a moment.");
 	if (Why.IsEmpty()) Why = Looked.Problem;
@@ -538,6 +565,7 @@ bool UOTGCourseLibrary::Share(const FOTGCourseInfo& Info, const FString& InBy, c
 	Start->SetBoolField(TEXT("mine"), true);
 	Start->SetStringField(TEXT("by"), B);
 	Start->SetStringField(TEXT("note"), N);
+	if (const otg::coursefile::FCameFrom Came = otg::coursefile::ReadCameFrom(FPaths::Combine(H->SourcesDir(), Info.Id)); Came.IsSet()) Start->SetStringField(TEXT("basedOn"), Came.Version);
 	Start->SetStringField(TEXT("needs"), GetDefault<UGeneralProjectSettings>()->ProjectVersion);
 	const FString Key = S.Key, To = Dir(S.Key), Src = FPaths::Combine(H->SourcesDir(), Info.Id);
 	All.Add(MoveTemp(S));

@@ -21,6 +21,7 @@
 #include "Misc/SecureHash.h"
 
 class FJsonValue;
+namespace otg::mods { struct FMod; }
 
 namespace otg::modpack
 {
@@ -48,6 +49,8 @@ namespace otg::modpack
 	struct FOffer { FString Path, File; TArray<FString> Types; };
 	// (game thread) The mods that are on: their models, and those pictures and blades that are the ones in use
 	TArray<FOffer> OffersForRound();
+	// (everything in one mod that can be used, in use or not)
+	TArray<FOffer> OffersIn(const otg::mods::FMod& M);
 	// The models a course has on it, by type ("mod:Village/pro_shop", "mod:Grove/trees/red_oak"...)
 	TSet<FString> TypesOn(const FString& CourseDir);
 	// The offers wanted - those on every course, and those with a type on this one - each with its mod's

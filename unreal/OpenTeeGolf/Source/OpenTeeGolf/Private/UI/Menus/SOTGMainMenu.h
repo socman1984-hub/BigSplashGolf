@@ -68,6 +68,7 @@ private:
 	class UOTGCourseLibrary* SharedLib() const;   // (null: not out yet, and nothing leads there)
 	void OpenShare(const FString& Id);
 	TSharedRef<SWidget> ShareAllTool(const struct FOTGCourseInfo& Info);
+	TSharedRef<SWidget> CameFromLine(const struct FOTGCourseInfo& Info, float Up);   // (from the library: whose, and a newer one)
 	TSharedRef<SWidget> MySharedLink(int32 Size);
 	const FSlateBrush* SharePicture(const FString& File);
 	void ShareTest(const FString& Ids);

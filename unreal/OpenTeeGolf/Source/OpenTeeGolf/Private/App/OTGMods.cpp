@@ -419,12 +419,29 @@ FString otg::mods::ReceivedFor(const FString& CourseId)
 	return FPaths::Combine(ReceivedFolder(), otg::sync::SafeName(CourseId).Left(60) + FString::Printf(TEXT("_%08x"), FCrc::MemCrc32(U.Get(), U.Length())));
 }
 
+FString otg::mods::LibraryFor(const FString& CourseId) { return ReceivedFor(CourseId) + TEXT("_library"); }
+TArray<otg::mods::FMod> otg::mods::InLibraryFor(const FString& CourseId)
+{
+	TArray<FMod> L;
+	const FString Root = LibraryFor(CourseId);
+	if (IFileManager::Get().DirectoryExists(*Root)) for (const FString& D : FoldersIn(Root)) L.Add(ReadMod(Root, D));
+	return L;
+}
+
 void otg::mods::OnCourse(const FString& CourseId, bool bHost)
 {
 	All();
 	Sent.Reset();
 	bSentFirst = bHost;
 	if (CourseId.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("nomods"))) return;
+	// (in a host's round it's theirs, which has these if they have them)
+	if (!bHost)
+		if (Sent = InLibraryFor(CourseId); Sent.Num())
+		{
+			bSentFirst = true;
+			UE_LOG(LogOTGMods, Display, TEXT("%d mod(s) that came with this shared course, used first"), Sent.Num());
+			return;
+		}
 	const FString Root = ReceivedFor(CourseId);
 	for (const FString& D : FoldersIn(Root)) Sent.Add(ReadMod(Root, D));
 	if (Sent.Num()) UE_LOG(LogOTGMods, Display, TEXT("%d mod(s) from this course's host, %s"), Sent.Num(), bHost ? TEXT("used first") : TEXT("for what the player's own don't have"));

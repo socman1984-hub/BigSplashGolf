@@ -8,7 +8,7 @@ game has its own settings, courses and mods, so nothing of the player's is read 
 is an OTG.Round.LookAt for the pictures that `see` takes. Between the two is a relay, for hosts and guests that are
 older, broken or up to something.
 """
-import argparse, hashlib, json, os, re, shutil, socket, struct, subprocess, tempfile, threading, time
+import argparse, hashlib, json, os, re, shutil, socket, struct, subprocess, tempfile, threading, time, zlib
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1] / "OpenTeeGolf"
@@ -180,6 +180,22 @@ def t_first(args):
     check("first: used in the round, before the player's own", "from this course's host, used first" in g.text())
     h, g, r = pair(args, "again")
     check("again: nothing is sent twice", r.mods == 0 and not r.want and "The host's mods: here" in g.text(), f"{r.mods} bytes, asked for {r.want}")
+
+
+def t_library(args):
+    """The host's course came with its mods (otg::mods::LibraryFor), and they have none of their own: passed on as theirs would be."""
+    clean()
+    want, mods = sent(args), WORK / "Host" / "Mods" / args.mod
+    came = WORK / "Host" / "Mods received" / f"{args.course[:60]}_{zlib.crc32(args.course.encode()):08x}_library" / args.mod
+    came.parent.mkdir(parents=True)
+    shutil.move(mods, came)
+    try:
+        h, g, r = pair(args, "library")
+        got = received(args)
+        check("library: what came with the host's course goes on to the guest", got and all(want.get(k) == v for k, v in got.items()), f"{len(got)} files, {r.mods} bytes")
+    finally:
+        shutil.move(came, mods)
+        shutil.rmtree(came.parent)
 
 
 def t_changed(args):

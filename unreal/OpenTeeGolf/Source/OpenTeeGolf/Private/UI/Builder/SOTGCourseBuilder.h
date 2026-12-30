@@ -9,6 +9,8 @@
 //    data, heights and aerial photos downloaded and the course built, then exported to the game's
 //    courses folder - with how far it is; then Play. A course already in the game is edited or
 //    brought up to date from the Play page (SOTGMainMenu::EditLink), not here.
+//  - Other players' versions of the course picked, to get one instead of building it (SOTGCourseBuilderShared.cpp;
+//    not out yet: App/OTGSharedCourses.h)
 //
 #pragma once
 
@@ -16,6 +18,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 #include "App/OTGBlockedNames.h"
+#include "App/OTGSharedCourses.h"
 #include "UI/Builder/SOTGWorldMap.h"
 
 class SBox;
@@ -39,7 +42,9 @@ public:
 	TFunction<void(const FString& CourseId)> OnEdit;    // (a built course to edit)
 	TFunction<void(bool bForests)> OnStudio;            // (the grass biomes and forests: SOTGStudio)
 	TFunction<void()> OnHowTo;                          // (the menu's How to, on building a course)
-	void Refresh() { LoadBuilt(); }
+	void Refresh();
+	// A course built here, picked on the map (from the Play page: a newer version of it is out)
+	void Show(const FString& CourseId);
 
 private:
 	UOTGHelperSubsystem* Helper() const;
@@ -90,8 +95,30 @@ private:
 	double CheckStarted = 0;   // (when the look at what's mapped began: the seconds shown with its bar)
 	FString Group;
 	// the courses built (the helper's), and the ones the game has
-	struct FBuilt { FString Id, Name, Location; int64 OsmId = 0; bool bInGame = false; };
+	struct FBuilt { FString Id, Name, Location; int64 OsmId = 0; bool bInGame = false; FString By; };   // (By: from the library, whose)
 	TArray<FBuilt> Built;
+	// (the player's own before one from the library)
+	void SetBuilt(FOTGMapCourse& M, const FBuilt& B) const;
+	// other players' versions (SOTGCourseBuilderShared.cpp)
+	UOTGSharedCourses* Lib() const;
+	int32 SharedCount(const FOTGMapCourse& M) const;
+	void SharedBox(const TSharedRef<SVerticalBox>& V, const FOTGMapCourse& M);
+	TSharedRef<SWidget> VersionCard(const UOTGSharedCourses::FVersion& S, int32 On);
+	TArray<int32> Nearby(int32 I) const;   // (others on the map within a kilometre: one course can be on it twice)
+	void AskGet(const UOTGSharedCourses::FVersion& S, int32 On);
+	void StartGet();
+	void AskReport(const FString& Id);
+	void MakeAsk();                        // (the question over the page, or none)
+	TSharedPtr<SBox> Over;
+	UOTGSharedCourses::FWant Want;
+	FString AskWhat, AskName, AskWhy, AskWords, AskKind;   // (AskWhat: get, report or said)
+	bool bAskBusy = false;
+	FString SharedSaid, WantShown;         // (WantShown: a course to pick once it's on the map)
+	bool bOlder = false;
+	int32 SharedSeen = -1;
+	void SharedTest();                     // (-gettest: see there)
+	int32 GetStep = 0;
+	double GetAt = 0;
 	// a build going on: export it when it's done
 	FString ReadyId;
 	FDelegateHandle JobHandle;

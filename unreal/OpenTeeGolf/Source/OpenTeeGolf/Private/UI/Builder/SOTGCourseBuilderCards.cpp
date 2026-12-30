@@ -64,7 +64,9 @@ TSharedRef<SWidget> SOTGCourseBuilder::JobCard()
 		const FOTGHelperJob& J = Q[i];
 		const FString QId = J.QueueId, CourseId = J.CourseId;
 		const bool bRun = J.IsRunning(), bFailed = J.State == TEXT("failed"), bDone = J.State == TEXT("done");
-		const FString Step = J.Kind == TEXT("export") ? FString(TEXT("getting it ready for the game")) : J.Kind == TEXT("update") ? FString(TEXT("updating from OpenStreetMap")) : FString(TEXT("building"));
+		// (somebody's version, being built where it goes)
+		const bool bTheirs = J.Kind == TEXT("update") && FPaths::FileExists(FPaths::Combine(H->SourcesDir(), CourseId, CourseId + TEXT(".shared.json")));
+		const FString Step = J.Kind == TEXT("export") ? FString(TEXT("getting it ready for the game")) : J.Kind == TEXT("update") && !bTheirs ? FString(TEXT("updating from OpenStreetMap")) : FString(TEXT("building"));
 		TSharedRef<SVerticalBox> R = SNew(SVerticalBox);
 		// its name, the step and a clock
 		R->AddSlot().AutoHeight()
@@ -138,10 +140,13 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	V->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(18, "Bold")).ColorAndOpacity(Ink).WrapTextAt(400).Text(FText::FromString(M.Name))];
 	if (!M.Location.IsEmpty()) V->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(400).Text(FText::FromString(M.Location))];
+	const FBuilt* Here = M.BuiltId.IsEmpty() ? nullptr : Built.FindByPredicate([&](const FBuilt& X) { return X.Id == M.BuiltId; });
+	// (only somebody else's version here: the player can still build their own beside it)
+	const bool bOnlyTheirs = Here && !Here->By.IsEmpty();
 	if (!M.BuiltId.IsEmpty())
 	{
-		const FBuilt* B = Built.FindByPredicate([&](const FBuilt& X) { return X.Id == M.BuiltId; });
-		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Text(B && B->bInGame ? TEXT("Built, and in the game.") : TEXT("Built (not in the game yet)."), 13, Green)];
+		const FBuilt* B = Here;
+		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Green).WrapTextAt(400).Text(FText::FromString((bOnlyTheirs ? Here->By + TEXT("'s version: ") : FString()) + (B && B->bInGame ? TEXT("Built, and in the game.") : TEXT("Built (not in the game yet)."))))];
 		TSharedRef<SHorizontalBox> Btns = SNew(SHorizontalBox);
 		const FString Id = M.BuiltId;
 		// (a course in the game is changed from the Play page - pick it, Edit this course - not here)
@@ -155,9 +160,19 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		if (B && B->bInGame) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text_Lambda([]() { return FText::FromString(otg::addons::On(TEXT("editor")) ? TEXT("To change it, pick it on the Play page and choose Edit this course.") : TEXT("To change it, turn on Course editing on the Add-ons page.")); })];
 		if (Queued) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
-		// (its aerial photos from each source: the one in use, and another to pick - SOTGCourseBuilderPhotos.cpp)
-		V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[PhotoPicker(Id, B && B->bInGame)];
-		return Box(V, FMargin(12, 10), Solid);
+		SharedBox(V, M);
+		if (!bOnlyTheirs)
+		{
+			// (its aerial photos from each source: the one in use, and another to pick - SOTGCourseBuilderPhotos.cpp)
+			V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[PhotoPicker(Id, B && B->bInGame)];
+			return Box(V, FMargin(12, 10), Solid);
+		}
+	}
+	else SharedBox(V, M);
+	if (bOnlyTheirs || SharedCount(M))
+	{
+		V->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[SNew(SBox).HeightOverride(1)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.12f))]];
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("OR BUILD YOUR OWN"), 13, otg::menu::Modern() ? otg::menu::Lime : Gold, "Bold")];
 	}
 	// what's mapped there: looked at when asked (OpenStreetMap, through the helper: from a few seconds
 	// to a minute when its servers are busy), a moving bar and the seconds while it looks

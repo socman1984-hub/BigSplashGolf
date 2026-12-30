@@ -33,5 +33,9 @@ try {
   check(build('Hand Made', 33) === 'Hand_Made_33', "a course not from the map isn't built over");
   fs.writeFileSync(path.join(root, 'Hand_Made', 'Hand_Made.course.json'), '{broken');
   check(build('Hand Made', 34) === 'Hand_Made_34', "nor one that can't be read");
+  // (another player's version, from the game's library of shared courses: built over by nobody's own)
+  put('Shared_Links', { osmType: 'way', osmId: 41 });
+  fs.writeFileSync(path.join(root, 'Shared_Links', 'library.json'), '{}');
+  check(build('Shared Links', 41) === 'Shared_Links_41' && build('Shared Links', 41) === 'Shared_Links_41', "somebody else's version of it: one's own goes beside it, and stays there");
 } finally { fs.rmSync(root, { recursive: true, force: true }); }
 process.exit(failed ? 1 : 0);

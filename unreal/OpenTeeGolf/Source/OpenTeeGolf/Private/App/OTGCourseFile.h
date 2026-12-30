@@ -35,6 +35,23 @@ namespace otg::coursefile
 	// (such a file's: they're in it)
 	bool HasHeights(const TSharedPtr<FJsonObject>& File);
 
+	// Such a file's course put where the course helper builds it from: its design in Sources/<Id> with what its sharer
+	// did beside it (<Id>.shared.json, laid over what's built: server.js runShared), and the game's settings for it in
+	// Games/<Id> (empty: left out). Building it is the caller's to start (UOTGHelperSubsystem::Update)
+	bool Place(const TSharedRef<FJsonObject>& File, const FString& Sources, const FString& Games, const FString& Id, FString& Why);
+
+	// ---- a course that came from the game's library of shared courses (OTGSharedCourses.h): library.json in its folder
+	// in the sources says so. It's beside the player's own of the same course, so what looks for "the course built
+	// from this place on the map" passes it by: the course builder (lib/builder.js courseFolder), a friend's file, the backup
+	struct FCameFrom
+	{
+		FString Version, By, Course, Group;   // (the library's: the version, its sharer's name, whose course it is in scrambled numbers)
+		int64 At = 0, Got = 0;                // (ms since 1970: out since, and got here)
+		bool IsSet() const { return !Version.IsEmpty(); }
+	};
+	FCameFrom ReadCameFrom(const FString& Src);
+	bool WriteCameFrom(const FString& Src, const FCameFrom& From);
+
 	// ---- for the backup
 	struct FHere
 	{
@@ -43,6 +60,7 @@ namespace otg::coursefile
 		FString Hash;                   // (of the file's contents)
 		TArray<uint8> Packed;           // (them, zipped)
 		int64 Time = 0;                 // (the latest of its files, ms since 1970)
+		bool bGot = false;              // (from the library: backed up only while there's no other of this course)
 	};
 	struct FLook
 	{

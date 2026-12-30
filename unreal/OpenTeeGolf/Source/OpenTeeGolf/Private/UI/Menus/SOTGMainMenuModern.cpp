@@ -321,6 +321,7 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 		if (SharedLib()) Tools->AddSlot()[MySharedLink(14)];
 	}
 	Hero->AddSlot().AutoHeight().Padding(0,16,0,0)[Tools];
+	if (ConfirmDelete != Id) Hero->AddSlot().AutoHeight()[CameFromLine(Info, 10)];
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(24,0)[UnfinishedCard()]
 		+ SVerticalBox::Slot().FillHeight(1).Padding(24,10)

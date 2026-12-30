@@ -301,13 +301,26 @@ TArray<otg::modpack::FOffer> otg::modpack::OffersForRound()
 		}
 		AddAbout(M, Out);
 	}
-	// (a course that came from a host once: its models that aren't this player's, passed on)
+	// (a course that came from a host once, or from the library: its models that aren't this player's, passed on. The
+	// library's pictures and blades too, which are the ones in use on it)
 	for (const otg::mods::FMod& M : otg::mods::Received())
 	{
+		for (const auto& F : M.Files) if (otg::mods::Has(F.Key) == &M) Out.Add(OfferOf(M, F.Value));
+		for (const otg::mods::FThing& T : M.Things) if (T.bTurf && T.Problem.IsEmpty() && otg::mods::Turf(FPaths::GetCleanFilename(T.Type)) == &T) Out.Add(OfferOf(M, T.File));
 		for (const otg::mods::FThing& T : M.Things)
 			if (T.Problem.IsEmpty() && !T.bTurf && (T.IsPlant() ? otg::mods::TreesOf(T.Tree).Contains(&T) || otg::mods::GrassOf(T.Tree).Contains(&T) : otg::mods::Thing(T.Type) == &T)) Out.Add(OfferOf(M, T.File, { T.Type, T.IsPlant() ? T.Tree : T.Type }));
 		AddAbout(M, Out);
 	}
+	return Out;
+}
+
+TArray<otg::modpack::FOffer> otg::modpack::OffersIn(const otg::mods::FMod& M)
+{
+	TArray<FOffer> Out;
+	for (const auto& F : M.Files) Out.Add(OfferOf(M, F.Value));
+	for (const otg::mods::FThing& T : M.Things)
+		if (T.Problem.IsEmpty()) Out.Add(T.bTurf ? OfferOf(M, T.File) : OfferOf(M, T.File, { T.Type, T.IsPlant() ? T.Tree : T.Type }));
+	AddAbout(M, Out);
 	return Out;
 }
 

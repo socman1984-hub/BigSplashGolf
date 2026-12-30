@@ -73,6 +73,9 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 {
 	ChildSlot
 	[
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 14, 0)
 		[
@@ -190,6 +193,9 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 				+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(Lower, SBox)]
 			]
 		]
+		]
+		// (a question about somebody's version, over it all)
+		+ SOverlay::Slot()[SAssignNew(Over, SBox).Visibility(EVisibility::Collapsed)]
 	];
 	Map->SetCourses(&Courses);
 	Map->OnPick = [this](int32 I) { Pick(I, false); };
@@ -202,7 +208,7 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 		FString Why;
 		if (!H->Available(&Why)) Status = Why;
 	}
-	LoadBuilt();
+	Refresh();
 	RebuildTerrain();
 	LoadTerrain();
 	Rebuild();
@@ -289,6 +295,9 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 		else if (TestStep == 44 && !bTerrainBusy) { UE_LOG(LogTemp, Display, TEXT("terraintest: %d files left %s"), TerrainFiles.Num(), *TerrainStatus); Shot(TEXT("builder_terrain_after")); TestStep = 9; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 9) { TestStep = 0; Quit(); }
 	}
+	// other players' versions: the list here, or one on its way got further
+	if (const UOTGSharedCourses* L = Lib(); L && L->GetRevision() != SharedSeen) { SharedSeen = L->GetRevision(); Rebuild(); }
+	SharedTest();
 	// the queue: its card kept up to date
 	if (UOTGHelperSubsystem* H = Helper())
 	{
@@ -329,8 +338,14 @@ void SOTGCourseBuilder::LoadWorld()
 				FOTGMapCourse M;
 				M.Lat = R[0]->AsNumber(); M.Lon = R[1]->AsNumber(); M.OsmType = OsmTypeName(R[2]->AsString()); M.OsmId = int64(R[3]->AsNumber()); M.Name = R[4]->AsString();
 				if (M.Name.IsEmpty()) M.Name = TEXT("Golf course");
-				if (Self->ById.Contains(M.OsmId)) continue;
-				for (const FBuilt& B : Self->Built) if (B.OsmId == M.OsmId) { M.BuiltId = B.Id; M.bInGame = B.bInGame; }
+				if (const int32* Had = Self->ById.Find(M.OsmId))
+				{
+					// (somebody's version may be called anything: the map's own name for it)
+					FOTGMapCourse& X = Self->Courses[*Had];
+					if (Self->Built.ContainsByPredicate([&](const FBuilt& B) { return B.Id == X.BuiltId && !B.By.IsEmpty(); })) X.Name = M.Name;
+					continue;
+				}
+				for (const FBuilt& B : Self->Built) if (B.OsmId == M.OsmId) Self->SetBuilt(M, B);
 				Self->ById.Add(M.OsmId, Self->Courses.Add(M));
 			}
 		Self->WorldFrom += Rows ? Rows->Num() : 0;
@@ -353,6 +368,7 @@ void SOTGCourseBuilder::LoadBuilt()
 		TSet<FString> InGame;
 		if (UGameInstance* G = GI()) if (UOTGCourseSubsystem* C = G->GetSubsystem<UOTGCourseSubsystem>()) for (const FOTGCourseInfo& I : C->ListCourses()) if (!I.ExportDir.IsEmpty()) InGame.Add(I.Id);
 		Self->Built.Reset();
+		for (FOTGMapCourse& M : Self->Courses) { M.BuiltId.Reset(); M.bInGame = false; }
 		for (const TSharedPtr<FJsonValue>& V : O->GetArrayField(TEXT("courses")))
 		{
 			const TSharedPtr<FJsonObject> C = V->AsObject();
@@ -364,6 +380,7 @@ void SOTGCourseBuilder::LoadBuilt()
 			double Id = 0;
 			if (C->TryGetNumberField(TEXT("osmId"), Id)) B.OsmId = int64(Id);
 			B.bInGame = InGame.Contains(B.Id);
+			if (const UOTGSharedCourses* L = Self->Lib()) B.By = L->From(B.Id).By;
 			Self->Built.Add(B);
 			double La = 0, Lo = 0;
 			C->TryGetNumberField(TEXT("lat"), La); C->TryGetNumberField(TEXT("lon"), Lo);
@@ -379,8 +396,9 @@ void SOTGCourseBuilder::LoadBuilt()
 				Idx = Self->Courses.Add(M);
 				if (B.OsmId) Self->ById.Add(B.OsmId, Idx);
 			}
-			if (Self->Courses.IsValidIndex(Idx)) { Self->Courses[Idx].BuiltId = B.Id; Self->Courses[Idx].bInGame = B.bInGame; }
+			if (Self->Courses.IsValidIndex(Idx)) Self->SetBuilt(Self->Courses[Idx], B);
 		}
+		if (!Self->WantShown.IsEmpty()) { const FString Id = Self->WantShown; Self->Show(Id); }
 		Self->Rebuild();
 	});
 }
@@ -420,7 +438,7 @@ void SOTGCourseBuilder::Search()
 			M.Name = R->GetStringField(TEXT("name"));
 			R->TryGetStringField(TEXT("location"), M.Location);
 			FString B;
-			if (R->TryGetStringField(TEXT("built"), B)) M.BuiltId = B;
+			if (M.BuiltId.IsEmpty() && R->TryGetStringField(TEXT("built"), B)) M.BuiltId = B;
 			M.bFound = true;
 			Self->Found.Add(I);
 		}
@@ -428,6 +446,21 @@ void SOTGCourseBuilder::Search()
 		if (Self->Found.Num() == 1) Self->Pick(Self->Found[0], true);
 		else Self->Rebuild();
 	});
+}
+
+void SOTGCourseBuilder::SetBuilt(FOTGMapCourse& M, const FBuilt& B) const
+{
+	const FBuilt* Now = M.BuiltId.IsEmpty() ? nullptr : Built.FindByPredicate([&](const FBuilt& X) { return X.Id == M.BuiltId; });
+	if (Now && Now->By.IsEmpty() && !B.By.IsEmpty()) return;
+	if (Now && !Now->By.IsEmpty() && B.By.IsEmpty() && M.Name == Now->Name) M.Name = B.Name;
+	M.BuiltId = B.Id;
+	M.bInGame = B.bInGame;
+}
+
+void SOTGCourseBuilder::Refresh()
+{
+	if (UOTGSharedCourses* L = Lib()) L->RefreshList();
+	LoadBuilt();
 }
 
 void SOTGCourseBuilder::Pick(int32 I, bool bFly)
@@ -442,6 +475,8 @@ void SOTGCourseBuilder::Pick(int32 I, bool bFly)
 	bCheckFailed = false;
 	Group.Empty();
 	ReadyId.Empty();
+	SharedSaid.Empty();
+	bOlder = false;
 	Status.Empty();
 	FOTGMapCourse& M = Courses[I];
 	NameDraft = M.Name;

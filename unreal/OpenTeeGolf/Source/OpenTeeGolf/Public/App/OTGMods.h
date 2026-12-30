@@ -112,6 +112,10 @@ namespace otg::mods
 	// Where the mods that came with a course from its host are: all of them, and one course's
 	OPENTEEGOLF_API FString ReceivedFolder();
 	OPENTEEGOLF_API FString ReceivedFor(const FString& CourseId);
+	// And where those that came with a course from the library of shared courses are (OTGSharedCourses.h). They're part
+	// of that course as its sharer made it, so there they come before the player's own, as a host's do in their round
+	OPENTEEGOLF_API FString LibraryFor(const FString& CourseId);
+	OPENTEEGOLF_API TArray<FMod> InLibraryFor(const FString& CourseId);
 	// A course is about to be played. bHost: in the host's round, so theirs come first. (Scan forgets it)
 	OPENTEEGOLF_API void OnCourse(const FString& CourseId, bool bHost);
 	// (those that came with it)

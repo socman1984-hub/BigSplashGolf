@@ -38,6 +38,7 @@ public:
 
 	// (false: nothing about shared courses is shown anywhere)
 	static bool Available();
+	static const FString& Server();      // (no slash at its end. Empty: not out yet)
 	static constexpr int64 MostBytes = 50ll << 20;   // (the server's most for one)
 	static constexpr int32 MostFiles = 40, MostBy = 24, MostNote = 200;
 
@@ -59,6 +60,7 @@ public:
 		TArray<FString> Missing;     // (models on it that none of the player's mods here has)
 		TArray<FString> Changed;     // (what's different from the first version kept on this PC, if there is one)
 		int32 Trees = 0;
+		FString From;                // (another player's version from the library, not theirs alone: whose)
 		bool bOther = false;         // (anything else changed that the course's file shows)
 		int64 Bytes = 0;             // (the course alone, as it's sent)
 	};
@@ -68,9 +70,11 @@ public:
 	int64 BytesWith(const TSet<FString>& Ticked) const;
 	// A name or note others may read (empty: it's fine)
 	static FString Wrong(const FString& By, const FString& Note);
+	static FString Tidy(const FString& Words);   // (no line breaks or anything unseen: the server wouldn't take them)
 	// The course that was looked at, sent with those mods. False: Why
 	bool Share(const FOTGCourseInfo& Info, const FString& By, const FString& Note, const TSet<FString>& Ticked, FString& Why);
 	const FString& LastName() const { return By; }
+	bool IsMine(const FString& Version) const { return There.ContainsByPredicate([&](const FThere& T) { return T.Id == Version; }); }
 
 	// ---- what's been shared
 	enum class EState : uint8 { Packing, Uploading, Failed, Waiting, Live, Refused, Removed };

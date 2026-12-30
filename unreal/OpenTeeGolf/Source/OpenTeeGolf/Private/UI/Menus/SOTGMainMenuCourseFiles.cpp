@@ -75,6 +75,8 @@ namespace
 		enum class EThere { Free, Same, Other };
 		auto Look = [&](const FString& Folder) {
 			const FString Src = FPaths::Combine(Sources, Folder, Folder + TEXT(".course.json"));
+			// (one from the library is somebody's version, kept beside the player's own: not replaced)
+			if (otg::coursefile::ReadCameFrom(FPaths::Combine(Sources, Folder)).IsSet()) return EThere::Other;
 			if (FPaths::FileExists(Src)) return !Map.IsEmpty() && MapSource(ReadJsonObject(Src)) == Map ? EThere::Same : EThere::Other;
 			// (only the game's copy, which doesn't say where on the map it's from: the same course if it's in the same place)
 			const FString Game = FPaths::Combine(Games, Folder, TEXT("course.json"));
@@ -289,6 +291,7 @@ bool SOTGMainMenu::DeleteCourse(const FOTGCourseInfo& Info, FString& Why)
 	otg::backup::Changed();   // (a copy online stays there, now to be built again)
 	// (and the mods that came with it from its host)
 	if (const FString Mods = otg::mods::ReceivedFor(Info.Id); IFileManager::Get().DirectoryExists(*Mods)) bOk &= IFileManager::Get().DeleteDirectory(*Mods, false, true);
+	if (const FString Mods = otg::mods::LibraryFor(Info.Id); IFileManager::Get().DirectoryExists(*Mods)) bOk &= IFileManager::Get().DeleteDirectory(*Mods, false, true);
 	if (!bOk) Why = TEXT("Some of its files couldn't be deleted (open in another program?)");
 	return bOk;
 }
@@ -351,6 +354,7 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)
 		[Ghost(TEXT("Delete…"), [this, I]() { ConfirmDelete = I.Id; CourseFileNote.Empty(); Rebuild(); }, 13)]
 	];
+	if (!bHome) V->AddSlot().AutoHeight().Padding(10, 0, 0, 0)[CameFromLine(I, 4)];
 	if (!CourseFileNote.IsEmpty()) V->AddSlot().AutoHeight().Padding(10, 4, 0, 0)[Para(CourseFileNote, 12, Dim)];
 	return V;
 }
@@ -387,35 +391,7 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	bool bHave = false;
 	const FString Id = SharedFolder(H->SourcesDir(), Subs ? Subs->CoursesFolder() : FString(), TheirId, *Course, bHave);
 	if (H->ActiveFor(Id)) { Note = TEXT("That course is being built already: see the Course builder page"); return false; }
-	// (its design where the helper keeps courses' sources, with the shared shapes and edits beside it)
-	const FString Src = FPaths::Combine(H->SourcesDir(), Id);
-	IFileManager::Get().MakeDirectory(*Src, true);
-	const TSharedRef<FJsonObject> Shared = MakeShared<FJsonObject>();
-	Shared->SetObjectField(TEXT("course"), *Course);
-	const TSharedPtr<FJsonObject>* Real = nullptr;
-	if (J->TryGetObjectField(TEXT("real"), Real)) Shared->SetObjectField(TEXT("real"), *Real);
-	if (!WriteJson(FPaths::Combine(Src, Id + TEXT(".course.json")), (*Course).ToSharedRef(), true) || !WriteJson(FPaths::Combine(Src, Id + TEXT(".shared.json")), Shared))
-	{
-		Note = TEXT("Couldn't write it in ") + otg::folders::Shown(TEXT("CourseSources"));
-		return false;
-	}
-	// (the game's settings for it, in its folder - the export adds the rest)
-	const TSharedPtr<FJsonObject>* Files = nullptr;
-	if (Subs && J->TryGetObjectField(TEXT("files"), Files))
-	{
-		const FString Game = FPaths::Combine(Subs->CoursesFolder(), Id);
-		IFileManager::Get().MakeDirectory(*Game, true);
-		double Version = 1;
-		J->TryGetNumberField(TEXT("version"), Version);
-		for (const TCHAR* F : otg::coursefile::DesignFiles())
-		{
-			const TSharedPtr<FJsonObject>* O = nullptr;
-			const FString Path = FPaths::Combine(Game, F);
-			if ((*Files)->TryGetObjectField(F, O)) WriteJson(Path, (*O).ToSharedRef());
-			// (not in theirs: the copy here goes with the rest it replaces. An older file couldn't say so)
-			else if (Version >= 2) IFileManager::Get().Delete(*Path, false, true, true);
-		}
-	}
+	if (!otg::coursefile::Place(J.ToSharedRef(), H->SourcesDir(), Subs ? Subs->CoursesFolder() : FString(), Id, Note)) return false;
 	FString Name = Id.Replace(TEXT("_"), TEXT(" "));
 	J->TryGetStringField(TEXT("name"), Name);
 	TWeakObjectPtr<UOTGHelperSubsystem> WeakH(H);

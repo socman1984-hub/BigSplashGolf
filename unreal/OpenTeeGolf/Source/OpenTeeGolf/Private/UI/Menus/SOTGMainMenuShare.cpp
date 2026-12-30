@@ -7,6 +7,7 @@
 #include "App/OTGFolders.h"
 #include "App/OTGHelperSubsystem.h"
 #include "App/OTGMods.h"
+#include "App/OTGSharedCourses.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "Course/OTGTextures.h"
@@ -111,6 +112,20 @@ TSharedRef<SWidget> SOTGMainMenu::ShareAllTool(const FOTGCourseInfo& Info)
 	return SNew(SBox).IsEnabled(Why.IsEmpty()).ToolTipText(FText::FromString(Why.IsEmpty() ? FString(TEXT("Put your version in the game's library, where anyone can download it")) : Why))[W];
 }
 
+// A course that came from the library: whose version it is, and the way to their newer one when there is one. (Up: over it)
+TSharedRef<SWidget> SOTGMainMenu::CameFromLine(const FOTGCourseInfo& Info, float Up)
+{
+	const UOTGSharedCourses* L = UOTGSharedCourses::Of(GameInstance());
+	const FString Whose = L ? L->From(Info.Id).By : FString();
+	if (Whose.IsEmpty()) return SNullWidget::NullWidget;
+	const bool bNewer = L->Newer(Info.Id) != nullptr;
+	const TSharedRef<SHorizontalBox> R = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[Text(bNewer ? FString::Printf(TEXT("%s has shared a newer version of this course."), *Whose) : FString::Printf(TEXT("%s's version, from the shared courses."), *Whose), 13, bNewer ? Gold : Dim, bNewer ? "Bold" : "Regular")];
+	if (bNewer) R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)[ShareQuiet(TEXT("See it"), [this, Id = Info.Id]() { GoToPage(EPage::Build); if (Builder.IsValid()) Builder->Show(Id); })];
+	return SNew(SBox).Padding(FMargin(0, Up, 0, 0))[R];
+}
+
 TSharedRef<SWidget> SOTGMainMenu::MySharedLink(int32 Size)
 {
 	return SharedLib() ? Ghost(TEXT("My shared courses"), [this]() { GoToPage(EPage::Shared); }, Size) : SNullWidget::NullWidget;
@@ -203,6 +218,7 @@ TSharedRef<SWidget> SOTGMainMenu::SharePage()
 			*(K.Missing.Num() > Some.Num() ? FString::Printf(TEXT(" and %d more"), K.Missing.Num() - Some.Num()) : FString()), K.Missing.Num() == 1 ? TEXT("it") : TEXT("those")), 13, Gold)];
 	}
 	C.Wide(Mods, FMargin(0, 14));
+	if (!K.From.IsEmpty()) C.Wide(Para(FString::Printf(TEXT("You began with %s's version. Say in the note what you changed: the library keeps that yours is based on theirs."), *K.From), 13, Dim));
 
 	C.Wide(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 14, 0)[ShareTick([this]() { return bShareMine; }, [this](bool b) { bShareMine = b; })]

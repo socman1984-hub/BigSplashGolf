@@ -201,7 +201,8 @@ otg::coursefile::FLook otg::coursefile::Look(const FString& Sources, const FStri
 		}
 		// (built, but not in the game: not finished, or taken out of it)
 		if (!FPaths::FileExists(FPaths::Combine(Game, TEXT("play.json")))) continue;
-		if (const FHere* Was = Had.FindByPredicate([&](const FHere& X) { return X.Id == Id && X.Stamp == H.Stamp; })) { Out.Courses.Add(*Was); continue; }
+		H.bGot = ReadCameFrom(Src).IsSet();
+		if (const FHere* Was = Had.FindByPredicate([&](const FHere& X) { return X.Id == Id && X.Stamp == H.Stamp; })) { Out.Courses.Add_GetRef(*Was).bGot = H.bGot; continue; }
 		const TSharedPtr<FJsonObject> J = Make(Src, Game, Id);
 		if (!J.IsValid()) { Out.bUnsure = true; continue; }
 		H.Key = MapSource(J->GetObjectField(TEXT("course")));
@@ -213,11 +214,77 @@ otg::coursefile::FLook otg::coursefile::Look(const FString& Sources, const FStri
 		H.Packed = Pack(Text);
 		Out.Courses.Add(MoveTemp(H));
 	}
-	// (one course in two folders, from long ago: the one changed last)
-	Out.Courses.StableSort([](const FHere& A, const FHere& B) { return A.Time > B.Time; });
+	// (one course in two folders: the player's own before one from the library, else the one changed last)
+	Out.Courses.StableSort([](const FHere& A, const FHere& B) { return A.bGot != B.bGot ? B.bGot : A.Time > B.Time; });
 	TSet<FString> Seen;
 	Out.Courses.RemoveAll([&](const FHere& X) { bool bAlready = false; Seen.Add(X.Key, &bAlready); return bAlready; });
 	return Out;
+}
+
+bool otg::coursefile::Place(const TSharedRef<FJsonObject>& File, const FString& Sources, const FString& Games, const FString& Id, FString& Why)
+{
+	auto Write = [](const FString& To, const TSharedRef<FJsonObject>& J, bool bPretty = false) {
+		FString Text;
+		if (bPretty) FJsonSerializer::Serialize(J, TJsonWriterFactory<>::Create(&Text));
+		else Text = CourseFileText(J);
+		return FFileHelper::SaveStringToFile(Text, *To, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	};
+	const TSharedPtr<FJsonObject>* Course = nullptr;
+	if (!File->TryGetObjectField(TEXT("course"), Course)) { Why = TEXT("There's no course in it"); return false; }
+	const FString Src = FPaths::Combine(Sources, Id);
+	IFileManager::Get().MakeDirectory(*Src, true);
+	const TSharedRef<FJsonObject> Shared = MakeShared<FJsonObject>();
+	Shared->SetObjectField(TEXT("course"), *Course);
+	const TSharedPtr<FJsonObject>* Real = nullptr;
+	if (File->TryGetObjectField(TEXT("real"), Real)) Shared->SetObjectField(TEXT("real"), *Real);
+	if (!Write(FPaths::Combine(Src, Id + TEXT(".course.json")), (*Course).ToSharedRef(), true) || !Write(FPaths::Combine(Src, Id + TEXT(".shared.json")), Shared))
+	{
+		Why = TEXT("Couldn't write it on this PC. Is the disk full?");
+		return false;
+	}
+	// (the game's settings for it, in its folder - the export adds the rest)
+	const TSharedPtr<FJsonObject>* Files = nullptr;
+	if (Games.IsEmpty() || !File->TryGetObjectField(TEXT("files"), Files)) return true;
+	const FString Game = FPaths::Combine(Games, Id);
+	IFileManager::Get().MakeDirectory(*Game, true);
+	double Version = 1;
+	File->TryGetNumberField(TEXT("version"), Version);
+	for (const TCHAR* F : DesignFiles())
+	{
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		const FString Path = FPaths::Combine(Game, F);
+		if ((*Files)->TryGetObjectField(F, O)) Write(Path, (*O).ToSharedRef());
+		// (not in theirs: the copy here goes with the rest it replaces. An older file couldn't say so)
+		else if (Version >= 2) IFileManager::Get().Delete(*Path, false, true, true);
+	}
+	return true;
+}
+
+otg::coursefile::FCameFrom otg::coursefile::ReadCameFrom(const FString& Src)
+{
+	FCameFrom F;
+	const FString Path = FPaths::Combine(Src, TEXT("library.json"));
+	const TSharedPtr<FJsonObject> J = FPaths::FileExists(Path) ? Read(Path) : nullptr;
+	if (!J.IsValid()) return F;
+	J->TryGetStringField(TEXT("version"), F.Version);
+	J->TryGetStringField(TEXT("by"), F.By);
+	J->TryGetStringField(TEXT("course"), F.Course);
+	J->TryGetStringField(TEXT("group"), F.Group);
+	J->TryGetNumberField(TEXT("at"), F.At);
+	J->TryGetNumberField(TEXT("got"), F.Got);
+	return F;
+}
+
+bool otg::coursefile::WriteCameFrom(const FString& Src, const FCameFrom& F)
+{
+	const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
+	J->SetStringField(TEXT("version"), F.Version);
+	J->SetStringField(TEXT("by"), F.By);
+	J->SetStringField(TEXT("course"), F.Course);
+	J->SetStringField(TEXT("group"), F.Group);
+	J->SetNumberField(TEXT("at"), double(F.At));
+	J->SetNumberField(TEXT("got"), double(F.Got));
+	return FFileHelper::SaveStringToFile(CourseFileText(J), *FPaths::Combine(Src, TEXT("library.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
 FString otg::coursefile::HashOf(const FString& Text)
