@@ -118,10 +118,11 @@ TSharedRef<SWidget> SOTGMainMenu::CameFromLine(const FOTGCourseInfo& Info, float
 	const UOTGSharedCourses* L = UOTGSharedCourses::Of(GameInstance());
 	const FString Whose = L ? L->From(Info.Id).By : FString();
 	if (Whose.IsEmpty()) return SNullWidget::NullWidget;
-	const bool bNewer = L->Newer(Info.Id) != nullptr;
+	const UOTGSharedCourses::FVersion* N = L->Newer(Info.Id);
+	const bool bNewer = N != nullptr, bNamed = N && N->Id == L->From(Info.Id).Version;
 	const TSharedRef<SHorizontalBox> R = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[Text(bNewer ? FString::Printf(TEXT("%s has shared a newer version of this course."), *Whose) : FString::Printf(TEXT("%s's version, from the shared courses."), *Whose), 13, bNewer ? Gold : Dim, bNewer ? "Bold" : "Regular")];
+			[Text(bNamed ? FString(TEXT("This course has a new name in the shared courses.")) : bNewer ? FString::Printf(TEXT("%s has shared a newer version of this course."), *Whose) : FString::Printf(TEXT("%s's version, from the shared courses."), *Whose), 13, bNewer ? Gold : Dim, bNewer ? "Bold" : "Regular")];
 	if (bNewer) R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)[ShareQuiet(TEXT("See it"), [this, Id = Info.Id]() { GoToPage(EPage::Build); if (Builder.IsValid()) Builder->Show(Id); })];
 	return SNew(SBox).Padding(FMargin(0, Up, 0, 0))[R];
 }
@@ -228,12 +229,13 @@ TSharedRef<SWidget> SOTGMainMenu::SharePage()
 	if (!K.From.IsEmpty()) C.Wide(Para(FString::Printf(TEXT("You began with %s's version. Say in the note what you changed: the library keeps that yours is based on theirs."), *K.From), 13, Dim));
 
 	C.Wide(SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 2, 14, 0)[ShareTick([this]() { return bShareMine; }, [this](bool b) { bShareMine = b; })]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 2, 14, 0)[ShareTick([this]() { return bShareMine; }, [this](bool b) { bShareMine = b; })]
 		+ SHorizontalBox::Slot().FillWidth(1)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("I made this, or I'm allowed to share it"), 15, Ink, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[Para(TEXT("Models you bought, such as ones from Fab, usually can't be passed on. Untick those mods."), 13, Dim)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[Para(TEXT("By uploading, you agree that others may play it, change it and share it again in Big Splash Golf, with credit to you."), 13, Ink)]
 		]);
 
 	// ---- sending it. Why not yet, in words, beside the button

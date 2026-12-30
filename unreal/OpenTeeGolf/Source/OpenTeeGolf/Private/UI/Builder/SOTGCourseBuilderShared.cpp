@@ -128,14 +128,15 @@ TSharedRef<SWidget> SOTGCourseBuilder::VersionCard(const UOTGSharedCourses::FVer
 	if (S.bPick) Tagged(TEXT("Recommended"), SharedLime(), otg::menu::Forest);
 	if (Mine && Mine->IsMine(S.Id)) Tagged(TEXT("Yours"), FLinearColor(1, 1, 1, 0.14f), Ink);
 	const FBuilt* Have = nullptr;
-	bool bNewer = false;
+	bool bNewer = false, bNamed = false;
 	for (const FBuilt& B : Built)
 		if (!B.By.IsEmpty())
 		{
 			if (L->From(B.Id).Version == S.Id) Have = &B;
-			if (const UOTGSharedCourses::FVersion* N = L->Newer(B.Id); N && N->Id == S.Id) bNewer = true;
+			if (const UOTGSharedCourses::FVersion* N = L->Newer(B.Id); N && N->Id == S.Id) (N->Id == L->From(B.Id).Version ? bNamed : bNewer) = true;
 		}
 	if (bNewer && !Have) Tagged(TEXT("Newer than yours"), Gold, otg::menu::Forest);
+	if (bNamed) Tagged(TEXT("New name"), Gold, otg::menu::Forest);
 	Top->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)[Text(SharedDate(S.At), 11, Soft)];
 	V->AddSlot().AutoHeight()[Top];
 	V->AddSlot().AutoHeight()[Tags];
@@ -182,13 +183,14 @@ TSharedRef<SWidget> SOTGCourseBuilder::VersionCard(const UOTGSharedCourses::FVer
 		// (being built: what it's doing, as the queue further down has it)
 		const FString C = Have->Id;
 		const TWeakPtr<SOTGCourseBuilder> Weak = SharedThis(this);
-		Row->AddSlot().FillWidth(4).VAlign(VAlign_Center).Padding(Have->bInGame ? 10 : 0, 0, 0, 0)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Green).WrapTextAt(Have->bInGame ? 180 : 280)
+		Row->AddSlot().FillWidth(bNamed ? 2 : 4).VAlign(VAlign_Center).Padding(Have->bInGame ? 10 : 0, 0, 0, 0)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Green).WrapTextAt(bNamed ? 110 : Have->bInGame ? 180 : 280)
 			.Text_Lambda([Weak, C]() {
 				const TSharedPtr<SOTGCourseBuilder> Self = Weak.Pin();
 				const UOTGHelperSubsystem* H = Self.IsValid() ? Self->Helper() : nullptr;
 				const FOTGHelperJob* J = H ? H->ActiveFor(C) : nullptr;
 				return FText::FromString(J ? TEXT("Being built: ") + (J->Message.IsEmpty() ? FString(TEXT("waiting its turn")) : J->Message) : FString(TEXT("You have this one")));
 			})];
+		if (bNamed && !S.bTooNew) Put(SharedMain(TEXT("Get new name"), [this, S, On]() { AskGet(S, On); }, true), 8);
 	}
 	else if (S.bTooNew) Put(SharedPara(TEXT("It needs a newer version of the game."), 12, Gold, 250));
 	else
@@ -231,9 +233,17 @@ void SOTGCourseBuilder::AskGet(const UOTGSharedCourses::FVersion& S, int32 On)
 	FString Base = M.Name;
 	if (otg::names::Blocked(Base, Place)) { const TArray<FString> Some = otg::names::Suggest(Place); Base = Some.Num() ? Some[0] : TEXT("Shared course"); }
 	AskName = FString::Printf(TEXT("%s (%s)"), *Base, *S.By);
+	// (one the library has renamed: its name there, unless the player gives it another)
+	if (S.Renamed) AskName.Empty();
 	if (Older) Want.Replace = Older->Id;
 	AskWhat = TEXT("get");
 	MakeAsk();
+}
+
+bool SOTGCourseBuilder::TakesName(const FBuilt& B) const
+{
+	const UOTGSharedCourses* L = Lib();
+	return L && !B.By.IsEmpty() && Want.V.Renamed > L->From(B.Id).Renamed;
 }
 
 void SOTGCourseBuilder::StartGet()
@@ -243,7 +253,8 @@ void SOTGCourseBuilder::StartGet()
 	if (AskWhat == TEXT("get"))
 	{
 		const FBuilt* B = Built.FindByPredicate([this](const FBuilt& X) { return X.Id == Want.Replace; });
-		Want.Name = B ? B->Name : AskName.TrimStartAndEnd();
+		// (left empty: the name in the library. One of the player's own keeps its name)
+		Want.Name = B ? (TakesName(*B) ? FString() : B->Name) : AskName.TrimStartAndEnd();
 	}
 	const TWeakPtr<SOTGCourseBuilder> Weak = SharedThis(this);
 	L->OnPlaced = [Weak](const FString&) { if (const TSharedPtr<SOTGCourseBuilder> Self = Weak.Pin()) Self->LoadBuilt(); };
@@ -301,11 +312,12 @@ void SOTGCourseBuilder::MakeAsk()
 		Add(SharedPara(FString::Printf(TEXT("%s's %s can go beside %s. %s stays as it is unless you choose to replace it."), *Want.V.By, *Want.MapName, bOwn ? TEXT("yours") : TEXT("the one you have"), bOwn ? TEXT("Yours") : TEXT("That one")), 14, Ink, Wide), 8);
 		Field(TEXT("What to do"), Dropdown(What, Want.Replace, [Labels](const FString& K) { const FString* L = Labels.Find(K); return L ? *L : K; }, [this](const FString& K) { Want.Replace = K; MakeAsk(); }, 14), 20);
 		if (!R)
-			Field(TEXT("Name in your list"), SNew(SEditableTextBox).Font(Font(14)).Text(FText::FromString(AskName)).OnTextChanged_Lambda([this](const FText& T) { AskName = T.ToString(); }));
+			Field(TEXT("Name in your list"), SNew(SEditableTextBox).Font(Font(14)).Text(FText::FromString(AskName)).HintText(FText::FromString(Want.V.Renamed ? TEXT("Leave empty for its name in the library") : TEXT(""))).OnTextChanged_Lambda([this](const FText& T) { AskName = T.ToString(); }));
 		else
 			Add(SharedPara(R->By.IsEmpty() ? FString(TEXT("Yours is kept in its earlier versions, in the course editor, so you can go back to it. The rounds you played on it stay."))
 				: FString::Printf(TEXT("Anything you changed on it goes, but it's kept in its earlier versions, in the course editor. The rounds you played on it stay."))
 				, 13, Gold, Wide), 12);
+		if (R && TakesName(*R)) Add(SharedPara(TEXT("It has a new name in the library, and yours takes that name."), 13, Gold, Wide), 6);
 		if (Want.V.Models || Want.V.Mods)
 		{
 			Add(SharedPara(Want.V.Models ? FString::Printf(TEXT("It comes with %d model%s"), Want.V.Models, Want.V.Models == 1 ? TEXT("") : TEXT("s")) : FString(TEXT("It comes with a mod")), 14, Ink, Wide, "Bold"), 20);
@@ -315,7 +327,7 @@ void SOTGCourseBuilder::MakeAsk()
 		auto Bad = [this]() -> FString {
 			if (!Want.Replace.IsEmpty()) return FString();
 			const FString N = AskName.TrimStartAndEnd();
-			if (N.IsEmpty()) return TEXT("Give it a name.");
+			if (N.IsEmpty()) return Want.V.Renamed ? FString() : FString(TEXT("Give it a name."));
 			FString Type, Number, Owner;
 			Want.Map.Split(TEXT("/"), &Type, &Number);
 			return otg::names::Blocked(N, otg::names::PlaceOf(Type, FCString::Atoi64(*Number), Want.MapName, Want.Location), &Owner) ? otg::names::Said(Owner) + TEXT(" Give it another name.") : FString();

@@ -40,6 +40,7 @@ public:
 	{
 		FString Id, Course, Group, By, Note;
 		int64 Bytes = 0, At = 0;          // (At: ms since 1970)
+		int64 Renamed = 0;                // (when the library's owner gave its course another name: the same way. 0: never)
 		int32 Holes = 0, Trees = 0, Models = 0, Mods = 0, Other = 0;   // (what was done to it, as its checker's page counted)
 		bool bPick = false;               // (recommended)
 		bool bTooNew = false;             // (it needs a newer game than this)

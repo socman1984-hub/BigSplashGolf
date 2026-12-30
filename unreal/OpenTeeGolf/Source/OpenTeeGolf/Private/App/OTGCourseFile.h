@@ -52,6 +52,7 @@ namespace otg::coursefile
 	{
 		FString Version, By, Course, Group;   // (the library's: the version, its sharer's name, whose course it is in scrambled numbers)
 		int64 At = 0, Got = 0;                // (ms since 1970: out since, and got here)
+		int64 Renamed = 0;                    // (and when the library last gave it another name, before this was got)
 		bool IsSet() const { return !Version.IsEmpty(); }
 	};
 	FCameFrom ReadCameFrom(const FString& Src);

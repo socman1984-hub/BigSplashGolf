@@ -159,6 +159,7 @@ bool UOTGSharedCourses::ReadList(const FString& Text)
 		I.Group = GetText(*X, TEXT("group"));
 		I.Bytes = GetWhole(*X, TEXT("size"), UOTGCourseLibrary::MostBytes);
 		I.At = GetWhole(*X, TEXT("at"), 1ll << 50);
+		I.Renamed = FMath::Max<int64>(0, GetWhole(*X, TEXT("renamed"), 1ll << 50));
 		if (!GetHex(I.Id, 32) || !GetHex(I.Course, 32) || (!I.Group.IsEmpty() && !GetHex(I.Group, 32)) || I.Bytes <= 0 || I.At < 0) continue;
 		I.By = GetText(*X, TEXT("by")).Left(UOTGCourseLibrary::MostBy);
 		I.Note = GetText(*X, TEXT("note")).Left(UOTGCourseLibrary::MostNote);
@@ -256,6 +257,9 @@ const UOTGSharedCourses::FVersion* UOTGSharedCourses::Newer(const FString& Cours
 	if (F.IsSet())
 		for (const FVersion& V : List)
 			if (V.Course == F.Course && V.Group == F.Group && V.By == F.By && V.At > F.At && V.Id != F.Version && (!Best || V.At > Best->At)) Best = &V;
+	// (the very one that's here, under another name since)
+	if (!Best && F.IsSet())
+		if (const FVersion* Same = Find(F.Version); Same && Same->Renamed > F.Renamed) Best = Same;
 	return Best;
 }
 
@@ -616,6 +620,7 @@ void UOTGSharedCourses::PutInPlace(FGet& G)
 				F.Course = V.Course;
 				F.Group = V.Group;
 				F.At = V.At;
+				F.Renamed = V.Renamed;
 				F.Got = (FDateTime::UtcNow() - FDateTime(1970, 1, 1)).GetTicks() / ETimespan::TicksPerMillisecond;
 				bOk = otg::coursefile::WriteCameFrom(FPaths::Combine(Sources, Folder), F);
 				// (all of them, though the player may have the same: theirs can change)

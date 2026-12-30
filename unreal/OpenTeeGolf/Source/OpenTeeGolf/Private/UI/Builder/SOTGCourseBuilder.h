@@ -108,6 +108,7 @@ private:
 	TArray<int32> Nearby(int32 I) const;   // (others on the map within a kilometre: one course can be on it twice)
 	void AskGet(const UOTGSharedCourses::FVersion& S, int32 On);
 	void StartGet();
+	bool TakesName(const FBuilt& B) const;   // (replaced by Want, it takes the name the library gave it since)
 	void AskReport(const FString& Id);
 	void MakeAsk();                        // (the question over the page, or none)
 	TSharedPtr<SBox> Over;

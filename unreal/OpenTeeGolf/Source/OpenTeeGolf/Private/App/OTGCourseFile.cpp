@@ -376,6 +376,7 @@ otg::coursefile::FCameFrom otg::coursefile::ReadCameFrom(const FString& Src)
 	J->TryGetStringField(TEXT("group"), F.Group);
 	J->TryGetNumberField(TEXT("at"), F.At);
 	J->TryGetNumberField(TEXT("got"), F.Got);
+	J->TryGetNumberField(TEXT("renamed"), F.Renamed);
 	return F;
 }
 
@@ -388,6 +389,7 @@ bool otg::coursefile::WriteCameFrom(const FString& Src, const FCameFrom& F)
 	J->SetStringField(TEXT("group"), F.Group);
 	J->SetNumberField(TEXT("at"), double(F.At));
 	J->SetNumberField(TEXT("got"), double(F.Got));
+	if (F.Renamed) J->SetNumberField(TEXT("renamed"), double(F.Renamed));
 	return FFileHelper::SaveStringToFile(CourseFileText(J), *FPaths::Combine(Src, TEXT("library.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
