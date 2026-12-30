@@ -766,7 +766,7 @@ function helperReport(state, msg, force = false) {
   if (!force && now - helperLast < 400) return;
   helperLast = now;
   fetch('/api/helper/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ course: HELPER_EXPORT, state, frac: ue.total || 0, msg: msg ?? ue.el?.querySelector('.ue-now')?.textContent ?? '' }) }).catch(() => {});
+    body: JSON.stringify({ course: HELPER_EXPORT, attempt: new URLSearchParams(location.search).get('try'), state, frac: ue.total || 0, msg: msg ?? ue.el?.querySelector('.ue-now')?.textContent ?? '' }) }).catch(() => {});
 }
 
 function ueScreen() {

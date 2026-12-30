@@ -5,6 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Big Splash Golf</title>
   <link rel="stylesheet" href="/style.css">
+  <script>
+    // Opened to export a course for the Unreal game (lib/helper.js): say so at once, and pass on
+    // errors nothing catches, so that helper.log tells a browser that never opened the page from
+    // a page that broke
+    (() => {
+      const q = new URLSearchParams(location.search), course = q.get('export');
+      if (!course) return;
+      let left = 10;
+      const tell = (state, msg) => { if (left-- > 0) fetch('/api/helper/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ course, attempt: q.get('try'), state, msg }) }).catch(() => {}); };
+      tell('open');
+      addEventListener('error', (e) => tell('error', e.message || `Could not load ${e.target?.src || e.target?.href || 'something'}`), true);
+      addEventListener('unhandledrejection', (e) => tell('error', String(e.reason?.message || e.reason)));
+    })();
+  </script>
   <script type="importmap">
     { "imports": { "three": "/vendor/three/build/three.webgpu.js", "three/webgpu": "/vendor/three/build/three.webgpu.js", "three/tsl": "/vendor/three/build/three.tsl.js", "three/addons/": "/vendor/three/examples/jsm/", "jolt-physics": "/vendor/jolt/jolt-physics.wasm-compat.js", "ez-tree": "/vendor/ez-tree/ez-tree.es.js" } }
   </script>
