@@ -85,8 +85,8 @@ to be in the game first. This needs version 0.46.2 or newer.
 
 **A model from your photos.** With Blender connected to the assistant as well, it can build the model too:
 give it photos of a clubhouse, a barn or a sign, and it models it, saves it in your mods folder and puts it
-up. First it shows you the spot on a little map in the game, so you can move it if it's wrong. The game has the steps and the request to copy: How to, the last lesson, and the course editor's AI
-assistant tab. They're also in the [course guide](https://bigsplashgolf.com/course-guide.html#photos).
+up. First it shows you the spot on a little map in the game, so you can move it if it's wrong. The game has the steps and the request to copy: press
+Build from photos in the course builder, editor or designer, or open How to at the last lesson. They're also in the [course guide](https://bigsplashgolf.com/course-guide.html#photos).
 
 It cannot reshape the ground or move greens, bunkers, fairways and tees. That is the course
 editor's work.

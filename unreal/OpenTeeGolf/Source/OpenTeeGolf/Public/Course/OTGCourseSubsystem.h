@@ -85,6 +85,10 @@ public:
 	bool bHasPendingSetup = false;
 	// (a tip shown once as the next round starts: the menu's How to sets it, starting a round from a lesson)
 	FString RoundTip;
+	// (the other way: a round left for the menu's How to on building from photos - its course, and whether
+	// the round was kept to carry on with. The menu takes it as it opens)
+	FString GuideCourse;
+	bool bGuideRoundKept = false;
 	// (a shot to watch - its file: the menu's Saved shots and History set it, and the round that starts
 	// only plays replays - FOTGRoundReplay::BeginWatch. From History: the round's own file and which of its
 	// shots, so the rest of the round can be watched too; bAll: the ones after it play on by themselves)

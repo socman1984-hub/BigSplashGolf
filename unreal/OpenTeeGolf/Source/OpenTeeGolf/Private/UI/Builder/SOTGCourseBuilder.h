@@ -42,6 +42,7 @@ public:
 	TFunction<void(const FString& CourseId)> OnEdit;    // (a built course to edit)
 	TFunction<void(bool bForests)> OnStudio;            // (the grass biomes and forests: SOTGStudio)
 	TFunction<void()> OnHowTo;                          // (the menu's How to, on building a course)
+	TFunction<void()> OnPhotosGuide;                    // (... and on building something from photos)
 	void Refresh();
 	// A course built here, picked on the map (from the Play page: a newer version of it is out)
 	void Show(const FString& CourseId);

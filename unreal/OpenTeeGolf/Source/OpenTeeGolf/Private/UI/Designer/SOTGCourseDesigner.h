@@ -79,6 +79,11 @@ public:
 	// The Flyover tab's content: made by the round (FOTGRoundFlyover - the hole and the camera are its),
 	// each time the tab's shown
 	TFunction<TSharedRef<SWidget>()> MakeFlyover;
+	// Build from photos, over the tabs: the guide to it is in the main menu, so it asks first. What leaving
+	// does to this round (the round says), and leaving
+	TFunction<FString()> LeaveSays;
+	TFunction<void()> OnPhotosGuide;
+	void AskPhotosGuide(bool bAsk);
 
 private:
 	TSharedPtr<SOTGGrassDesigner> GrassPanel;
@@ -90,6 +95,7 @@ private:
 	TSharedPtr<SOTGWaterDesigner> WaterPanel;
 	TSharedPtr<SOTGStructureDesigner> StructurePanel;
 	TSharedPtr<class SWidgetSwitcher> Switch;
-	TSharedPtr<SBox> TabRow, FlyoverBox;
+	TSharedPtr<SBox> TabRow, FlyoverBox, AskBox;
+	TSharedPtr<SWidget> TabsAndPanels;   // (hidden while it asks)
 	int32 Current = 0;
 };

@@ -340,6 +340,15 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// (testing, even in a Shipping build, which has no console: -buildertest opens the Course builder)
 	FString BuilderTest;
 	if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), BuilderTest) || FParse::Value(FCommandLine::Get(), TEXT("gettest="), BuilderTest, false) || FParse::Value(FCommandLine::Get(), TEXT("terraintest="), BuilderTest)) Page = EPage::Build;
+	// (a round left from the course designer's Build from photos button: that lesson, on its course)
+	if (UOTGCourseSubsystem* S = Courses(); S && !S->GuideCourse.IsEmpty())
+	{
+		Page = EPage::Guide;
+		GuideLesson = MAX_int32;   // (the last: GuidePage keeps it in range)
+		GuideCourse = S->GuideCourse;
+		GuideNote = S->bGuideRoundKept ? TEXT("Your round is saved. Carry on with it from the Play page.") : TEXT("");
+		S->GuideCourse.Empty();
+	}
 	// (-studio=biomes|forests[:<name>]: the studio, open on it)
 	FString StudioArg;
 	if (FParse::Value(FCommandLine::Get(), TEXT("studio="), StudioArg)) { Page = EPage::Studio; bStudioForests = StudioArg.StartsWith(TEXT("forests")); }
@@ -1363,6 +1372,7 @@ void SOTGMainMenu::Rebuild()
 			Builder->OnEdit = [this](const FString& Id) { OpenEditor(Id); };
 			Builder->OnStudio = [this](bool bForests) { OpenStudio(bForests); };
 			Builder->OnHowTo = [this]() { OpenGuide(0, 0); };
+			Builder->OnPhotosGuide = [this]() { OpenPhotosGuide(FString()); };
 		}
 		Body->SetContent(Builder.ToSharedRef());
 	}
@@ -1443,6 +1453,8 @@ void SOTGMainMenu::OpenEditor(const FString& Id, bool bReviewFirst)
 {
 	if (Net() && Net()->InSession()) return;   // (online: no changing courses)
 	SAssignNew(Editor, SOTGCourseEditor, Id).ReviewFirst(bReviewFirst);
+	// (the editor is kept, with anything not saved yet: the guide has a button back to it)
+	Editor->OnPhotosGuide = [this, Id]() { OpenPhotosGuide(Id); };
 	Editor->OnClose = [this](bool bExported) {
 		if (bExported) if (UOTGCourseSubsystem* S = Courses()) CourseList = S->ListCourses();
 		if (Builder.IsValid()) Builder->Refresh();

@@ -10,6 +10,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Course/OTGCourseData.h"
+#include "Course/OTGCourseSubsystem.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -578,10 +579,29 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 		Hud->Designer()->GroundTab()->IsOverhead = [Self]() { return Self.IsValid() && Self->IsOverhead(); };
 		Hud->Designer()->RoughTab()->OnChanged = [Self](bool bFinal) { if (Self.IsValid()) Self->SurfacesPainted(bFinal); };
 		Hud->Designer()->MakeFlyover = [Self]() { return Self.IsValid() ? Self->Flyovers().DesignerPanel() : SNullWidget::NullWidget; };
+		Hud->Designer()->LeaveSays = [Self]() -> FString {
+			if (!Self.IsValid()) return FString();
+			const AOTGRound& R = *Self;
+			if (R.Keep.HasPlay()) return TEXT("Your round is saved: carry on with it later from the Play page.");
+			if (R.Phase == EPhase::Done) return TEXT("This round is finished, so you lose nothing by going.");
+			return R.Keep.Wanted() ? TEXT("You haven't hit a shot yet, so you'd start this round again.") : TEXT("Going there ends this session, and it can't be carried on with.");
+		};
+		Hud->Designer()->OnPhotosGuide = [Self]() { if (Self.IsValid()) Self->LeaveForPhotosGuide(); };
 		Hud->Designer()->Open(C);
 		if (Tab >= 0) Hud->Designer()->ShowTab(Tab);
 	}
 	Hud->ShowDesigner(bShow);
+}
+
+void AOTGRound::LeaveForPhotosGuide()
+{
+	if (Online.bOn) return;
+	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>())
+	{
+		CS->GuideCourse = Setup_.CourseId;
+		CS->bGuideRoundKept = Keep.HasPlay();
+	}
+	QuitToMenu();
 }
 
 void AOTGRound::RefreshTrees()
@@ -672,6 +692,11 @@ void AOTGRound::GroundShaped(const TMap<int32, int32>& Changed, bool bFinal)
 double AOTGRound::BallGroundAt(double X, double Z) const
 {
 	return Course.GroundAt(X, Z);
+}
+
+SOTGCourseDesigner* AOTGRound::Designer() const
+{
+	return Hud ? Hud->Designer().Get() : nullptr;
 }
 
 SOTGGroundDesigner* AOTGRound::GroundDesigner() const

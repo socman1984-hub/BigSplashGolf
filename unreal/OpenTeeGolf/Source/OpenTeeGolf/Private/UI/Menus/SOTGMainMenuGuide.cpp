@@ -192,8 +192,21 @@ void SOTGMainMenu::OpenGuide(int32 Lesson, int32 Step)
 	Rebuild();
 }
 
+void SOTGMainMenu::OpenPhotosGuide(const FString& CourseId)
+{
+	if (!CourseId.IsEmpty()) GuideCourse = CourseId;
+	OpenGuide(MAX_int32, 0);
+}
+
 void SOTGMainMenu::GuideDo(int32 What)
 {
+	// (a course open in the editor: the same one goes back to it as it was left; and nothing takes the
+	// player to a round, or opens another, while it has changes that aren't saved)
+	if (Editor.IsValid() && (EHowToDo(What) == EHowToDo::Editor || EHowToDo(What) == EHowToDo::Round) && !GuideCourse.IsEmpty())
+	{
+		if (EHowToDo(What) == EHowToDo::Editor && Editor->Id == GuideCourse) { Page = EPage::Edit; Rebuild(); return; }
+		if (Editor->bDirty) { GuideNote = TEXT("The course editor has changes you haven't saved. Go back to it and save them first."); Rebuild(); return; }
+	}
 	// (the editor and the designer are an add-on: off, the page that turns it on)
 	if ((EHowToDo(What) == EHowToDo::Editor || EHowToDo(What) == EHowToDo::Round) && !otg::addons::On(TEXT("editor"))) { AskForAddOn(TEXT("editor")); return; }
 	switch (EHowToDo(What))
@@ -247,6 +260,12 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
 	List->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(TEXT("How to"), 22, Ink, "Bold")];
 	List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[HowToPara(TEXT("Make a real course to play, then change it: in the course editor, in a round with R, or with your own AI assistant and photos."), 318, 13)];
+	// (come here from the course editor, still open behind this page)
+	if (Editor.IsValid())
+	{
+		List->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 12)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Your course is still open there, as you left it")))
+			[Button(TEXT("Back to the course editor"), [this]() { Page = EPage::Edit; Rebuild(); }, 14, true)]];
+	}
 	for (int32 i = 0; i < All.Num(); i++)
 	{
 		const bool bOn = i == GuideLesson;
@@ -372,7 +391,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 		}
 	}
 
-	if (!GuideNote.IsEmpty()) Try->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[HowToPara(GuideNote, 430, 13, GuideNote.StartsWith(TEXT("Copied")) ? Accent : Warn)];
+	if (!GuideNote.IsEmpty()) Try->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[HowToPara(GuideNote, 430, 13, GuideNote.StartsWith(TEXT("Copied")) || GuideNote.StartsWith(TEXT("Your round is saved")) ? Accent : Warn)];
 	StepScroll->AddSlot()[Steps];
 	const bool bLastStep = GuideStep == L.Steps.Num() - 1, bLastLesson = GuideLesson == All.Num() - 1;
 	const float SW = 440, SH = 250;
