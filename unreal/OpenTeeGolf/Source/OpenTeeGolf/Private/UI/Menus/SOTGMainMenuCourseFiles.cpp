@@ -345,8 +345,9 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 			SNew(SBox).IsEnabled(NoShare.IsEmpty()).ToolTipText(FText::FromString(NoShare.IsEmpty()
 				? FString(TEXT("Save it as one small file (its design, shapes, trees and settings - not the downloads) to send to a friend. They load it with Load a shared course; their game downloads the map data, heights and photos itself. If you built it with your own lidar, those heights go with it."))
 				: NoShare))
-			[ShareButton(TEXT("Share this course"), [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend.%s"), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0, *Why) : Why; Rebuild(); }, 13)]
+			[ShareButton(SharedLib() ? TEXT("Share with a friend") : TEXT("Share this course"), [this, I]() { FString Where, Why; CourseFileNote = ShareCourse(I, Where, Why) ? FString::Printf(TEXT("Saved %s (%.0f KB): send that file to a friend.%s"), *FPaths::GetCleanFilename(Where), IFileManager::Get().FileSize(*Where) / 1024.0, *Why) : Why; Rebuild(); }, 13)]
 		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(SharedLib() ? 8 : 0, 0, 0, 0)[ShareAllTool(I)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)
 		[Ghost(TEXT("Delete…"), [this, I]() { ConfirmDelete = I.Id; CourseFileNote.Empty(); Rebuild(); }, 13)]
 	];

@@ -79,7 +79,7 @@ TArray<uint8> otg::backuplock::Lock(const TArray<uint8>& Key, const FString& Id,
 	EVP_CIPHER_CTX* C = EVP_CIPHER_CTX_new();
 	int N = 0;
 	const bool bOk = C && EVP_EncryptInit_ex(C, EVP_aes_256_gcm(), nullptr, Key.GetData(), &Out[1]) == 1
-		&& EVP_EncryptUpdate(C, nullptr, &N, For.GetData(), For.Num()) == 1
+		&& (!For.Num() || EVP_EncryptUpdate(C, nullptr, &N, For.GetData(), For.Num()) == 1)
 		&& (!Open.Num() || EVP_EncryptUpdate(C, &Out[LockHead], &N, Open.GetData(), Open.Num()) == 1)
 		&& EVP_EncryptFinal_ex(C, &Out[LockHead + Open.Num()], &N) == 1
 		&& EVP_CIPHER_CTX_ctrl(C, EVP_CTRL_GCM_GET_TAG, LockTag, &Out[LockHead + Open.Num()]) == 1;
@@ -99,13 +99,24 @@ bool otg::backuplock::Unlock(const TArray<uint8>& Key, const FString& Id, const 
 	int N = 0;
 	uint8 End[16];
 	const bool bOk = C && EVP_DecryptInit_ex(C, EVP_aes_256_gcm(), nullptr, Key.GetData(), &Locked[1]) == 1
-		&& EVP_DecryptUpdate(C, nullptr, &N, For.GetData(), For.Num()) == 1
+		&& (!For.Num() || EVP_DecryptUpdate(C, nullptr, &N, For.GetData(), For.Num()) == 1)
 		&& (!Num || EVP_DecryptUpdate(C, Open.GetData(), &N, &Locked[LockHead], Num) == 1)
 		&& EVP_CIPHER_CTX_ctrl(C, EVP_CTRL_GCM_SET_TAG, LockTag, Tag.GetData()) == 1
 		&& EVP_DecryptFinal_ex(C, End, &N) == 1;
 	EVP_CIPHER_CTX_free(C);
 	if (!bOk) Open.Reset();
 	return bOk;
+}
+
+FString otg::backuplock::Sha256(const TArray<TArray<uint8>>& Parts)
+{
+	uint8 D[LockKey];
+	EVP_MD_CTX* C = EVP_MD_CTX_new();
+	bool bOk = C && EVP_DigestInit_ex(C, EVP_sha256(), nullptr) == 1;
+	for (const TArray<uint8>& P : Parts) bOk = bOk && (!P.Num() || EVP_DigestUpdate(C, P.GetData(), P.Num()) == 1);
+	bOk = bOk && EVP_DigestFinal_ex(C, D, nullptr) == 1;
+	EVP_MD_CTX_free(C);
+	return bOk ? BytesToHex(D, LockKey).ToLower() : FString();
 }
 
 FString otg::backuplock::Scramble(const TArray<uint8>& Key, const FString& Id)

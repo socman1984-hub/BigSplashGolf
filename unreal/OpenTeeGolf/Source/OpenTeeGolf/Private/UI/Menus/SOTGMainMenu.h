@@ -51,7 +51,7 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary, AddOns, Mods, Clubs, Backup };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary, AddOns, Mods, Clubs, Backup, Share, Shared };
 	// Add-ons (SOTGMainMenuAddOns.cpp): the optional parts of the game, each on or off (OTGAddOns.h).
 	// PageAddOn: the one a page belongs to (null: always there); a link to a page that's off lands on
 	// Add-ons, saying which it needs
@@ -61,6 +61,22 @@ private:
 	bool PageOn(EPage P) const;
 	void AskForAddOn(const FString& Id);
 	FString AddOnWanted;
+	// Shared courses (SOTGMainMenuShare.cpp; OTGCourseLibrary.h): one sent to the game's library, and where each is
+	TSharedRef<SWidget> SharePage();
+	TSharedRef<SWidget> SharedPage();
+	void SharedTick();
+	class UOTGCourseLibrary* SharedLib() const;   // (null: not out yet, and nothing leads there)
+	void OpenShare(const FString& Id);
+	TSharedRef<SWidget> ShareAllTool(const struct FOTGCourseInfo& Info);
+	TSharedRef<SWidget> MySharedLink(int32 Size);
+	const FSlateBrush* SharePicture(const FString& File);
+	void ShareTest(const FString& Ids);
+	FString ShareOf, ShareBy, ShareNote, ShareSaid;   // (the course; as typed; what came of it)
+	TSet<FString> ShareTicked;                        // (the mods to go with it)
+	bool bShareMine = false;
+	FString ShareConfirm;                             // (the one whose Take it down was pressed)
+	int32 ShareSeen = -1, ShareSeenLook = -1;
+	TSharedPtr<class SScrollBox> ShareScroll;
 	// The online backup (SOTGMainMenuBackup.cpp; OTGOnlineBackup.h)
 	TSharedRef<SWidget> BackupPage();
 	void BackupTick();

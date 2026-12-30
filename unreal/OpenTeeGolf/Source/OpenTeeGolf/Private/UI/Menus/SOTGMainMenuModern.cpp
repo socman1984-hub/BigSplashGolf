@@ -110,6 +110,11 @@ FReply SOTGMainMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event
 			OpenPlay(EPlayView::Home);
 			return FReply::Handled();
 		}
+		if (Page == EPage::Share || Page == EPage::Shared)
+		{
+			GoToPage(EPage::Play);
+			return FReply::Handled();
+		}
 		if (Page == EPage::Practice && (bPracticeAll || !PracticeFocus.IsEmpty()))
 		{
 			GoToPage(EPage::Practice);
@@ -154,7 +159,7 @@ TSharedRef<SWidget> SOTGMainMenu::Navigation()
 			+ SVerticalBox::Slot().FillHeight(1).VAlign(VAlign_Center)[Text(Label,16,Active?Lime:Ink,"Bold")]
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(3)[Box(SNullWidget::NullWidget,FMargin(0),Active?Lime:FLinearColor::Transparent)]]]];
 	};
-	Tab(TEXT("Play"),EPage::Play,Page == EPage::Play || Page == EPage::Online);
+	Tab(TEXT("Play"),EPage::Play,Page == EPage::Play || Page == EPage::Online || Page == EPage::Share || Page == EPage::Shared);
 	Tab(TEXT("Practice"),EPage::Practice,Page == EPage::Practice || Page == EPage::Shots);
 	Tab(TEXT("History"),EPage::History,Page == EPage::History);
 	Tab(TEXT("Course builder"),EPage::Build,Page == EPage::Build || Page == EPage::Studio);
@@ -313,6 +318,7 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 	{
 		Tools->AddSlot()[Button(TEXT("Load a shared course"),[this]() { bShowLoadShared = true; OpenPlay(EPlayView::Library); },14)];
 		if (PageOn(EPage::Mods)) Tools->AddSlot()[Button(TEXT("Mods"),[this]() { GoToPage(EPage::Mods); },14)];
+		if (SharedLib()) Tools->AddSlot()[MySharedLink(14)];
 	}
 	Hero->AddSlot().AutoHeight().Padding(0,16,0,0)[Tools];
 	return SNew(SVerticalBox)

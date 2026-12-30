@@ -28,6 +28,8 @@ namespace otg::backuplock
 	TArray<uint8> Lock(const TArray<uint8>& Key, const FString& Id, const TArray<uint8>& Open);
 	// (false: not locked with this key, or not this thing)
 	bool Unlock(const TArray<uint8>& Key, const FString& Id, const TArray<uint8>& Locked, TArray<uint8>& Open);
+	// (plain SHA-256 of the parts one after another, as 64 hex digits. Empty: it couldn't)
+	FString Sha256(const TArray<TArray<uint8>>& Parts);
 
 	// 32 hex digits standing for a thing's name: the same on all the player's PCs, and nobody without the
 	// account's key can tell what it stands for, or try names against it

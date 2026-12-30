@@ -85,6 +85,7 @@ void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const floa
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
 	BackupTick();
+	SharedTick();
 	RenameTick();
 	// (the rows asked for their photos as they were drawn, the latest first: as many as fit in 8 ms a
 	// frame - a small cached file each, after the first time)
@@ -571,6 +572,10 @@ void SOTGMainMenu::Construct(const FArguments&)
 	{
 		FString FilesTest;
 		if (FParse::Value(FCommandLine::Get(), TEXT("coursefilestest="), FilesTest)) CourseFilesTest(FilesTest);
+	}
+	{
+		FString Shared;
+		if (FParse::Value(FCommandLine::Get(), TEXT("sharetest="), Shared, false)) ShareTest(Shared);
 	}
 	// (-watchshot: the newest saved shot watched on its course at once - for testing)
 	if (FParse::Param(FCommandLine::Get(), TEXT("watchshot")))
@@ -1201,6 +1206,7 @@ void SOTGMainMenu::GoToPage(EPage P)
 	BackupConfirm = 0;
 	bBackupCodeShown = false;
 	BackupCourseNote.Empty();
+	ShareConfirm.Reset();
 	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	if (P == EPage::Caddie || P == EPage::Commentary) bCaddieAsked = false;   // (looked at afresh each visit)
 	Rebuild();
@@ -1224,7 +1230,7 @@ void SOTGMainMenu::Rebuild()
 	};
 	for (FGroup& G : Groups) G.Pages.RemoveAll([this](const TPair<const TCHAR*, EPage>& X) { return !PageOn(X.Value); });
 	// (the course's studio and editor count as the page they were opened from)
-	const EPage Shown = Page == EPage::Studio ? EPage::Build : Page == EPage::Edit ? EditBack : Page;
+	const EPage Shown = Page == EPage::Studio ? EPage::Build : Page == EPage::Edit ? EditBack : Page == EPage::Share || Page == EPage::Shared ? EPage::Play : Page;
 	int32 OnGroup = INDEX_NONE;
 	for (int32 G = 0; G < UE_ARRAY_COUNT(Groups); ++G)
 		if (Groups[G].Pages.ContainsByPredicate([&](const TPair<const TCHAR*, EPage>& X) { return X.Value == Shown; })) OnGroup = G;
@@ -1252,7 +1258,7 @@ void SOTGMainMenu::Rebuild()
 	// the group's pages, as chips under the bar (not in the studio: it has the whole screen)
 	if (SubBar)
 	{
-		if (OnGroup != INDEX_NONE && Groups[OnGroup].Pages.Num() > 1 && Page != EPage::Studio &&
+		if (OnGroup != INDEX_NONE && Groups[OnGroup].Pages.Num() > 1 && Page != EPage::Studio && Page != EPage::Share && Page != EPage::Shared &&
 			!(bModern && (Page == EPage::Play || (Page == EPage::Practice && !bPracticeAll && PracticeFocus.IsEmpty()))))
 		{
 			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
@@ -1307,6 +1313,12 @@ void SOTGMainMenu::Rebuild()
 		const float At = BackupScroll ? BackupScroll->GetScrollOffset() : 0.f;
 		Body->SetContent(BackupPage());
 		if (BackupScroll && At > 0.f) BackupScroll->SetScrollOffset(At);
+	}
+	else if (Page == EPage::Share || Page == EPage::Shared)
+	{
+		const float At = ShareScroll ? ShareScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(Page == EPage::Share ? SharePage() : SharedPage());
+		if (ShareScroll && At > 0.f) ShareScroll->SetScrollOffset(At);
 	}
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys)
