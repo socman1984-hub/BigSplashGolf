@@ -621,7 +621,25 @@ void FOTGRoundHud::ShowShotData()
 	V.Add(TEXT("aoa"), Cl.bValid && FMath::IsFinite(Cl.AngleOfAttack) ? FString::Printf(TEXT("%.1f%s %s"), FMath::Abs(Cl.AngleOfAttack), DEG, Cl.AngleOfAttack >= 0 ? TEXT("up") : TEXT("down")) : FString());
 	V.Add(TEXT("path"), Cl.bValid && FMath::IsFinite(Cl.Path) ? Side(Cl.Path) : FString());
 	V.Add(TEXT("face"), Cl.bValid && FMath::IsFinite(Cl.FaceToTarget) ? Side(Cl.FaceToTarget) : FString());
+	V.Add(TEXT("facetopath"), Cl.bValid && FMath::IsFinite(Cl.FaceToTarget) && FMath::IsFinite(Cl.Path) ? Side(Cl.FaceToTarget - Cl.Path) : FString());
 	V.Add(TEXT("loft"), Cl.bValid ? Num(Cl.Loft, 1, DEG) : FString());
+	V.Add(TEXT("lie"), Cl.bValid && FMath::IsFinite(Cl.DynamicLie) ? Side(Cl.DynamicLie) : FString());
+	{
+		FString Imp;
+		if (Cl.bValid && FMath::IsFinite(Cl.ImpactHorizontalMm) && FMath::IsFinite(Cl.ImpactVerticalMm))
+		{
+			const int32 H = FMath::RoundToInt(Cl.ImpactHorizontalMm), Vt = FMath::RoundToInt(Cl.ImpactVerticalMm);
+			if (H == 0 && Vt == 0) Imp = TEXT("Center");
+			else
+			{
+				TArray<FString> P;
+				if (H != 0) P.Add(FString::Printf(TEXT("%dmm %s"), FMath::Abs(H), H > 0 ? TEXT("R") : TEXT("L")));
+				if (Vt != 0) P.Add(FString::Printf(TEXT("%dmm %s"), FMath::Abs(Vt), Vt > 0 ? TEXT("Hi") : TEXT("Lo")));
+				Imp = FString::Join(P, TEXT(", "));
+			}
+		}
+		V.Add(TEXT("impact"), Imp);
+	}
 	// (where it goes: known the moment it's struck, so it's all shown then - and every tile is there from the
 	// first, a dash in one with nothing to say, so none comes in later and moves the others)
 	for (const SOTGHud::FShotItem& I : SOTGHud::ShotItems()) V.FindOrAdd(I.Id);

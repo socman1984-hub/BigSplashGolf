@@ -28,7 +28,9 @@ namespace
 	{
 		return A.Connection == B.Connection && A.bConnected == B.bConnected && A.bReady == B.bReady && A.Device == B.Device && A.Battery == B.Battery
 			&& A.State == B.State && A.Text == B.Text && A.Error == B.Error && A.Mode == B.Mode && A.PortError == B.PortError
-			&& SameNum(A.Tilt, B.Tilt) && SameNum(A.Roll, B.Roll) && SameNum(A.TempC, B.TempC) && A.TiltTarget == B.TiltTarget && A.DeviceText == B.DeviceText && A.LastShotAt == B.LastShotAt;
+			&& SameNum(A.Tilt, B.Tilt) && SameNum(A.Roll, B.Roll) && SameNum(A.TempC, B.TempC)
+			&& SameNum(A.BallOffsetRightM, B.BallOffsetRightM) && SameNum(A.BallOffsetForwardM, B.BallOffsetForwardM) && SameNum(A.BallOffsetUpM, B.BallOffsetUpM)
+			&& A.TiltTarget == B.TiltTarget && A.DeviceText == B.DeviceText && A.LastShotAt == B.LastShotAt;
 	}
 	FString Num(double V) { return FMath::IsFinite(V) ? FString::Printf(TEXT("%.4f"), V) : TEXT("null"); }
 
@@ -271,6 +273,22 @@ void UOTGLaunchMonitorSubsystem::Learn(const FOTGShot& Shot)
 	}
 	FSeen& W = Seen[Chosen];
 	const bool bNew = N.Shots != W.Shots || N.bSpeed != W.bSpeed || N.bFace != W.bFace || N.bAttack != W.bAttack || N.bPutt != W.bPutt;
+	W = N;
+	if (!bNew || bThisRunOnly) return;
+	GConfig->SetString(OTGLMSection, *(TEXT("Seen_") + GetConnection()), *FString::Printf(TEXT("%d %d %d %d %d"), N.Shots, N.bSpeed, N.bFace, N.bAttack, N.bPutt), GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void UOTGLaunchMonitorSubsystem::LearnClub(const FString& Source, const FOTGClubData& C)
+{
+	if (!C.bValid || Source == TEXT("test") || (Source == TEXT("launch-monitor")) == GetInfo().bCanDisconnect) return;
+	FSeen N = Seen[Chosen];
+	auto Has = [](double V) { return FMath::IsFinite(V) && V != 0; };
+	N.bSpeed |= Has(C.SpeedMph);
+	N.bFace |= FMath::IsFinite(C.FaceToTarget) && FMath::IsFinite(C.Path) && (C.FaceToTarget != 0 || C.Path != 0);
+	N.bAttack |= Has(C.AngleOfAttack);
+	FSeen& W = Seen[Chosen];
+	const bool bNew = N.bSpeed != W.bSpeed || N.bFace != W.bFace || N.bAttack != W.bAttack;
 	W = N;
 	if (!bNew || bThisRunOnly) return;
 	GConfig->SetString(OTGLMSection, *(TEXT("Seen_") + GetConnection()), *FString::Printf(TEXT("%d %d %d %d %d"), N.Shots, N.bSpeed, N.bFace, N.bAttack, N.bPutt), GGameUserSettingsIni);
@@ -523,6 +541,21 @@ void UOTGLaunchMonitorSubsystem::Deliver(const FOTGShot& Shot)
 	OnShot.Broadcast(Shot);
 }
 
+void UOTGLaunchMonitorSubsystem::DeliverClub(const FOTGClubDataUpdate& U)
+{
+	if (!U.Club.bValid) return;
+	LearnClub(U.Source, U.Club);
+	const FOTGClubData& C = U.Club;
+	UE_LOG(LogOTGLM, Display, TEXT("Club data (%s #%d): speed %s mph, path %s, face %s, aoa %s, loft %s, lie %s, impact (%s, %s) mm"),
+		*U.Source, U.ShotNumber, *Num(C.SpeedMph), *Num(C.Path), *Num(C.FaceToTarget), *Num(C.AngleOfAttack), *Num(C.Loft),
+		*Num(C.DynamicLie), *Num(C.ImpactHorizontalMm), *Num(C.ImpactVerticalMm));
+	UE_LOG(LogOTGLM, Log, TEXT("OTGCLUBDATA {\"source\":\"%s\",\"shotNumber\":%d,\"clubSpeedMph\":%s,\"attackAngle\":%s,\"faceToTarget\":%s,\"path\":%s,\"loft\":%s,\"smashFactor\":%s,\"dynamicLie\":%s,\"impactHorizontalMm\":%s,\"impactVerticalMm\":%s}"),
+		*U.Source, U.ShotNumber, *Num(C.SpeedMph), *Num(C.AngleOfAttack), *Num(C.FaceToTarget), *Num(C.Path), *Num(C.Loft),
+		*Num(C.SmashFactor), *Num(C.DynamicLie), *Num(C.ImpactHorizontalMm), *Num(C.ImpactVerticalMm));
+	OnClubDataNative.Broadcast(U);
+	OnClubData.Broadcast(U);
+}
+
 void UOTGLaunchMonitorSubsystem::Compose()
 {
 	FOTGLaunchMonitorStatus S;
@@ -561,7 +594,11 @@ bool UOTGLaunchMonitorSubsystem::Tick(float)
 	const double Now = FPlatformTime::Seconds();
 	Device().Tick(Now);
 	// Shots from OpenConnect always count (whatever the connection), as in the web version
-	if (OcOut) for (const FOTGShot& S : OcOut->TakeShots()) Deliver(S);
+	if (OcOut)
+	{
+		for (const FOTGShot& S : OcOut->TakeShots()) Deliver(S);
+		for (const FOTGClubDataUpdate& U : OcOut->TakeClubUpdates()) DeliverClub(U);
+	}
 	// (held here: a shot could lead the game to choose another device, which renews its own)
 	const TSharedRef<FOTGLMOutbox> DevOut = Device().Out;
 	for (const FOTGShot& S : DevOut->TakeShots()) Deliver(S);
@@ -572,6 +609,7 @@ bool UOTGLaunchMonitorSubsystem::Tick(float)
 		OnShotUpdateNative.Broadcast(S);
 		OnShotUpdate.Broadcast(S);
 	}
+	for (const FOTGClubDataUpdate& U : DevOut->TakeClubUpdates()) DeliverClub(U);
 	for (const FString& N : DevOut->TakeNotices())
 	{
 		UE_LOG(LogOTGLM, Display, TEXT("Notice: %s"), *N);

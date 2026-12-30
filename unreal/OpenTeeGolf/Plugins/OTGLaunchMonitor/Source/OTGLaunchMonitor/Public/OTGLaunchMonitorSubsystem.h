@@ -10,8 +10,8 @@
 // stays disarmed after each shot until the next turn).
 //
 // The choice of connection and the Mevo+ setup are saved in GameUserSettings.ini
-// [OpenTeeGolf.LaunchMonitor]. Command line (not saved): -lm=fsgolf|direct|r10|square|frp|rela|rapsodo|protee|r50|uneekor|vtrack (OTG.LM.List),
-// -mevo=host[:port], -frp=ws://..., -ocport=<n>, -bridgecmd="<program> <args>", -lmturn (start on
+// [OpenTeeGolf.LaunchMonitor]. Command line (not saved): -lm=fsgolf|direct|r10|square|frp|rela|rapsodo|proteelink|protee|r50|uneekor|vtrack (OTG.LM.List),
+// -mevo=host[:port], -frp=ws://..., -ocport=<n>, -proteedll=<path>, -bridgecmd="<program> <args>", -lmturn (start on
 // the player's turn), -quitafter=<s>, -execat="<s>:<console command>|<s>:<command>...".
 // Console: OTG.LM.Status, OTG.LM.List, OTG.LM.Connect <launch monitor> [address], OTG.LM.Set <setting> <number>, OTG.LM.Turn 0|1, OTG.LM.Player <club>
 // [yards] [RH|LH], OTG.LM.Disconnect, OTG.LM.TestShot [mph vla hla spin axis], OTG.LM.LiveView 1|0, OTG.LM.SwingCam 1|0, OTG.LM.SwingSource auto|mevo|<webcam id>, OTG.LM.TestSwingClip.
@@ -31,6 +31,7 @@ class FOTGOpenConnectServer;
 class FOTGWebcam;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOTGShotEvent, const FOTGShot&, Shot);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOTGClubDataEvent, const FOTGClubDataUpdate&, Update);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOTGLMStatusEvent, const FOTGLaunchMonitorStatus&, Status);
 
 UCLASS()
@@ -49,6 +50,9 @@ public:
 	// ShotNumber; the game flies that shot again with it
 	UPROPERTY(BlueprintAssignable, Category = "OpenTeeGolf") FOTGShotEvent OnShotUpdate;
 	TMulticastDelegate<void(const FOTGShot&)> OnShotUpdateNative;
+	// Delayed club data arriving separately after a shot's ball data (ProTee Link, split OpenConnect packets)
+	UPROPERTY(BlueprintAssignable, Category = "OpenTeeGolf") FOTGClubDataEvent OnClubData;
+	TMulticastDelegate<void(const FOTGClubDataUpdate&)> OnClubDataNative;
 	// A message for the player from the device right now (the Mevo+ saw a swing but couldn't read it)
 	TMulticastDelegate<void(const FString&)> OnNoticeNative;
 
@@ -126,10 +130,12 @@ private:
 	void StopDevice();
 	void PlayerChanged();
 	void Deliver(const FOTGShot& Shot);
+	void DeliverClub(const FOTGClubDataUpdate& Update);
 	void Compose();
 	FOTGLMDevice& Device() const;   // (the chosen one)
 	bool Choose(const FString& Id);
 	void Learn(const FOTGShot& Shot);   // (what the shot had in it: Measures)
+	void LearnClub(const FString& Source, const FOTGClubData& Club);
 
 	// What each launch monitor's shots have had in them
 	struct FSeen { int32 Shots = 0; bool bSpeed = false, bFace = false, bAttack = false, bPutt = false; };

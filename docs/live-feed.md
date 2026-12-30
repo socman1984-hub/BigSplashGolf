@@ -122,7 +122,7 @@ On the driving range and in range games, `lie`, `hole`, `stroke`, `pin`, `slope`
   "type": "shot", "shot": 12, "playerId": "p1", "player": "Sam", "hole": 4, "stroke": 2,
   "club": "I7", "from": "fairway", "putt": false, "remote": false,
   "ball": { "speedMph": 118.6, "launchDeg": 17.8, "directionDeg": -1.2, "spinRpm": 6100, "backSpinRpm": 6094, "sideSpinRpm": -266, "spinAxisDeg": -2.5 },
-  "clubData": { "speedMph": 86.5, "attackDeg": null, "pathDeg": 1.5, "faceToTargetDeg": -0.5, "loftDeg": null, "smash": 1.37 }
+  "clubData": { "speedMph": 86.5, "attackDeg": null, "pathDeg": 1.5, "faceToTargetDeg": -0.5, "loftDeg": null, "smash": 1.37, "dynamicLieDeg": 1.2, "impactHorizontalMm": 4.0, "impactVerticalMm": -2.0 }
 }
 ```
 

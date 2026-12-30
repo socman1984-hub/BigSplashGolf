@@ -313,6 +313,34 @@ void AOTGRound::OnShotUpdate(const FOTGShot& Read)
 	UE_LOG(LogOTGRound, Display, TEXT("Shot corrected by the full result: %s -> %s, carry %.1f m, total %.1f m"), *OTGShotLine(Shot), UTF8_TO_TCHAR(Res.result.c_str()), Res.carry, Res.total);
 }
 
+void AOTGRound::OnClubData(const FOTGClubDataUpdate& Update)
+{
+	if (!Update.Club.bValid) return;
+	auto ApplyClub = [](FOTGShot& Target, const FOTGClubData& In) {
+		FOTGClubData C = In;
+		if (!FMath::IsFinite(C.SmashFactor) && FMath::IsFinite(C.SpeedMph) && C.SpeedMph > 1.0 && Target.SpeedMph > 0)
+			C.SmashFactor = Target.SpeedMph / C.SpeedMph;
+		Target.Club = C;
+	};
+	if (PendingShot && Update.ShotNumber >= 0 && PendingShot->ShotNumber == Update.ShotNumber)
+	{
+		ApplyClub(*PendingShot, Update.Club);
+		return;
+	}
+	if (!bHasRes) return;
+	const bool bMatch = Update.ShotNumber >= 0 ? (LastShot.ShotNumber == Update.ShotNumber) : !LastShot.Club.bValid;
+	if (!bMatch) return;
+	ApplyClub(LastShot, Update.Club);
+	HudView.ShowShotData();
+	// If FinishShot already ran (e.g. a quick chip or putt), patch the recorded replay and history too
+	if (Phase != EPhase::Flying)
+	{
+		if (Replay.Last && Replay.Last->Shot.ShotNumber == LastShot.ShotNumber) Replay.Last->Shot.Club = LastShot.Club;
+		if (Replay.RoundShots.Num() && Replay.RoundShots.Last().Shot.ShotNumber == LastShot.ShotNumber) Replay.RoundShots.Last().Shot.Club = LastShot.Club;
+		History.PatchLastClub(LastShot.Club);
+	}
+}
+
 void AOTGRound::RefineShot(const otg::Shot& Play, int32 Seed)
 {
 	auto At = [this](const otg::ShotResult& R) {

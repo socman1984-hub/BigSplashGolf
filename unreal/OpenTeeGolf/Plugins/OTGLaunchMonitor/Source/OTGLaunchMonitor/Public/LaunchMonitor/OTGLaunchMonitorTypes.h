@@ -59,6 +59,21 @@ struct FOTGClubData
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double Path = NAN;
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double Loft = NAN;
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double SmashFactor = NAN;
+	// Overhead camera club metrics (ProTee Link): degrees and millimetres from the sweet spot (+ right / up)
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double DynamicLie = NAN;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double ImpactHorizontalMm = NAN;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double ImpactVerticalMm = NAN;
+};
+
+// Delayed club data arriving separately after a shot's ball data (ProTee Link, split OpenConnect packets),
+// matched to the shot by ShotNumber so the HUD, coach and history update without re-flying the ball
+USTRUCT(BlueprintType)
+struct FOTGClubDataUpdate
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FString Source;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") int32 ShotNumber = -1;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FOTGClubData Club;
 };
 
 // One shot, clamped to what's possible (a bad reading never reaches the physics as NaN or a runaway
@@ -127,6 +142,10 @@ struct FOTGLaunchMonitorStatus
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double Roll = NAN;
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double TiltTarget = 12;    // (the tilt to aim for)
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double TempC = NAN;
+	// Ball position on the mat (ProTee Link, metres from play-area centre; NaN when not reported)
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double BallOffsetRightM = NAN;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double BallOffsetForwardM = NAN;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double BallOffsetUpM = NAN;
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FString DeviceText;        // the device's last status line
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FDateTime LastShotAt;
 };

@@ -329,6 +329,11 @@ void SOTGLaunchMonitorPanel::Tick(const FGeometry& Geometry, const double Time, 
 	if (!S.PortError.IsEmpty()) D.Add(S.PortError);
 	if (!S.Mode.IsEmpty()) D.Add(FString::Printf(TEXT("Mode: %s"), *S.Mode));
 	if (FMath::IsFinite(S.Tilt)) D.Add(FString::Printf(TEXT("Level: tilt %.1f°, roll %.1f° (aim for %.0f° tilt, 0° roll)"), S.Tilt, S.Roll, S.TiltTarget));
+	if (FMath::IsFinite(S.BallOffsetRightM) && FMath::IsFinite(S.BallOffsetForwardM) && FMath::IsFinite(S.BallOffsetUpM))
+		D.Add(FString::Printf(TEXT("Ball on mat: %.1f cm %s, %.1f cm %s, tee %.1f cm"),
+			FMath::Abs(S.BallOffsetRightM) * 100.0, S.BallOffsetRightM >= 0 ? TEXT("right") : TEXT("left"),
+			FMath::Abs(S.BallOffsetForwardM) * 100.0, S.BallOffsetForwardM >= 0 ? TEXT("forward") : TEXT("back"),
+			FMath::Max(0.0, S.BallOffsetUpM) * 100.0));
 	if (!S.DeviceText.IsEmpty()) D.Add(FString::Printf(TEXT("It says: %s"), *S.DeviceText));
 	if (S.LastShotAt.GetTicks()) D.Add(FString::Printf(TEXT("Last shot: %s"), *(S.LastShotAt + (FDateTime::Now() - FDateTime::UtcNow())).ToString(TEXT("%H:%M:%S"))));
 	if (MeasuresText) MeasuresText->SetText(FText::FromString(MeasuresLine(*L)));

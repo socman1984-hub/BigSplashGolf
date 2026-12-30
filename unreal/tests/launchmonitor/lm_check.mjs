@@ -5,11 +5,13 @@
 // (test/fake-bridge.js) - and compares every shot the game reports with what lib/mevo.js,
 // lib/frp.js and server.js's toShot make of the same messages.
 //
-//   node unreal/tests/launchmonitor/lm_check.mjs [mevo|rapsodo|uneekor|vtrack|protee|r50|rela|drop|frp|bridge|learn ...]
+//   node unreal/tests/launchmonitor/lm_check.mjs [mevo|rapsodo|uneekor|vtrack|proteelink|protee|r50|rela|drop|frp|bridge|learn ...]
 //   (the editor target built; no editor open; no names: all of them)
 
-import { spawn } from 'node:child_process';
+import { execFileSync, execSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeMevo, flightPayload } from '../../../test/fake-mevo.js';
@@ -43,13 +45,13 @@ function sameShot(got, want, what) {
   check(!bad.length, `${what}: ${keys.map((k) => `${k} ${got[k]?.toFixed(2)}`).join(', ')}${bad.length ? ` (expected ${bad.map((k) => `${k} ${want[k].toFixed(4)}`).join(', ')})` : ''}`);
 }
 
-// One headless run of the game; resolves with its shots (OTGSHOT lines) and log
-function runGame(args, { seconds, onLine = () => {} }) {
+// One headless run of the game; resolves with its shots (OTGSHOT lines), delayed club updates (OTGCLUBDATA), and log
+function runGame(args, { seconds, onLine = () => {}, env = {} }) {
   return new Promise((resolve) => {
     // (one command line, quoted as Unreal reads it: it parses the raw command line itself)
     const all = ['-game', '-nullrhi', '-nosound', '-unattended', '-nosplash', '-stdout', '-FullStdOutLogOutput', `-quitafter=${seconds}`, ...args];
-    const p = spawn(`"${EDITOR}" "${PROJECT}" ${all.join(' ')}`, { windowsHide: true, shell: true });
-    const shots = [], lines = [];
+    const p = spawn(`"${EDITOR}" "${PROJECT}" ${all.join(' ')}`, { windowsHide: true, shell: true, env: { ...process.env, ...env } });
+    const shots = [], clubUpdates = [], lines = [];
     let buf = '';
     const take = (d) => {
       buf += d;
@@ -60,6 +62,8 @@ function runGame(args, { seconds, onLine = () => {} }) {
         lines.push(line);
         const m = /OTGSHOT (\{.*\})/.exec(line);
         if (m) shots.push(JSON.parse(m[1]));
+        const mc = /OTGCLUBDATA (\{.*\})/.exec(line);
+        if (mc) clubUpdates.push(JSON.parse(mc[1]));
         if (/LogOTGLM/.test(line)) console.log('   ', line.replace(/^.*LogOTGLM: (Display: )?/, ''));
         onLine(line);
       }
@@ -67,7 +71,7 @@ function runGame(args, { seconds, onLine = () => {} }) {
     p.stdout.setEncoding('utf8').on('data', take);
     p.stderr.setEncoding('utf8').on('data', take);
     const killer = setTimeout(() => { console.log('  (the game didn\'t quit; stopping it)'); p.kill(); }, (seconds + 120) * 1000);
-    p.on('exit', (code) => { clearTimeout(killer); resolve({ shots, lines, code }); });
+    p.on('exit', (code) => { clearTimeout(killer); resolve({ shots, clubUpdates, lines, code }); });
   });
 }
 
@@ -297,11 +301,57 @@ async function vtrackRun() {
   check(/"Code":200/.test(replies.join('')), 'shot answered');
 }
 
+// ---------------------------------------------------------------- ProTee VX (native ProTee Link SDK)
+async function proteelinkRun() {
+  console.log('ProTee VX native ProTee Link SDK (mock ProTeeConnector.dll)');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-proteelink-'));
+  const dll = path.join(tmpDir, 'ProTeeConnector.dll');
+  const mockLog = path.join(tmpDir, 'mock.log');
+  const vswhere = 'C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe';
+  const vs = execFileSync(vswhere, ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath']).toString().trim();
+  const vcvars = path.join(vs, 'VC/Auxiliary/Build/vcvars64.bat');
+  const src = path.join(HERE, 'mock_protee_dll.cpp');
+  const obj = path.join(tmpDir, 'mock_protee_dll.obj');
+  execSync(`cmd /d /s /c "call "${vcvars}" >nul && cl /nologo /std:c++17 /O2 /EHsc /D_CRT_SECURE_NO_WARNINGS /LD "${src}" /Fe:"${dll}" /Fo:"${obj}""`, { stdio: ['ignore', 'pipe', 'inherit'], cwd: tmpDir });
+
+  const { shots, clubUpdates, lines } = await runGame(
+    ['-lm=proteelink', `-proteedll=${dll}`, '-lmturn', '-execat="2.5:OTG.LM.Status|5.5:OTG.LM.Player PT 4|8:OTG.LM.Status"'],
+    { seconds: 11, env: { PROTEE_MOCK_LOG: mockLog } },
+  );
+  const pl = shots.filter((s) => s.source === 'proteelink');
+  check(lines.some((l) => /proteelink: connected, ready/.test(l)), 'ProTee Link connected and ready');
+  check(pl.length === 2, `two ProTee Link shots (got ${pl.length})`);
+  if (pl[0]) {
+    sameShot(pl[0], toShot({ Speed: 65.0 * 2.2369362920544, VLA: 12.5, HLA: -1.2, TotalSpin: 2600, SpinAxis: 3.5, BackSpin: 2595, SideSpin: 159 }), 'ProTee Link shot 1');
+    check(pl[0].shotNumber === 101, `shot 1 number is 101 (got ${pl[0].shotNumber})`);
+  }
+  const cu = clubUpdates.filter((c) => c.source === 'proteelink');
+  check(cu.length === 1, `one delayed ProTee Link club update (got ${cu.length})`);
+  if (cu[0]) {
+    check(cu[0].shotNumber === 101, `club update matches shot 101 (got ${cu[0].shotNumber})`);
+    check(Math.abs(cu[0].clubSpeedMph - 45.0 * 2.2369362920544) < 0.05, `club speed ${cu[0].clubSpeedMph?.toFixed(2)} mph`);
+    check(Math.abs(cu[0].faceToTarget - 1.5) < 1e-3, `faceToTarget +1.5 (got ${cu[0].faceToTarget})`);
+    check(Math.abs(cu[0].path - 2.0) < 1e-3, `path +2.0 (got ${cu[0].path})`);
+    check(Math.abs(cu[0].attackAngle - 2.5) < 1e-3, `attackAngle 2.5 (got ${cu[0].attackAngle})`);
+    check(Math.abs(cu[0].dynamicLie - 1.2) < 1e-3, `dynamicLie 1.2 (got ${cu[0].dynamicLie})`);
+    check(Math.abs(cu[0].impactHorizontalMm - 8.0) < 1e-3, `impactHorizontalMm 8.0 (got ${cu[0].impactHorizontalMm})`);
+    check(Math.abs(cu[0].impactVerticalMm - (-4.0)) < 1e-3, `impactVerticalMm -4.0 (got ${cu[0].impactVerticalMm})`);
+    check(Math.abs(cu[0].smashFactor - (65.0 / 45.0)) < 0.01, `smashFactor ${cu[0].smashFactor?.toFixed(2)}`);
+  }
+  const log = fs.existsSync(mockLog) ? fs.readFileSync(mockLog, 'utf8') : '';
+  check(/CONNECT Big Splash Golf/.test(log), 'called Connect("Big Splash Golf")');
+  check(/UPDATE 1 30 1/.test(log), 'sent ReadyForShot + DR + RH');
+  check(/UPDATE 2 30 1/.test(log), 'sent ShotReceived after ball data');
+  check(/UPDATE 1 1 1/.test(log), 'sent PT club update');
+  check(/DISCONNECT/.test(log), 'called Disconnect() cleanly on exit');
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+
 // ---------------------------------------------------------------- ProTee VX (VX Connector)
 // VX Connector relays ProTee Labs' own messages to the OpenConnect listener, each ending in a
 // newline, with no heartbeats; it needs the player's information (201) to tell ProTee Labs the
 // game is ready. A swing whose club data came late arrives as two messages with one shot number:
-// the ball alone, then the club alone, which must not count as a second shot.
+// the ball alone, then the club alone, which must enrich shot 12 without counting as a third shot.
 async function proteeRun() {
   console.log('ProTee VX through VX Connector (OpenConnect)');
   const ocPort = await freePort();
@@ -323,7 +373,7 @@ async function proteeRun() {
     sock.on('data', (d) => replies.push(d));
     sock.on('error', () => {});
   };
-  const { shots, lines } = await runGame(['-lm=protee', `-ocport=${ocPort}`, '-execat="2:OTG.LM.Status|8:OTG.LM.Status"'], {
+  const { shots, clubUpdates, lines } = await runGame(['-lm=protee', `-ocport=${ocPort}`, '-execat="2:OTG.LM.Status|8:OTG.LM.Status"'], {
     seconds: 18,
     onLine: (l) => { if (/OpenConnect listener on port/.test(l)) setTimeout(send, 4000); },
   });
@@ -335,6 +385,8 @@ async function proteeRun() {
   check(oc[0]?.device === 'ProTee VX', `device "${oc[0]?.device}"`);
   check(Math.abs((oc[0]?.clubSpeedMph ?? NaN) - 98.6) < 1e-3, `club speed ${oc[0]?.clubSpeedMph?.toFixed(2)} mph`);
   check(Math.abs((oc[1]?.speedMph ?? NaN) - 88.5) < 1e-3, `the ball-only shot played (${oc[1]?.speedMph?.toFixed(1)} mph)`);
+  const lateClub = clubUpdates.find((c) => c.source === 'launch-monitor' && c.shotNumber === 12);
+  check(lateClub && Math.abs(lateClub.clubSpeedMph - 71.3) < 1e-3, `late club data for shot 12 delivered (${lateClub?.clubSpeedMph?.toFixed(1)} mph)`);
   const all = replies.join('');
   check(/"Code":201/.test(all), 'told VX Connector the player (what it relays to ProTee Labs as ready)');
   check((all.match(/"Code":200/g) || []).length >= 3, 'both shots and the late club data answered');
@@ -438,7 +490,7 @@ async function learnRun() {
 }
 
 // (all of them, or only the ones named: node lm_check.mjs mevo frp)
-const RUNS = { mevo: mevoRun, rapsodo: rapsodoRun, uneekor: uneekorRun, vtrack: vtrackRun, protee: proteeRun, r50: r50Run, rela: relaRun, drop: mevoDropRun, frp: frpRun, bridge: bridgeRun, learn: learnRun };
+const RUNS = { mevo: mevoRun, rapsodo: rapsodoRun, uneekor: uneekorRun, vtrack: vtrackRun, proteelink: proteelinkRun, protee: proteeRun, r50: r50Run, rela: relaRun, drop: mevoDropRun, frp: frpRun, bridge: bridgeRun, learn: learnRun };
 const named = process.argv.slice(2);
 const unknown = named.filter((n) => !RUNS[n]);
 if (unknown.length) { console.log(`No such run: ${unknown.join(', ')} (${Object.keys(RUNS).join(', ')})`); process.exit(2); }

@@ -377,11 +377,38 @@ void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 	if (Opts->TryGetBoolField(TEXT("LaunchMonitorBallDetected"), B) && B != bBallDetected) { bBallDetected = B; bChanged = true; }
 	if (bChanged) Publish();
 	const TSharedPtr<FJsonObject>* BallP = nullptr;
-	bool bHeartbeat = false, bHasBall = true;
+	bool bHeartbeat = false, bHasBall = true, bHasClub = false;
 	Opts->TryGetBoolField(TEXT("IsHeartBeat"), bHeartbeat);
 	Opts->TryGetBoolField(TEXT("ContainsBallData"), bHasBall);
+	Opts->TryGetBoolField(TEXT("ContainsClubData"), bHasClub);
+	auto ReadClub = [](const TSharedPtr<FJsonObject>& Cl) {
+		FOTGClubData Club;
+		Club.bValid = true;
+		auto Get = [&](const TCHAR* K) { TOptional<double> V = Num(Cl, K); return V.IsSet() ? *V : NAN; };
+		Club.SpeedMph = Get(TEXT("Speed"));
+		Club.AngleOfAttack = Get(TEXT("AngleOfAttack"));
+		Club.FaceToTarget = Get(TEXT("FaceToTarget"));
+		Club.Path = Get(TEXT("Path"));
+		Club.Loft = Get(TEXT("Loft"));
+		Club.SmashFactor = Get(TEXT("SmashFactor"));
+		return Club;
+	};
 	if (bHeartbeat || !bHasBall || !Msg->TryGetObjectField(TEXT("BallData"), BallP))
 	{
+		// Split packet: delayed club data alone (e.g. VX Connector / ProTee Labs) -> enrich the live shot instead of dropping it
+		const TSharedPtr<FJsonObject>* ClubOnlyP = nullptr;
+		if (!bHeartbeat && (bHasClub || !Opts->HasField(TEXT("ContainsClubData"))) && Msg->TryGetObjectField(TEXT("ClubData"), ClubOnlyP))
+		{
+			const TOptional<double> ShotNo = Num(Msg, TEXT("ShotNumber"));
+			FOTGClubDataUpdate U;
+			U.Source = TEXT("launch-monitor");
+			U.ShotNumber = ShotNo.IsSet() ? int32(*ShotNo) : -1;
+			U.Club = ReadClub(*ClubOnlyP);
+			Out->ClubUpdate(U);
+			Log(FString::Printf(TEXT("  club data #%d to the game"), U.ShotNumber));
+			SendJson(C, TEXT("{\"Code\":200,\"Message\":\"Club data received\"}"));
+			return;
+		}
 		SendJson(C, TEXT("{\"Code\":200,\"Message\":\"Heartbeat received\"}"));
 		return;
 	}
@@ -396,18 +423,7 @@ void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 	D.SpinAxis = Num(Ball, TEXT("SpinAxis"));
 	D.CarryYd = Num(Ball, TEXT("CarryDistance"));
 	const TSharedPtr<FJsonObject>* ClubP = nullptr;
-	if (Msg->TryGetObjectField(TEXT("ClubData"), ClubP))
-	{
-		const TSharedPtr<FJsonObject> Cl = *ClubP;
-		D.Club.bValid = true;
-		auto Get = [&](const TCHAR* K) { TOptional<double> V = Num(Cl, K); return V.IsSet() ? *V : NAN; };
-		D.Club.SpeedMph = Get(TEXT("Speed"));
-		D.Club.AngleOfAttack = Get(TEXT("AngleOfAttack"));
-		D.Club.FaceToTarget = Get(TEXT("FaceToTarget"));
-		D.Club.Path = Get(TEXT("Path"));
-		D.Club.Loft = Get(TEXT("Loft"));
-		D.Club.SmashFactor = Get(TEXT("SmashFactor"));
-	}
+	if (Msg->TryGetObjectField(TEXT("ClubData"), ClubP)) D.Club = ReadClub(*ClubP);
 	const TOptional<double> ShotNo = Num(Msg, TEXT("ShotNumber"));
 	Play(C, D, ShotNo.IsSet() ? int32(*ShotNo) : -1, true);
 }

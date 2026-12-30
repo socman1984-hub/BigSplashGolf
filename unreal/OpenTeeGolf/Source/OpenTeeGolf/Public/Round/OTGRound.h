@@ -277,6 +277,9 @@ public:
 	// Mevo+ fast shots: the full result of the shot started early - flown again from the same start
 	// with it, the ball easing onto the new path (main.js onShotUpdate)
 	void OnShotUpdate(const FOTGShot& Shot);
+	// Delayed club data arriving separately after ball launch (ProTee Link, split OpenConnect): enriches
+	// LastShot.Club and refreshes HUD/history without re-flying the ball
+	void OnClubData(const FOTGClubDataUpdate& Update);
 
 	// ---- replays (FOTGRoundReplay): the last shot again (V), saved (K)
 	void ReplayLast() { Replay.StartLast(); }
@@ -527,7 +530,7 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PinMat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FlagMat;
 	TSharedPtr<SOTGHud> Hud;
-	FDelegateHandle ShotHandle, ShotUpdateHandle, NoticeHandle;
+	FDelegateHandle ShotHandle, ShotUpdateHandle, ClubDataHandle, NoticeHandle;
 
 	otg::PlayCourse Course;
 	otg::PlayTrees Trees;
