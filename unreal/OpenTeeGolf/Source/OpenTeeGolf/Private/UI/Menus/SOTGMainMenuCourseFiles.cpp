@@ -28,6 +28,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
 #include "Dom/JsonObject.h"
@@ -372,12 +373,10 @@ TArray<FString> SOTGMainMenu::SharedFilesFound() const
 
 bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 {
-	const TSharedPtr<FJsonObject> J = ReadJsonObject(File);
-	FString Format;
+	// (someone else's: nothing in it is used until all of it has been checked)
+	const TSharedPtr<FJsonObject> J = otg::coursefile::ReadShared(File, Note);
 	const TSharedPtr<FJsonObject>* Course = nullptr;
-	if (!J.IsValid() || !J->TryGetStringField(TEXT("format"), Format) || Format != otg::coursefile::Format || !J->TryGetObjectField(TEXT("course"), Course)) { Note = TEXT("That isn't a shared course file"); return false; }
-	const TSharedPtr<FJsonObject>* B = nullptr;
-	if (!(*Course)->TryGetObjectField(TEXT("GolfSimBuilder"), B) || !(*B)->HasField(TEXT("osmId"))) { Note = TEXT("This shared course has no map source to build it from"); return false; }
+	if (!J.IsValid() || !J->TryGetObjectField(TEXT("course"), Course)) return false;
 	const FString TheirId = SafeId(J->GetStringField(TEXT("id")));
 	if (TheirId.IsEmpty()) { Note = TEXT("This shared course has no name"); return false; }
 	UOTGHelperSubsystem* H = Helper();
@@ -443,8 +442,9 @@ TSharedRef<SWidget> SOTGMainMenu::LoadSharedPanel()
 	if (!Found.Num()) V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Para(TEXT("No shared course files found there yet."), 13)];
 	for (const FString& F : Found)
 	{
-		const TSharedPtr<FJsonObject> J = ReadJsonObject(F);
-		FString Name = FPaths::GetBaseFilename(F), Where, Id;
+		FString Unread;
+		const TSharedPtr<FJsonObject> J = otg::coursefile::ReadShared(F, Unread);
+		FString Name = FPaths::GetBaseFilename(F), Where = Unread, Id;
 		if (J.IsValid()) { J->TryGetStringField(TEXT("name"), Name); J->TryGetStringField(TEXT("location"), Where); J->TryGetStringField(TEXT("id"), Id); }
 		bool bHave = false;
 		const TSharedPtr<FJsonObject>* Course = nullptr;

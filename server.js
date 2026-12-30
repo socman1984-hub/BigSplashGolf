@@ -26,6 +26,7 @@ import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate 
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
 import { blockedName, renameText, suggestNames } from './lib/blockednames.js';
 import { isOwnTerrain, unpackHeights, gridTerrain } from './lib/sharedheights.js';
+import { readShared } from './lib/coursecheck.js';
 import { listTerrainFiles, saveTerrainFile, addTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
@@ -689,11 +690,9 @@ async function updateCourse(id, log) {
   if (!b?.osmType || !b?.osmId) throw new Error('This course was not made with the builder, so it has no OpenStreetMap source');
   // (a course someone shared, the game put next to it as <id>.shared.json: { course, real } - its design and its
   // shapes, trees and edits, without the photos, nor the heights unless they were its sharer's own terrain. Built again where they had
-  // it, then theirs laid over)
+  // it, then theirs laid over. It's someone else's, so it's checked first: lib/coursecheck.js)
   const sharedFile = path.join(path.dirname(f), `${id}.shared.json`);
-  let shared = null;
-  try { shared = JSON.parse(fs.readFileSync(sharedFile, 'utf8')); } catch { shared = null; }
-  if (shared) return runShared(id, b, cd, shared, sharedFile, log);
+  if (fs.existsSync(sharedFile)) return runShared(id, b, cd, readShared(fs.readFileSync(sharedFile, 'utf8')), sharedFile, log);
   // (trees added in the editor are the player's own: they carry over)
   let keep = {};
   // (and the shapes traced from the photo or generated that the player accepted or reshaped: kept

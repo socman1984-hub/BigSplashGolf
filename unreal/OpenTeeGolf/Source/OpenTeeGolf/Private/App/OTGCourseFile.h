@@ -21,6 +21,10 @@ namespace otg::coursefile
 	TArrayView<const TCHAR* const> DesignFiles();
 
 	TSharedPtr<FJsonObject> Read(const FString& File);
+	// A course someone else made, checked before any of it is used (OTGCourseCheck.cpp). Null: it isn't right, and Why
+	// says so to the player
+	TSharedPtr<FJsonObject> ReadShared(const FString& File, FString& Why);
+	TSharedPtr<FJsonObject> CheckText(const FString& Text, FString& Why);
 	// A course's place on the map as text, "way/326388023" (its builder's osmType and osmId; empty: none)
 	FString MapSource(const TSharedPtr<FJsonObject>& Course, FString* OutId = nullptr);
 
