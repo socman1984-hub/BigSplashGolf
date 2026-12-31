@@ -410,7 +410,12 @@ void AOTGRound::ShowMenu(int32 Tab)
 			]
 			+ SVerticalBox::Slot().AutoHeight()[Tabs]
 			+ SVerticalBox::Slot().AutoHeight()[Body]
-		]);
+		], MenuTab);
+}
+
+void AOTGRound::ScrollMenu(float To)
+{
+	if (Hud) UE_LOG(LogOTGRoundMenu, Display, TEXT("menuscroll:%s"), *Hud->ScrollMenu(To));
 }
 
 void AOTGRound::CameraKey()

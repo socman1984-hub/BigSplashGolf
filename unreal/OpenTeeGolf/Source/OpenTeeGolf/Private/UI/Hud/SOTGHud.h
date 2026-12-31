@@ -141,7 +141,9 @@ public:
 	void HideScorecard();
 	// The round's menu (Esc, or the Menu button at the top right): its content made by the round
 	// (OTGRoundMenu.cpp), over a dimmed screen; shown again with new content when it changes
-	void ShowMenu(const TSharedRef<SWidget>& Content);
+	void ShowMenu(const TSharedRef<SWidget>& Content, int32 Which = 0);   // (Which: its tab and window - built again as the same one, it stays where it was scrolled to)
+	int32 MenuWhich = -1;
+	FString ScrollMenu(float To);   // (testing: its lists scrolled there, unless less than 0, and where each is)
 	bool IsMenuShown() const;
 	TFunction<void()> OnMenuButton;   // (the Menu button, top right)
 	// A question for everyone online (go to another hole?): its words and buttons, at the top in the

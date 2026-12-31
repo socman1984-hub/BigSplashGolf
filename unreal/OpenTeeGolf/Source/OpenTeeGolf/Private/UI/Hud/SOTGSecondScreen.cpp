@@ -17,6 +17,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "UI/OTGScrollKeep.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Rendering/DrawElements.h"
@@ -705,6 +706,7 @@ void SOTGSecondScreen::BuildMenu()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("Tidy up"), [this]() { TidyUp(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("As it was"), [this]() { ResetLayout(); }, 12)]
 	];
+	const TArray<float> At = otg::ui::Scrolls(MenuSlot);   // (a tick builds it again: it stays put)
 	MenuSlot->SetContent(
 		SNew(SBox).WidthOverride(470).MaxDesiredHeight(TAttribute<FOptionalSize>::CreateLambda([this]() { return FOptionalSize(float(FMath::Max(300.0, CanvasSize.Y - 80))); }))
 		[
@@ -713,6 +715,7 @@ void SOTGSecondScreen::BuildMenu()
 				SNew(SScrollBox) + SScrollBox::Slot()[V]
 			]
 		]);
+	otg::ui::ScrollTo(MenuSlot, At);
 }
 
 // ------------------------------------------------------------------ the window

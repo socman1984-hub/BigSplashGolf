@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 
 #include "UI/OTGUi.h"
+#include "UI/OTGScrollKeep.h"
 #include "Async/Async.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HAL/PlatformProcess.h"
@@ -220,5 +221,7 @@ void SOTGCourseBuilder::RebuildTerrain()
 		// (many files scroll, so the course picked below keeps its room)
 		V->AddSlot().AutoHeight()[SNew(SBox).MaxDesiredHeight(150)[SNew(SScrollBox) + SScrollBox::Slot()[Rows]]];
 	}
+	const TArray<float> At = otg::ui::Scrolls(TerrainBox);
 	TerrainBox->SetContent(Box(V, FMargin(12, 8), Solid));
+	otg::ui::ScrollTo(TerrainBox, At);
 }

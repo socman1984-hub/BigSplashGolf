@@ -9,7 +9,7 @@ The game's Slate widgets. Their look comes from `OTGUi.h` (Plugins/OTGUiKit).
 | `Designer/` | `SOTGCourseDesigner` (R in a round), with `SOTGGrassDesigner`, `SOTGTreeDesigner`, `SOTGBridgeDesigner`, `SOTGStructureDesigner` (buildings, fences, roads and train tracks) and `SOTGGroundDesigner` (the ground's shape) on its tabs. |
 | `Editor/` | `SOTGCourseEditor` (the course editor), `SOTGEditCanvas` (its map), `SOTGMowSwatch`. |
 | `Hud/` | `SOTGHud` (the round's HUD), `SOTGPanels` (the weather and test-shot panels), `SOTGRange` (the range panel). |
-| (here) | `SOTGLoading` (the loading screen). |
+| (here) | `SOTGLoading` (the loading screen) and `OTGScrollKeep.h` (a page built again stays where it was scrolled to; `-scrolltest` checks every menu page). |
 
 The minimap and the wind box are plugins (Plugins/OTGMinimap, Plugins/OTGWindIndicator). Each
 folder's `*Shared.h` or `*Style.h` holds helpers private to that folder.

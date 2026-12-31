@@ -73,6 +73,10 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs PenaltyLookCmd(TEXT("OTG.Round.PenaltyLook"), TEXT("OTG.Round.PenaltyLook <1..3>: that choice's spot looked at, nothing picked yet"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->LookAtPenalty(FCString::Atoi(*A[0]) - 1); }));
 	FAutoConsoleCommandWithWorldAndArgs HoleCmd(TEXT("OTG.Round.Hole"), TEXT("OTG.Round.Hole <number>: (testing) straight to that hole"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->TestHole(FCString::Atoi(*A[0])); }));
 	FAutoConsoleCommandWithWorldAndArgs PauseCmd(TEXT("OTG.Round.Pause"), TEXT("The pause menu (the Esc key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->TogglePause(); }));
+	FAutoConsoleCommandWithWorldAndArgs MenuScrollCmd(TEXT("OTG.Round.MenuScroll"), TEXT("Testing: the round's menu scrolled to <n>, or, with nothing, where its lists are - logged"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W)) R->ScrollMenu(A.Num() ? FCString::Atof(*A[0]) : -1.f);
+		}));
 	FAutoConsoleCommandWithWorldAndArgs MenuCmd(TEXT("OTG.Round.Menu"), TEXT("OTG.Round.Menu [0|1|2|3]: the round's menu open on that tab (the round, settings, the launch monitor, the camera)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) { if (!R->IsPaused()) R->TogglePause(); if (A.Num()) R->ShowMenu(FCString::Atoi(*A[0])); }
 	}));

@@ -153,6 +153,9 @@ private:
 	TSharedPtr<class SScrollBox> CommentaryScroll; // (the same)
 	TSharedPtr<class SScrollBox> PracticeScroll;   // (a dropdown's choice rebuilds the page: it stays where it was scrolled to)
 	void Rebuild();
+	FString PlaceKey() const;   // (which view of which page: built again as the same one, it stays where it was scrolled to)
+	FString PlaceWas;
+	void ScrollTest();  // (-scrolltest)
 	void Settle();      // (the new page laid out in full before it's first drawn: Rebuild)
 	enum class EPlayView : uint8 { Home, Library, Setup };
 	EPlayView PlayView = EPlayView::Home;

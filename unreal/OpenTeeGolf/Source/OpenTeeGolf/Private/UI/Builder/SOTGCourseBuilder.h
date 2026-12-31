@@ -83,6 +83,8 @@ private:
 	TMap<int64, int32> ById;              // (osm id -> index in Courses)
 	TArray<int32> Found;                  // (the last search's)
 	int32 Picked = INDEX_NONE;
+	TArray<int32> FoundWas;               // (the two as last shown: Rebuild)
+	int32 PickedWas = INDEX_NONE;
 	int32 WorldFrom = 0;
 	bool bWorldDone = false, bWorldAsking = false;
 	double NextWorld = 0;

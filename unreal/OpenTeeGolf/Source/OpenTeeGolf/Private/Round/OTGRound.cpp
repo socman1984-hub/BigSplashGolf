@@ -73,6 +73,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 static TAutoConsoleVariable<float> CVarChaseAfterApex(TEXT("OTG.Camera.ChaseAfterApex"), 0.4f, TEXT("Seconds after the ball's top that the flight camera starts after it"));
 static TAutoConsoleVariable<int32> CVarCameraLog(TEXT("OTG.Camera.Log"), 0, TEXT("(testing) 1: log where the ball sits in the picture every frame of a flight"));
 static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 400.f, TEXT("How far to the side (cm) the chasing camera sits, toward the way the ball curves"));
+static TAutoConsoleVariable<float> CVarChipYards(TEXT("OTG.Camera.ChipYards"), 40.f, TEXT("A shot with a short club that carries less than this (yards) is a chip: the camera follows it at the height it stood"));
 
 AOTGRound::AOTGRound()
 {
@@ -632,7 +633,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			}
 		}));
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("cameratest"))) Camera.StartTest();
+	if (FString Some; FParse::Param(FCommandLine::Get(), TEXT("cameratest")) || FParse::Value(FCommandLine::Get(), TEXT("cameratest="), Some)) Camera.StartTest();
 	// the driving range's mats, flags and distance boards, and a mark where each of the club's last
 	// shots stopped
 	// (a game on a course: the same props actor, built with nothing, for the balls' marks)
@@ -1341,11 +1342,16 @@ void AOTGRound::Tick(float Dt)
 		// (knock-down: the ball going into the structure's blocks knocks them)
 		if ((RangeMode.Knock || RangeMode.Targets) && !Replay.bOn) RangeMode.FlyBy(P);   // (and balloons, hoops, boats)
 		// (auto-putt or gimmes: the circle lit up the moment the ball rolls inside it, white again if it rolls
-		// out - on the ground only, not a ball flying over it)
+		// out - on the green only, where it counts, not a ball flying over it or rolling through the fringe)
 		if (PuttCircleOn() && !Replay.bOn && PuttCircle && PuttCircle->IsVisible())
 		{
-			const int32 In = P.y - OnGround(P.x, P.z).y < 0.1 ? PuttCircleAt(Dist(P, Pin())) : 0;
-			if (In != PuttCircleIn) SetPuttCircleIn(In);
+			const otg::Surface On = Course.SurfaceAt(P.x, P.z);
+			const int32 In = On == otg::Surface::Green && P.y - OnGround(P.x, P.z).y < 0.1 ? PuttCircleAt(Dist(P, Pin())) : 0;
+			if (In != PuttCircleIn)
+			{
+				SetPuttCircleIn(In);
+				UE_LOG(LogOTGRound, Display, TEXT("The ring lit: %d, the ball on the %s, %.1f m from the hole"), In, *SurfaceDisplay(On), Dist(P, Pin()));
+			}
 		}
 		if (!RangeMode.Targets) WaterFx.Follow(Res, AnimT);   // (the range's boats splash their own pond: FlyBy)
 		Sounds.Follow(Res, AnimT);
@@ -1391,13 +1397,13 @@ void AOTGRound::Tick(float Dt)
 			// top (OTG.Camera.ChaseAfterApex - or once it's landed, or is getting far off) it goes after it - 14 m
 			// behind it along its path, 4.5 m over it (or over where it was hit from) and 4 m to the side it
 			// curves to (OTG.Camera.ChaseSide), so the tracer runs off to the side of the picture, not straight
-			// at the lens over the ball - and on its way down it moves to where the pin shows with the ball,
-			// where it lands and where it stops (SolveFrame), looking between the two. When it sets off, how far
-			// back, how high, which side and how fast: the player's (otg::prefs::CameraChoices)
-			// (that's for the long clubs - woods, hybrids, long irons: a shorter one's ball is down again so soon that
-			// the camera goes with it the moment it's hit. "Never" stays never)
+			// at the lens over the ball. It keeps to the ball's path all the way down; once the ball's landed it turns
+			// to where the pin shows with it, further back along the path if that's what it takes (SolveFrame). When it
+			// sets off, how far back, how high, which side and how fast: the player's (otg::prefs::CameraChoices)
+			// (when's for the long clubs - woods, hybrids, long irons: with a shorter one it goes the moment the ball
+			// starts down. "Never" stays never. A chip: as high as it stood all along, just going up with the ball)
 			FString CamStart = otg::prefs::CameraGet(TEXT("Start"));
-			if (CamStart != TEXT("stay") && !otg::clubs::IsLong(Replay.bOn ? Replay.Playing.Club : Club)) CamStart = TEXT("hit");
+			if (CamStart != TEXT("stay") && !otg::clubs::IsLong(Replay.bOn ? Replay.Playing.Club : Club)) CamStart = TEXT("apex");
 			// (the driving range: standing on the mat, facing down the range - StandLook, below. A game there is
 			// followed out to its targets)
 			const bool bStand = Camera.bStand = bRange && !RangeMode.Game;
@@ -1417,8 +1423,10 @@ void AOTGRound::Tick(float Dt)
 			// (how far past the apex: 0 at the top, 1 at the landing - and on the ground)
 			const double Top = Camera.FlightTopZ, Down = FMath::Max(1.0, Top - Land.Z);
 			const double Descent = bLanded ? 1.0 : B.Z < Top - 50 ? FMath::Clamp((Top - B.Z) / Down, 0.0, 1.0) : 0.0;
-			// (the way it's going along its path, level, eased - so the camera swings round a curving shot)
-			if (N > 0)
+			const bool bChip = CamStart == TEXT("apex") && FVector::Dist2D(Land, Camera.ShotFrom) < CVarChipYards.GetValueOnGameThread() / M_TO_YD * 100.0;
+			// (the way it's going along its path, level, eased - so the camera swings round a curving shot. Down, it's
+			// left as it was: a ball that spins back would have turned it right round)
+			if (N > 0 && !bLanded)
 			{
 				const FVector Prev = World(otg::V3{ Pts[N - 1].x, Pts[N - 1].y, Pts[N - 1].z });
 				const FVector V(B.X - Prev.X, B.Y - Prev.Y, 0);
@@ -1431,15 +1439,26 @@ void AOTGRound::Tick(float Dt)
 			if (Camera.ChaseDir.IsNearlyZero() && Flat.Size() > 1) Camera.ChaseDir = Flat.GetSafeNormal();
 			const bool bPastTop = Camera.ApexAt >= 0 && AnimT - Camera.ApexAt >= CVarChaseAfterApex.GetValueOnGameThread();
 			const bool bGo = CamStart == TEXT("stay") ? false : CamStart == TEXT("down") ? Descent > 0.4 || bLanded
+				: CamStart == TEXT("apex") ? Camera.ApexAt >= 0 || bLanded
 				: CamStart == TEXT("top") ? bPastTop || Descent > 0.2 || bLanded || FVector::Dist(Camera.CamPos, B) > 18000.0
 				: bLanded || (N > 0 && AnimT >= FMath::Max(0.05, FCString::Atod(*CamStart)));   // ("hit": 0; or the seconds)
 			if (Camera.bChasing && CamStart == TEXT("stay")) Camera.bChasing = false;   // (changed mid-flight: it stops there)
 			if (!Camera.bChasing && bGo)
 			{
 				Camera.bChasing = true;
+				Camera.ChipZ = Camera.CamPos.Z;
 				Camera.CamSpeed = PaceFrom;   // (catching up: a swoop over a second or two)
 			}
 			if (!Camera.bChasing) Camera.CamGoal = Camera.CamPos;   // (staying put, watching it go)
+			else if (bChip && !RangeMode.Knock)
+			{
+				Camera.bChip = true;
+				// (along the line it was hit on, never back past where it stood)
+				const FVector U = Flat.GetSafeNormal();
+				const FVector At = Camera.ShotFrom + U * FMath::Max(-350.0, Flat.Size() - BackWant * 0.6);
+				Camera.CamGoal = FVector(At.X, At.Y, Camera.ChipZ);
+				Camera.CamSpeed = FMath::Min(PaceTo, Camera.CamSpeed + float(Dt) * PaceUp);
+			}
 			else if (!Camera.ChaseDir.IsNearlyZero())
 			{
 				// (the side: the way the whole flight curves - where it lands against the line it set off on - the
@@ -1465,48 +1484,18 @@ void AOTGRound::Tick(float Dt)
 					Up = FMath::Lerp(135.0, UpWant, Back / BackWant);
 				}
 				Up += FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z;
-				FVector Dir = Camera.ChaseDir;
-				if (bShowPin && !RangeMode.Knock)
-				{
-					// (on its way down, round to where the pin shows with it. Where it's landing is known already)
-					const FVector Stop = World(Res.rest), Ask(BackWant, UpWant, SideWant);
-					int32 C = 0;
-					while (Res.hasCarryPoint && C < int32(Pts.size()) && Pts[C].t <= Res.carryPoint.t) C++;
-					const FVector Before = C > 1 ? World(otg::V3{ Pts[FMath::Max(0, C - 8)].x, Pts[FMath::Max(0, C - 8)].y, Pts[FMath::Max(0, C - 8)].z }) : Camera.ShotFrom;
-					FVector LandDir = FVector(Land.X - Before.X, Land.Y - Before.Y, 0).GetSafeNormal();
-					if (LandDir.IsNearlyZero()) LandDir = Camera.ChaseDir;
-					if (!Camera.bFrameSolved || !Camera.FrameLand.Equals(Land, 1.0) || !Camera.FrameRest.Equals(Stop, 1.0) || !Camera.FrameAsk.Equals(Ask, 0.1))
-					{
-						Camera.SolveFrame(Land, Stop, LandDir, BackWant, UpWant, SideWant);
-						Camera.FrameLand = Land; Camera.FrameRest = Stop; Camera.FrameAsk = Ask;
-						Camera.bFrameSolved = true;
-						if (Camera.FrameK < 0.01) { Camera.FrameTurnNow = Camera.FrameTurn; Camera.FrameBackNow = Camera.FrameBack; Camera.FrameHeightNow = Camera.FrameHeight; }
-					}
-					// (a long way round: begun sooner and turned quicker, to be there by the landing)
-					const bool bFarRound = FMath::Abs(Camera.FrameTurn) > FMath::DegreesToRadians(50.0);
-					const double E = 1.0 - FMath::Exp(-Dt * (bFarRound ? 3.5 : 2.5));
-					Camera.FrameTurnNow += (Camera.FrameTurn - Camera.FrameTurnNow) * E;
-					Camera.FrameBackNow += (Camera.FrameBack - Camera.FrameBackNow) * E;
-					Camera.FrameHeightNow += (Camera.FrameHeight - Camera.FrameHeightNow) * E;
-					Camera.FrameK += (FMath::SmoothStep(0.0, bFarRound ? 0.15 : 0.35, Descent) - Camera.FrameK) * E;
-					// (round the ball, not across it; wherever the ball bounces or spins back to, it ends up the way worked out)
-					const double Yaw = FMath::Atan2(Camera.ChaseDir.Y, Camera.ChaseDir.X);
-					const double Turned = Yaw + Camera.FrameK * (FMath::FindDeltaAngleRadians(Yaw, FMath::Atan2(LandDir.Y, LandDir.X)) + Camera.FrameTurnNow);
-					Dir = FVector(FMath::Cos(Turned), FMath::Sin(Turned), 0);
-					Back = FMath::Lerp(Back, Camera.FrameBackNow, Camera.FrameK);
-					Up = FMath::Lerp(Up, Camera.FrameHeightNow, Camera.FrameK);
-				}
-				else Camera.FrameK = 0;
+				const FVector Dir = Camera.ChaseDir;
 				const FVector Right = FVector::CrossProduct(FVector::UpVector, Dir);
 				Camera.CamGoal = B - Dir * Back + Right * Camera.ChaseSide + FVector(0, 0, Up);
+				if (bShowPin && !RangeMode.Knock && bLanded) Camera.TurnToPin(B, Dt);
 				// (closing in, then keeping up - and in time for the landing, however gently it set off)
-				const float PaceMax = FMath::Lerp(PaceTo, FMath::Max(PaceTo, 3.f), float(Camera.FrameK));
-				Camera.CamSpeed = FMath::Min(PaceMax, Camera.CamSpeed + float(Dt) * (Camera.FrameK > 0.3 ? FMath::Max(PaceUp, 1.2f) : PaceUp));
+				const float PaceMax = FMath::Lerp(PaceTo, FMath::Max(PaceTo, 3.f), float(Descent));
+				Camera.CamSpeed = FMath::Min(PaceMax, Camera.CamSpeed + float(Dt) * (Descent > 0.3 ? FMath::Max(PaceUp, 1.2f) : PaceUp));
 				// (knock-down: in front of the structure, off to the side, not chasing the ball into it)
 				if (RangeMode.Knock && RangeMode.Knock->Num()) Camera.CamGoal = RangeMode.Knock->ViewFrom;
 			}
-			// (the turn toward the pin eased in over about a second: the camera itself stays locked on the ball)
-			const double Want = (bShowPin ? 0.5 : 0.0) * FMath::SmoothStep(0.0, 1.0, FMath::Min(1.0, Descent * 2.5));
+			// (once it's landed, the turn toward the pin, eased in over about a second: till then it's locked on the ball)
+			const double Want = bShowPin && bLanded ? 0.5 : 0.0;
 			Camera.PinLean += (Want - Camera.PinLean) * (1.0 - FMath::Exp(-Dt * 3.0));
 			// (where it looks: worked out once the camera has moved this frame - after UpdateCamera, below.
 			// From where it was a frame ago, the turn toward the pin came out a little different each frame
@@ -1519,12 +1508,26 @@ void AOTGRound::Tick(float Dt)
 		{
 			// (a replay: back to what was going on; else where it finished counts)
 			if (Replay.bOn) Replay.Finished();
-			else if (!Online.HoldFinish()) FinishShot();
+			else if (!Online.HoldFinish())
+			{
+				// (stopped where it landed: a little longer there, for the camera to get round to the pin)
+				const bool bTurning = Camera.bChasing && otg::prefs::CameraPin() && !bRange && !bMini && Camera.PinLean < 0.4;
+				FinishShot();
+				if (bTurning && Phase == EPhase::Resting && !Penalty.bOn && !PendingShot) PhaseTimer += 0.8;
+			}
 		}
 	}
 	else if (Phase == EPhase::Resting)
 	{
 		PhaseTimer -= Dt;
+		// (the turn to the pin goes on with the ball at rest: many stop where they land)
+		if (Camera.bChasing && !Camera.bBroadcast && !bRange && !bMini && !Replay.bOn && !Penalty.bOn && !RangeMode.Knock && BallMesh && otg::prefs::CameraPin())
+		{
+			FlightLookBall = BallMesh->GetComponentLocation();
+			Camera.TurnToPin(FlightLookBall, Dt);
+			Camera.PinLean += (0.5 - Camera.PinLean) * (1.0 - FMath::Exp(-Dt * 3.0));
+			bFlightLookDue = true;
+		}
 		if (Penalty.bOn && Penalty.LookIn > 0 && (Penalty.LookIn -= Dt) <= 0) LookAtPenalty(Penalty.Picked);
 		if (PhaseTimer <= 0) { if (bAutoPuttDue) AutoPutt(); else if (bRange || RangeMode.Game) RangeMode.NewBall(); else if (!Turns.RoundAfterShot()) NextShot(); }
 	}

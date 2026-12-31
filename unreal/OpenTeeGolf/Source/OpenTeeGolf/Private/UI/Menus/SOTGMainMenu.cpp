@@ -47,6 +47,7 @@
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "UI/OTGUi.h"
+#include "UI/OTGScrollKeep.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -437,6 +438,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			return EActiveTimerReturnType::Continue;
 		}));
 	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("scrolltest"))) ScrollTest();
 	// (testing, -flashtest: the round's setup rebuilt as a dropdown's choice does, photographed before, in the
 	// first frame after and once settled - Saved/Screenshots/flash_0, _1, _2 - then the game closed; all three
 	// should be the same. With -nosettle, as it was before Settle. From the core ticker, between two frames, as a click is)
@@ -1232,6 +1234,7 @@ void SOTGMainMenu::GoToPage(EPage P)
 	if (P == EPage::History) bHistoryOverview = bModern;
 	if (P == EPage::Practice) { PracticeFocus.Reset(); bPracticeAll = false; PracticeScroll.Reset(); }
 	Page = P;
+	PlaceWas.Reset();   // (gone to afresh: from the top)
 	AddOnWanted.Reset();
 	KeyAction.Reset();
 	BackupConfirm = 0;
@@ -1241,6 +1244,13 @@ void SOTGMainMenu::GoToPage(EPage P)
 	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	if (P == EPage::Caddie || P == EPage::Commentary) bCaddieAsked = false;   // (looked at afresh each visit)
 	Rebuild();
+}
+
+FString SOTGMainMenu::PlaceKey() const
+{
+	const UOTGNetSubsystem* N = Net();
+	return FString::Printf(TEXT("%d/%d/%d/%s/%d/%d/%d/%d/%s/%d/%d"), int32(Page), int32(PlayView), SettingsCat, *PracticeFocus, bPracticeAll, GuideLesson,
+		HistoryView, bHistoryOverview, *ShareOf, Page == EPage::Shots ? ShotPick : 0, Page == EPage::Online && N && N->InSession());
 }
 
 void SOTGMainMenu::Rebuild()
@@ -1303,6 +1313,16 @@ void SOTGMainMenu::Rebuild()
 		else SubBar->SetContent(SNullWidget::NullWidget);
 	}
 	if (TabBar) TabBar->SetContent(Tabs);
+	// (every list and column of the page stays where it was scrolled to, unless it's another page or part of
+	// one. The builder, the editor and the studio are kept as they are. Another part of the settings: only
+	// the side list, its first)
+	const FString Place = PlaceKey();
+	const bool bKept = Page == EPage::Build || Page == EPage::Edit || Page == EPage::Studio;
+	const bool bPart = Page == EPage::Settings && PlaceWas.StartsWith(FString::Printf(TEXT("%d/"), int32(Page)));
+	TArray<float> Places;
+	if (!bKept && (Place == PlaceWas || bPart)) Places = otg::ui::Scrolls(Body);
+	if (Place != PlaceWas && Places.Num() > 1) Places.SetNum(1);
+	PlaceWas = Place;
 	// (the studio's preview plot goes when it's left)
 	if (Page != EPage::Studio && Studio.IsValid()) { Body->SetContent(SNullWidget::NullWidget); Studio.Reset(); }
 	if (Backdrop) Backdrop->SetImage(bModern || Setup.CourseId.IsEmpty() ? nullptr : PhotoOf(Setup.CourseId, EPhoto::Backdrop));
@@ -1411,7 +1431,50 @@ void SOTGMainMenu::Rebuild()
 	else Body->SetContent(SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[CalibrateNext()]
 		+ SVerticalBox::Slot().AutoHeight()[SNew(SOTGLaunchMonitorPanel).Wide(true)]]);
+	if (!bKept) otg::ui::ScrollTo(Body, Places);
 	Settle();
+}
+
+// (testing, -scrolltest: every page scrolled down, then built again as a choice on it does: where each of its
+// lists was and is, logged - in a small window, so there's something to scroll - then the game closed)
+void SOTGMainMenu::ScrollTest()
+{
+	TArray<TPair<FString, TFunction<void()>>> Views;
+	for (int32 i = 0; i < 6; ++i) Views.Emplace(FString::Printf(TEXT("settings%d"), i), [this, i]() { SettingsCat = i; GoToPage(EPage::Settings); });
+	const TPair<const TCHAR*, EPage> Pages[] = { { TEXT("clubs"), EPage::Clubs }, { TEXT("players"), EPage::Players }, { TEXT("addons"), EPage::AddOns }, { TEXT("mods"), EPage::Mods },
+		{ TEXT("online"), EPage::Online }, { TEXT("howto"), EPage::Guide }, { TEXT("whatsnew"), EPage::WhatsNew }, { TEXT("lm"), EPage::LaunchMonitor }, { TEXT("keys"), EPage::Keys },
+		{ TEXT("caddie"), EPage::Caddie }, { TEXT("commentary"), EPage::Commentary }, { TEXT("backup"), EPage::Backup }, { TEXT("shots"), EPage::Shots }, { TEXT("history"), EPage::History } };
+	for (const auto& X : Pages) Views.Emplace(X.Key, [this, P = X.Value]() { GoToPage(P); });
+	Views.Emplace(TEXT("play setup"), [this]() { GoToPage(EPage::Play); PlayView = EPlayView::Setup; Rebuild(); });
+	Views.Emplace(TEXT("practice all"), [this]() { GoToPage(EPage::Practice); bPracticeAll = true; Rebuild(); });
+	RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateLambda([this, Views, Step = -8, Was = TArray<float>(), Bad = 0](double, float) mutable {
+		if (++Step < 0) return EActiveTimerReturnType::Continue;
+		const int32 I = Step / 4;
+		if (I >= Views.Num())
+		{
+			UE_LOG(LogTemp, Display, TEXT("scrolltest: done, %d moved"), Bad);
+			if (GEngine) GEngine->Exec(nullptr, TEXT("quit"));
+			return EActiveTimerReturnType::Stop;
+		}
+		if (Step % 4 == 0) Views[I].Value();
+		else if (Step % 4 == 1) { TArray<TSharedRef<SScrollBox>> B; otg::ui::ScrollBoxesIn(Body.ToSharedRef(), B); for (const auto& X : B) X->SetScrollOffset(120.f); }
+		else if (Step % 4 == 2) { Was = otg::ui::Scrolls(Body); Rebuild(); }
+		else
+		{
+			const TArray<float> Now = otg::ui::Scrolls(Body);
+			FString Line;
+			bool bSame = Now.Num() == Was.Num();
+			for (int32 k = 0; k < Now.Num(); ++k)
+			{
+				const float W = Was.IsValidIndex(k) ? Was[k] : -1.f;
+				bSame &= FMath::Abs(W - Now[k]) < 1.f;
+				Line += FString::Printf(TEXT("  %.0f>%.0f"), W, Now[k]);
+			}
+			Bad += !bSame;
+			UE_LOG(LogTemp, Display, TEXT("scrolltest: %s %s%s"), *Views[I].Key, bSame ? TEXT("stayed") : TEXT("MOVED"), *Line);
+		}
+		return EActiveTimerReturnType::Continue;
+	}));
 }
 
 // New scale boxes and wrapped text only know their size once they've been painted, so a page just rebuilt

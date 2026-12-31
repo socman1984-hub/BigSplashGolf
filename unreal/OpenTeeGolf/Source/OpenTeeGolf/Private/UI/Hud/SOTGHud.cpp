@@ -25,6 +25,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "UI/OTGScrollKeep.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -1207,6 +1208,7 @@ void SOTGHud::ShowReplayList(const FString& Title, const FString& Small, const T
 				FMargin(12, 7), FLinearColor(1, 1, 1, 0.05f))
 		];
 	}
+	const TArray<float> At = otg::ui::Scrolls(ListSlot);   // (a filter or a shot's button builds it again: it stays put)
 	ListSlot->SetContent(SNew(SBox).WidthOverride(900).MaxDesiredHeight(660)
 		[
 			Box(SNew(SVerticalBox)
@@ -1221,6 +1223,7 @@ void SOTGHud::ShowReplayList(const FString& Title, const FString& Small, const T
 				+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[List]],
 				FMargin(20, 16), Solid)
 		]);
+	otg::ui::ScrollTo(ListSlot, At);
 	ListSlot->SetVisibility(EVisibility::Visible);
 }
 
@@ -1758,12 +1761,15 @@ void SOTGHud::HideScorecard()
 	CardSlot->SetVisibility(EVisibility::Collapsed);
 }
 
-void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content)
+void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content, int32 Which)
 {
+	const TArray<float> At = IsMenuShown() && Which == MenuWhich ? otg::ui::Scrolls(PauseSlot) : TArray<float>();
+	MenuWhich = Which;
 	if (otg::menu::Modern())
 	{
 		PlayLayer->SetVisibility(EVisibility::Collapsed);
 		PauseSlot->SetContent(Content);
+		otg::ui::ScrollTo(PauseSlot, At);
 		PauseSlot->SetVisibility(EVisibility::Visible);
 		return;
 	}
@@ -1775,7 +1781,21 @@ void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content)
 			// bottom never cut off)
 			Box(SNew(SScrollBox) + SScrollBox::Slot()[Content], FMargin(28, 22), Solid)
 		]);
+	otg::ui::ScrollTo(PauseSlot, At);
 	PauseSlot->SetVisibility(EVisibility::Visible);
+}
+
+FString SOTGHud::ScrollMenu(float To)
+{
+	TArray<TSharedRef<SScrollBox>> Boxes;
+	otg::ui::ScrollBoxesIn(PauseSlot.ToSharedRef(), Boxes);
+	FString Line;
+	for (const TSharedRef<SScrollBox>& B : Boxes)
+	{
+		if (To >= 0) B->SetScrollOffset(To);
+		Line += FString::Printf(TEXT(" %.0f"), B->GetScrollOffset());
+	}
+	return Line;
 }
 
 bool SOTGHud::IsMenuShown() const

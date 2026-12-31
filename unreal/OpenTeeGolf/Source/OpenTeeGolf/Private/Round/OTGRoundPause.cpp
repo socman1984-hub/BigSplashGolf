@@ -267,7 +267,7 @@ void AOTGRound::ShowModernMenu(const TSharedRef<SWidget>& Options)
 	Hud->ShowMenu(SNew(SOverlay)
 		+ SOverlay::Slot()[SNew(SImage).Image(Art.Wash(false))]
 		+ SOverlay::Slot()[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
-			[SNew(SBox).WidthOverride(1600).HeightOverride(900)[Layer]]]);
+			[SNew(SBox).WidthOverride(1600).HeightOverride(900)[Layer]]], MenuTab + 10 * int32(MenuDialog));
 }
 
 TSharedRef<SWidget> AOTGRound::PauseHome()

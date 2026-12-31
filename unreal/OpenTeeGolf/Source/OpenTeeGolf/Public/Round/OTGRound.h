@@ -233,6 +233,7 @@ public:
 	void ShowMenu(int32 Tab = -1);     // (shown or built again on that tab: 0 the round, 1 settings, 2 the launch monitor; -1 the one it was on)
 	void SkipHole();                   // (on to the next hole, this one left unscored - online: once everyone says yes)
 	void GoToHole(int32 Number);       // (that hole, 1 the first - online: once everyone says yes)
+	void ScrollMenu(float To);         // (testing: OTG.Round.MenuScroll)
 	void GoToHoleNow(int32 Index);     // (everyone's agreed: there now)
 	void FinishHole();                 // (this player's hole finished for them: the strokes it would likely take, and a penalty stroke)
 	int32 FinishScore(int32* ToHoleOut = nullptr) const;

@@ -103,10 +103,12 @@ struct FOTGRoundCamera
 	bool bBroadcast = false, bLow = false;
 	bool bInside = false;   // (the putt-putt: at a ball that stopped in the tunnel)
 	void ResetFlight();   // (a shot setting off, or a replay of one: from ShotFrom)
-	// Where to watch a ball come down from so the pin's in the picture with it, where it lands and where it
-	// stops: the turn round the ball from the way it flies, how far back and how high - worked out once for
-	// the shot (again if its path is corrected, or a setting changes)
-	void SolveFrame(const FVector& Land, const FVector& Rest, const FVector& LandDir, double Back0, double Height0, double Side);
+	// Where to watch a ball that's landed from so the pin's in the picture with it where it stops: how far back
+	// along its path and how high - worked out once for the shot (again if its path is corrected, or a setting changes)
+	void SolveFrame(const FVector& Rest, const FVector& Path, double Back0, double Height0, double Side);
+	// The ball down: the camera on from where it's got to, back along the ball's path to SolveFrame's place
+	void TurnToPin(const FVector& Ball, float Dt);
+	bool bChip = false;   // (a chip: it stays as high as it stood)
 	void StartTest();     // (testing, -cameratest)
 	double HalfViewV() const;   // (half the picture's height, radians: 60 degrees across, whatever the window's shape)
 	void ToggleFreeView();
@@ -154,9 +156,10 @@ struct FOTGRoundCamera
 	double PinLean = 0;   // (how far the flight camera has turned from the ball toward the pin, 0 to 0.5)
 	double FrameK = 0;    // (how far it's moved to where the pin shows too - SolveFrame's place: 0 to 1)
 	bool bFrameSolved = false;
-	FVector FrameLand = FVector::ZeroVector, FrameRest = FVector::ZeroVector, FrameAsk = FVector::ZeroVector;   // (what it was worked out for)
-	double FrameTurn = 0, FrameBack = 0, FrameHeight = 0;            // (its answer: radians, cm, cm)
-	double FrameTurnNow = 0, FrameBackNow = 0, FrameHeightNow = 0;   // (eased to it)
+	FVector FrameRest = FVector::ZeroVector, FrameAsk = FVector::ZeroVector;   // (what it was worked out for)
+	double ChipZ = 0;     // (a chip's: how high the camera stood)
+	double FrameBack = 0, FrameHeight = 0;         // (its answer: cm, cm)
+	double FrameBackNow = 0, FrameHeightNow = 0;   // (eased to it)
 	double OverviewLeft = 0;
 	float CamSpeed = 3.f;
 	FVector OrbitCentre = FVector::ZeroVector, OrbitGoal = FVector(1e30);   // (the address view: AddressView, UpdateCamera)

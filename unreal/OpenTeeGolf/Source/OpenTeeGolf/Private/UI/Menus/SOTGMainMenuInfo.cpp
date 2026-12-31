@@ -489,7 +489,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 				[this, Key](const FString& V) { otg::prefs::CameraSet(Key, V); Rebuild(); }, 14)),
 				TAttribute<bool>::CreateLambda([Key]() { return Key == TEXT("Start") || otg::prefs::CameraGet(TEXT("Start")) != TEXT("stay"); }));
 		}
-		C.Add(TEXT("Keep the pin in the picture"), TEXT("As the ball comes down, the camera moves to where you can see the pin too, so you can tell how close you are while it lands and rolls. Off, it only follows the ball."),
+		C.Add(TEXT("Keep the pin in the picture"), TEXT("Once the ball lands, the camera turns to show the pin with it, so you can tell how close you are. Off, it only follows the ball."),
 			SetTick([]() { return otg::prefs::CameraPin(); }, [](bool b) { otg::prefs::SetCameraPin(b); }));
 		Cards.Add(C.Make(TEXT("The flight camera"), FString(), Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetCamera(); Rebuild(); }, 13)));
 	}

@@ -24,6 +24,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "UI/OTGScrollKeep.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -355,5 +356,12 @@ void SOTGCourseBuilder::Rebuild()
 	Rest->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[PickedCard()];
 	Rest->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[JobCard()];
 	V->AddSlot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[Rest]];
+	// (what the search found stays where it was scrolled to when one of them's picked; the course's card too,
+	// till it's another course)
+	TArray<float> At = FoundWas == Found ? otg::ui::Scrolls(Lower) : TArray<float>();
+	if (PickedWas != Picked && At.Num()) At.Last() = 0;
+	FoundWas = Found;
+	PickedWas = Picked;
 	Lower->SetContent(V);
+	otg::ui::ScrollTo(Lower, At);
 }

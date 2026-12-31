@@ -272,6 +272,32 @@ void FOTGRoundCamera::ResetFlight()
 	ChaseSideSign = 0;
 	FrameK = 0;
 	bFrameSolved = false;
+	bChip = false;
+}
+
+void FOTGRoundCamera::TurnToPin(const FVector& Ball, float Dt)
+{
+	if (bChip || ChaseDir.IsNearlyZero()) return;
+	const FVector Stop = Round->World(Round->Res.rest), Right = FVector::CrossProduct(FVector::UpVector, ChaseDir), From = CamGoal - Ball;
+	if (!bFrameSolved || !FrameRest.Equals(Stop, 1.0))
+	{
+		if (!bFrameSolved)
+		{
+			// (the place it was making for, as the ball came down)
+			FrameAsk = FVector(-FVector::DotProduct(From, ChaseDir), From.Z, 0);
+			FrameBackNow = FrameAsk.X;
+			FrameHeightNow = FrameAsk.Y;
+		}
+		SolveFrame(Stop, ChaseDir, FrameAsk.X, FrameAsk.Y, ChaseSide);
+		FrameRest = Stop;
+		bFrameSolved = true;
+	}
+	const double E = 1.0 - FMath::Exp(-Dt * 4.0);
+	FrameBackNow += (FrameBack - FrameBackNow) * E;
+	FrameHeightNow += (FrameHeight - FrameHeightNow) * E;
+	FrameK += (1.0 - FrameK) * E;
+	CamGoal = Ball - ChaseDir * FrameBackNow + Right * ChaseSide + FVector(0, 0, FrameHeightNow);
+	CamSpeed = FMath::Max(CamSpeed, 3.f);
 }
 
 FVector FOTGRoundCamera::StandLook(const FVector& Ball, float Dt)
@@ -294,17 +320,14 @@ double FOTGRoundCamera::HalfViewV() const
 	return FMath::Atan(FMath::Tan(FMath::DegreesToRadians(30.0)) * Vp.Y / Vp.X);
 }
 
-void FOTGRoundCamera::SolveFrame(const FVector& Land, const FVector& Rest, const FVector& LandDir, double Back0, double Height0, double Side)
+void FOTGRoundCamera::SolveFrame(const FVector& Rest, const FVector& Path, double Back0, double Height0, double Side)
 {
 	const double Started = FPlatformTime::Seconds();
 	const FVector Foot = Round->World(Round->Pin());
 	const FVector PinMid = Foot + FVector(0, 0, 100);
 	// (the two no further apart in the picture than this, so both stand clear of its edges)
 	const double MaxYaw = 34.0, MaxPitch = FMath::Max(10.0, FMath::RadiansToDegrees(HalfViewV()) * 2 - 9.0);
-	auto EyeFor = [&](const FVector& Ball, double Turn, double Back, double Up) {
-		const FVector D = LandDir.RotateAngleAxis(Turn, FVector::UpVector);
-		return Ball - D * Back + FVector::CrossProduct(FVector::UpVector, D) * Side + FVector(0, 0, Up);
-	};
+	auto EyeFor = [&](double Back, double Up) { return Rest - Path * Back + FVector::CrossProduct(FVector::UpVector, Path) * Side + FVector(0, 0, Up); };
 	// how far (degrees) the ball and the pin are past fitting in the picture together
 	auto Over = [&](const FVector& Eye, const FVector& Ball) {
 		const FRotator A = (Ball - Eye).Rotation(), B = (PinMid - Eye).Rotation();
@@ -339,20 +362,17 @@ void FOTGRoundCamera::SolveFrame(const FVector& Land, const FVector& Rest, const
 		}
 		return false;
 	};
-	// Every place round the ball, the least out of the way first: turning costs a little a degree, dropping
-	// back and climbing a little a metre - so one just past the pin is watched from further back, one well
-	// past it from its far side, looking back
-	struct FTry { double Turn, Back, Up, Cost; };
+	// Back along the ball's path and higher, the least out of the way first - so one that ran just past the pin
+	// is watched from a little further back. One too far past it or too wide of it for that: left where it is
+	struct FTry { double Back, Up, Cost; };
 	TArray<FTry> Tries;
-	for (int32 Turn = -180; Turn < 180; Turn += 10)
-		for (double B : { 0.0, 6.0, 14.0, 24.0, 36.0, 50.0 })
-			for (double U : { 0.0, 2.5, 6.0, 10.0 })
-			{
-				FTry T{ double(Turn), Back0 + B * 100, Height0 + U * 100, 0 };
-				T.Cost = FMath::Abs(Turn) + 2.0 * B + 3.0 * U
-					+ 20.0 * FMath::Max(Over(EyeFor(Land, T.Turn, T.Back, T.Up), Land), Over(EyeFor(Rest, T.Turn, T.Back, T.Up), Rest));
-				Tries.Add(T);
-			}
+	for (double B : { 0.0, 3.0, 6.0, 10.0, 14.0, 19.0, 24.0, 30.0, 36.0, 43.0, 50.0 })
+		for (double U : { 0.0, 2.5, 6.0 })
+		{
+			FTry T{ Back0 + B * 100, Height0 + U * 100, 0 };
+			T.Cost = 2.0 * B + 3.0 * U + 20.0 * Over(EyeFor(T.Back, T.Up), Rest);
+			Tries.Add(T);
+		}
 	Tries.Sort([](const FTry& A, const FTry& B) { return A.Cost < B.Cost; });
 	// (then what's in the way: the ball hidden where it stops, the camera in a tree, the pin behind a rise or trees)
 	FTry Best = Tries[0];
@@ -360,7 +380,7 @@ void FOTGRoundCamera::SolveFrame(const FVector& Land, const FVector& Rest, const
 	for (const FTry& T : Tries)
 	{
 		if (T.Cost >= BestCost) break;
-		const FVector Eye = EyeFor(Rest, T.Turn, T.Back, T.Up);
+		const FVector Eye = EyeFor(T.Back, T.Up);
 		double Cost = T.Cost;
 		bool bGround = false;
 		if (InLeaves(Eye)) Cost += 50;
@@ -369,16 +389,16 @@ void FOTGRoundCamera::SolveFrame(const FVector& Land, const FVector& Rest, const
 		if (Cost < BestCost && Blocked(Eye, Foot + FVector(0, 0, 170), bGround)) Cost += bGround ? 40 : 25;
 		if (Cost < BestCost) { BestCost = Cost; Best = T; }
 	}
-	FrameTurn = FMath::DegreesToRadians(Best.Turn);
+	const double Out = Over(EyeFor(Best.Back, Best.Up), Rest);
+	if (Out > 8.0) Best = FTry{ Back0, Height0, 0 };
 	FrameBack = Best.Back;
 	FrameHeight = Best.Up;
-	UE_LOG(LogOTGRound, Display, TEXT("The camera at the landing: turned %.0f degrees, %.0f m back, %.1f m up, over by %.1f (%.1f ms)"), Best.Turn, Best.Back / 100, Best.Up / 100,
-		FMath::Max(Over(EyeFor(Land, Best.Turn, Best.Back, Best.Up), Land), Over(EyeFor(Rest, Best.Turn, Best.Back, Best.Up), Rest)), (FPlatformTime::Seconds() - Started) * 1000);
+	UE_LOG(LogOTGRound, Display, TEXT("The camera at the landing: %.0f m back, %.1f m up, over by %.1f (%.1f ms)"), Best.Back / 100, Best.Up / 100, Out, (FPlatformTime::Seconds() - Started) * 1000);
 }
 
-// (testing, -cameratest: shots played that land short of the pin, past it, wide of it and from the tee, with
-// the camera set off at different times; each photographed as it lands and as it stops (camera_<n>_land,
-// _rest), and the log says how much of the last 10 m down and the roll had the ball and the pin both in the
+// (testing, -cameratest, or -cameratest=<n>,<n> for some of them: shots played that land short of the pin, past it, wide of it and from the tee, with
+// the camera set off at different times; each photographed at its top, as it lands and as it stops (camera_<n>_top,
+// _land, _rest), and the log says how much of its time on the ground had the ball and the pin both in the
 // picture. The settings put back after, the game closed)
 void FOTGRoundCamera::StartTest()
 {
@@ -390,13 +410,14 @@ void FOTGRoundCamera::StartTest()
 		{ TEXT("wide right"), 150, 12, TEXT("I7"), TEXT("top"), TEXT("usual") },
 		{ TEXT("wide left, followed at once"), 150, -18, TEXT("I7"), TEXT("hit"), TEXT("usual") },
 		{ TEXT("a chip"), 30, 0, TEXT("SW"), TEXT("top"), TEXT("usual") },
+		{ TEXT("a short chip"), 15, 0, TEXT("PW"), TEXT("top"), TEXT("usual") },
 		{ TEXT("a pitch, close"), 70, 4, TEXT("LW"), TEXT("1"), TEXT("close") },
 		{ TEXT("from the tee"), 0, 0, TEXT("DR"), TEXT("top"), TEXT("usual") },
 		{ TEXT("from the tee, very far"), 0, 8, TEXT("DR"), TEXT("2"), TEXT("veryfar") },
 		{ TEXT("followed on its way down"), 170, 5, TEXT("I6"), TEXT("down"), TEXT("usual") },
 		{ TEXT("watched from where it was hit"), 150, 0, TEXT("I7"), TEXT("stay"), TEXT("usual") },
 	};
-	struct FRun { int32 I = 0, Step = 0, Frames = 0, Both = 0, BallOut = 0; double At = 0; bool bLand = false, bRest = false; FString Start, Distance; };
+	struct FRun { int32 I = 0, Step = 0, Frames = 0, Both = 0, BallOut = 0; double At = 0; bool bTop = false, bLand = false, bRest = false; FString Start, Distance; };
 	TSharedRef<FRun> T = MakeShared<FRun>();
 	T->At = FPlatformTime::Seconds() + 10;
 	T->Start = otg::prefs::CameraGet(TEXT("Start"));
@@ -419,6 +440,8 @@ void FOTGRoundCamera::StartTest()
 				return false;
 			}
 			if (R->IsHeld()) { T->At = Now + 1; return true; }
+			FString Only;
+			if (FParse::Value(FCommandLine::Get(), TEXT("cameratest="), Only, false) && !(TEXT(",") + Only + TEXT(",")).Contains(FString::Printf(TEXT(",%d,"), T->I))) { T->I++; return true; }
 			const FCase& C = Cases[T->I];
 			R->GoToHoleNow(R->HoleIndex);   // (the hole from the start again: every shot from its tee's line)
 			R->Flyover.Stop(true);
@@ -429,7 +452,7 @@ void FOTGRoundCamera::StartTest()
 			otg::prefs::CameraSet(TEXT("Start"), C.Start);
 			otg::prefs::CameraSet(TEXT("Distance"), C.Distance);
 			T->Frames = T->Both = T->BallOut = 0;
-			T->bLand = T->bRest = false;
+			T->bTop = T->bLand = T->bRest = false;
 			T->Step = 1; T->At = Now + 3;
 		}
 		else if (T->Step == 1)
@@ -447,14 +470,18 @@ void FOTGRoundCamera::StartTest()
 			auto In = [&](const FVector& W) { const FVector V = View.UnrotateVector(W - R->Camera.CamPos); return V.X > 0 && FMath::Abs(V.Y / V.X / Tx) < 1 && FMath::Abs(V.Z / V.X / Ty) < 1; };
 			const bool bBall = In(Ball), bPin = In(R->PinWorld() + FVector(0, 0, 100));
 			if (!bBall) T->BallOut++;
-			if (bDown || (R->Camera.ApexAt >= 0 && Ball.Z < R->World(R->Res.rest).Z + 1000)) { T->Frames++; T->Both += bBall && bPin; }
+			if (bDown) { T->Frames++; T->Both += bBall && bPin; }
+			if (R->Camera.ApexAt >= 0 && R->AnimT > R->Camera.ApexAt + 0.5 && !T->bTop) { T->bTop = true; Photo(TEXT("top")); }
 			if (bDown && !T->bLand) { T->bLand = true; Photo(TEXT("land")); }
-			if (!R->Res.points.empty() && R->AnimT > R->Res.points.back().t - 0.15 && !T->bRest) { T->bRest = true; Photo(TEXT("rest")); }
 		}
 		else
 		{
+			if (R->Phase == AOTGRound::EPhase::Resting && R->PhaseTimer > 0.12) return true;
+			Photo(TEXT("rest"));
 			const FCase& C = Cases[T->I];
-			UE_LOG(LogOTGRound, Display, TEXT("cameratest %d, %s: ball and pin both in the picture %d of %d frames coming in and rolling; the ball out of it %d frames of the flight; stopped %.0f m from the pin, camera %.0f m from the ball"),
+			auto Fits = [&](const FVector& W) { const FVector V = (R->Camera.CamLookNow - R->Camera.CamPos).Rotation().UnrotateVector(W - R->Camera.CamPos); return V.X > 0 && FMath::Abs(V.Y / V.X / FMath::Tan(FMath::DegreesToRadians(30.0))) < 1 && FMath::Abs(V.Z / V.X / FMath::Tan(R->Camera.HalfViewV())) < 1; };
+			UE_LOG(LogOTGRound, Display, TEXT("cameratest %d: at the end, the ball %s, the pin %s"), T->I, Fits(R->BallMesh->GetComponentLocation()) ? TEXT("in view") : TEXT("OUT"), Fits(R->PinWorld() + FVector(0, 0, 100)) ? TEXT("in view") : TEXT("OUT"));
+			UE_LOG(LogOTGRound, Display, TEXT("cameratest %d, %s: ball and pin both in the picture %d of %d frames after it landed; the ball out of it %d frames of the flight; stopped %.0f m from the pin, camera %.0f m from the ball"),
 				T->I, C.What, T->Both, T->Frames, T->BallOut, Dist(R->Res.rest, R->Pin()), FVector::Dist(R->Camera.CamPos, R->BallMesh->GetComponentLocation()) / 100);
 			T->I++; T->Step = 0; T->At = Now + 1;
 		}
