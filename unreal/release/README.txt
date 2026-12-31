@@ -171,7 +171,7 @@ trees bigger or smaller, or give it a forest from the studio (its species, plant
 spacing). They're in the game the next time the course is played: no export needed. "Courses you've built" exports one again, brings it up to date from
 OpenStreetMap, or deletes it. Built courses go in Documents\Big Splash Golf\Courses, their
 sources in Documents\Big Splash Golf\CourseSources (Documents\OpenTeeGolf if you first played
-before version 0.46.2). The first time a course is opened the game builds
+before version 0.47.0). The first time a course is opened the game builds
 it (a loading screen shows how far along it is: under a minute for most courses). Courses exported
 from the web version of Big Splash Golf (Export to Unreal) still work too.
 

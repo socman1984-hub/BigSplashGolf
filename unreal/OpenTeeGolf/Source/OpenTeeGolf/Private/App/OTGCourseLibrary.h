@@ -1,5 +1,5 @@
-// Shared courses: a player's version of a course sent to the game's library, for anyone to get. Not out yet: there's
-// nothing of it anywhere in the game without -courselibrary=<its server>.
+// Shared courses: a player's version of a course sent to the game's library, for anyone to get.
+// Testing: -courselibrary=<server> tries it with another, and -courselibrary=off leaves it out of the game.
 //
 // What's sent is the course as "Share with a friend" writes it (OTGCourseFile.h) and those of the player's mods they
 // ticked. It's packed as a few files, each locked with a key of its own, and sent one after another in the background:
@@ -36,9 +36,11 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	// (false: nothing about shared courses is shown anywhere)
+	// (false: nothing about shared courses is shown anywhere, and nothing is sent or asked for. It's an add-on:
+	// HasServer, whether there's one to turn on)
 	static bool Available();
-	static const FString& Server();      // (no slash at its end. Empty: not out yet)
+	static bool HasServer();
+	static const FString& Server();      // (no slash at its end. Empty: none)
 	static constexpr int64 MostBytes = 50ll << 20;   // (the server's most for one)
 	static constexpr int32 MostFiles = 40, MostBy = 24, MostNote = 200;
 

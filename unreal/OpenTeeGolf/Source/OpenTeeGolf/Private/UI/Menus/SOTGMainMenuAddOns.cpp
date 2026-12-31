@@ -22,6 +22,7 @@ const TCHAR* SOTGMainMenu::PageAddOn(EPage P) const
 	case EPage::Commentary: return TEXT("commentary");
 	case EPage::Studio: return TEXT("editor");
 	case EPage::Backup: return TEXT("backup");
+	case EPage::Share: case EPage::Shared: return TEXT("sharing");
 	default: return nullptr;   // (the course editor itself isn't here: a course just built is looked over in it, add-on or not)
 	}
 }

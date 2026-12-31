@@ -22,7 +22,7 @@ folder, run with the game's own Node.js), not by an address: the game's course h
 different port each time it starts. The program needs `OTG_COURSES_DIR` set to
 `Documents\Big Splash Golf\CourseSources`, where the game keeps the courses it built. The game also sets
 `OTG_GAME_COURSES` (the courses it plays) and `OTG_MODS_DIR` (your mods); without them the program looks in
-`Documents\Big Splash Golf`. (If you first played before version 0.46.2, the folder is `Documents\OpenTeeGolf`.)
+`Documents\Big Splash Golf`. (If you first played before version 0.47.0, the folder is `Documents\OpenTeeGolf`.)
 
 If Claude Code answers "Invalid environment variable format", the command came from version 0.46.1 or older.
 Move `openteegolf` so it comes right after `claude mcp add`.
@@ -81,7 +81,7 @@ photo you found.
 and what is put up on the course already. `place_model` in `edit_course` puts one up at a spot, turned and
 sized as you ask, in place of the map's own building there if you want; `remove_model` takes one down.
 These go straight into the game's copy of the course, so load the course again to see them. The course has
-to be in the game first. This needs version 0.46.2 or newer.
+to be in the game first. This needs version 0.47.0 or newer.
 
 **A model from your photos.** With Blender connected to the assistant as well, it can build the model too:
 give it photos of a clubhouse, a barn or a sign, and it models it, saves it in your mods folder and puts it

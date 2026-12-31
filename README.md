@@ -59,7 +59,7 @@ that doesn't update itself.
 2. **Connect your launch monitor** (below).
 3. **Tee off.** Pick your course, players, tees and weather, and press **Start**.
 
-Your courses are kept in `Documents\Big Splash Golf\Courses\`. (If you first played before version 0.46.2, they
+Your courses are kept in `Documents\Big Splash Golf\Courses\`. (If you first played before version 0.47.0, they
 stay where they were, in `Documents\OpenTeeGolf\Courses\`.)
 
 ## Launch monitors

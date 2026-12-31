@@ -4,7 +4,8 @@
 // the club suggestions, the scorecard, history and replays.
 //
 // Once picked, kept in GameUserSettings.ini ([OpenTeeGolf.AddOns], an add-on's id = True or False). Until
-// then each is as it comes (FAddOn::bDefault), for new and returning players alike: all on but the gamepad.
+// then each is as it comes (FAddOn::bDefault), for new and returning players alike: all on but the gamepad
+// and the online backup.
 //
 // To make a feature an add-on: a line in All (OTGAddOns.cpp), and otg::addons::On where it shows. A key
 // of its own names it in OTGKeys.cpp; a menu page, in SOTGMainMenu::PageAddOn. Its picture for the

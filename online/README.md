@@ -122,6 +122,6 @@ stays the same when its code changes, so a public name or a sign-in can be tied 
 - A deleted account can still be in Cloudflare's own database history (Time Travel) for 7 days on the free
   plan, 30 on the paid one. The privacy page says so.
 
-The game has the address (`DefaultServer` in `OTGOnlineBackup.cpp`): its add-on is on the Add-ons page, off until a
-player turns it on. The privacy page has to be up before a build with it goes to anyone. `-onlinebackup=none`
+The game has the address (`DefaultServer` in `OTGOnlineBackup.cpp`): its add-on is off until a player turns it on, on the
+Add-ons page or when the game asks them about it (from 0.47.0). The privacy page has to be up before a build with it goes to anyone. `-onlinebackup=none`
 starts the game without it.

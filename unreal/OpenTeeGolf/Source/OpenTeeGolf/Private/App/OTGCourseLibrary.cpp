@@ -2,6 +2,7 @@
 
 #include "App/OTGCourseLibrary.h"
 
+#include "App/OTGAddOns.h"
 #include "App/OTGBackupLock.h"
 #include "App/OTGBlockedNames.h"
 #include "App/OTGCourseFile.h"
@@ -31,7 +32,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGLibrary, Log, All);
 
 namespace
 {
-	const TCHAR* LibDefaultServer = TEXT("");   // (empty: not out yet)
+	const TCHAR* LibDefaultServer = TEXT("https://library.bigsplashgolf.com");   // (-courselibrary=<another>: a test's; -courselibrary=off: none, and nothing of it in the game)
 	constexpr int64 LibBig = 256 * 1024, LibMostOpen = 64ll << 20;
 	constexpr int32 LibLockBytes = 29;          // (what locking adds to a file)
 
@@ -208,7 +209,8 @@ namespace
 void OTGShareTestSet(UOTGCourseLibrary* L);
 #endif
 
-bool UOTGCourseLibrary::Available() { return !LibServer().IsEmpty(); }
+bool UOTGCourseLibrary::HasServer() { return !LibServer().IsEmpty(); }
+bool UOTGCourseLibrary::Available() { return HasServer() && otg::addons::On(TEXT("sharing")); }
 const FString& UOTGCourseLibrary::Server() { return LibServer(); }
 
 FString UOTGCourseLibrary::Tidy(const FString& S)
@@ -225,7 +227,7 @@ FString UOTGCourseLibrary::Tidy(const FString& S)
 void UOTGCourseLibrary::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	if (!Available()) return;
+	if (!HasServer()) return;   // (ready even with the add-on off: it may be turned on while playing)
 #if !UE_BUILD_SHIPPING
 	OTGShareTestSet(this);
 #endif
@@ -633,7 +635,8 @@ void UOTGCourseLibrary::Call(const TCHAR* Verb, const FString& Path, const TArra
 
 bool UOTGCourseLibrary::Tick(float)
 {
-	if (Busy.IsEmpty() && FPlatformTime::Seconds() >= NextAt) Next();
+	// (turned off with a course half sent: it waits, and goes on when it's turned on again)
+	if (Available() && Busy.IsEmpty() && FPlatformTime::Seconds() >= NextAt) Next();
 	return true;
 }
 

@@ -1,6 +1,7 @@
 // See OTGAddOns.h.
 
 #include "App/OTGAddOns.h"
+#include "App/OTGCourseLibrary.h"
 #include "App/OTGOnlineBackup.h"
 
 #include "Misc/CommandLine.h"
@@ -141,16 +142,27 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 				TEXT("You can still find and build new courses with this off.") },
 			TEXT("Edit this course on the Play page, or R in a round") },
 	};
-	// (only once there's a server for it: OTGOnlineBackup.cpp. Off, and quiet, while it's tested: only for
-	// those who go to the Add-ons page for it)
+	// (only with a server for it: OTGOnlineBackup.cpp. Off until the player says yes, and even then nothing is
+	// sent before they start it on its page, which the walkthrough opens for them)
 	if (otg::backup::Available())
 		X.Add({ TEXT("backup"), TEXT("Online backup"),
 			TEXT("Still being tested: we may wipe what's online at any time, but never what's on your PC. Copies your players, clubs, rounds and courses online, for every PC you play on, and shows your golf on your phone. Nothing is sent until you start it on its page: Players > Online backup."),
-			{ TEXT("Keeps your players, clubs, rounds and courses safe online. It's free, with no account to make."),
-				TEXT("Play on more than one PC, and each has all your rounds. See your scores and shots on your phone too."),
+			{ TEXT("Keeps a copy of your players, clubs, rounds and courses online. It's free and optional."),
+				TEXT("See your rounds on every PC you play on, and on your phone."),
 				TEXT("Names and shots are encrypted, and only your sync code opens them."),
-				TEXT("Nothing is sent until you start it on its page, and you can delete it all at any time.") },
-			TEXT("Players > Online backup"), false, true });
+				TEXT("Turn it on and its page opens next. Nothing is sent until you press Start backing up there."),
+				TEXT("Still being tested: we may wipe what's online at any time, but never what's on your PC.") },
+			TEXT("Players > Online backup"), false });
+	// (HasServer, not Available: that one asks whether this is on)
+	if (UOTGCourseLibrary::HasServer())
+		X.Add({ TEXT("sharing"), TEXT("Shared courses"),
+			TEXT("Still being tested. Put your version of a course in the game's library for everyone, or get one another player has worked on. Share with everyone is on the Play page, and Shared versions in the Course builder. Nothing is sent unless you choose to share a course."),
+			{ TEXT("Put your version of a course in the game's library for everyone, or get one another player has worked on."),
+				TEXT("To get one, find the course in the Course builder and look under Shared versions."),
+				TEXT("To share yours, pick it on the Play page and press Share with everyone. A person checks each course first."),
+				TEXT("Nothing is sent unless you choose to share a course, and you can take yours down at any time."),
+				TEXT("It's new and still being tested.") },
+			TEXT("The Play page, and the Course builder") });
 	return X;
 	}();
 	return L;
@@ -190,7 +202,8 @@ TArray<FString> otg::addons::NotAsked()
 	TArray<FString> Out;
 	const TArray<FString> L = AskedList();
 	if (Picked() || !L.Num()) return Out;
-	for (const FAddOn& A : All()) if (!A.bQuiet && !L.Contains(A.Id)) Out.Add(A.Id);
+	// (one that starts off and is on already: they've found it themselves)
+	for (const FAddOn& A : All()) if (!A.bQuiet && !L.Contains(A.Id) && (A.bDefault || !On(*A.Id))) Out.Add(A.Id);
 	return Out;
 }
 

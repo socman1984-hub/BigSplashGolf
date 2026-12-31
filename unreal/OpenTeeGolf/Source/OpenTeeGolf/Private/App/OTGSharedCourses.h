@@ -1,6 +1,6 @@
 // Getting a course another player shared: the Course builder's "Shared versions" (UI/Builder/SOTGCourseBuilderShared.cpp),
-// the other half of OTGCourseLibrary.h, which is how one is sent and says what its files are. Not out yet either:
-// there's nothing of it anywhere in the game without -courselibrary=<its server>.
+// the other half of OTGCourseLibrary.h, which is how one is sent and says what its files are.
+// Testing: -courselibrary=off leaves it out of the game.
 //
 //  - The library's list - everything in it, with courses as scrambled numbers - is downloaded when the Course builder
 //    opens, and once a day if there's a course from it here. It's looked through on this PC, so the server isn't told
@@ -33,7 +33,7 @@ class UOTGSharedCourses : public UGameInstanceSubsystem
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
-	static UOTGSharedCourses* Of(const UGameInstance* GI);   // (null: not out yet)
+	static UOTGSharedCourses* Of(const UGameInstance* GI);   // (null: none, or the add-on's off)
 
 	// ---- the list
 	struct FVersion

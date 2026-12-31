@@ -52,7 +52,7 @@ Optional. It tells the game your launch monitor is ready.
 **Send `"ExtendedInfo": true` once after you connect**, in a heartbeat like the one above or any other
 message. From then on you get the full player information (201) and the shot results (203) below. Without
 it you get the short 201 only, so connectors made before this keep working as they were. Ask again each time you
-reconnect. It needs Big Splash Golf 0.46.2 or later; earlier versions ignore it.
+reconnect. It needs Big Splash Golf 0.47.0 or later; earlier versions ignore it.
 
 ## What the game sends
 

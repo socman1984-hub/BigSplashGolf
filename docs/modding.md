@@ -15,7 +15,7 @@ Mods are in the Unreal version only.
 ## Use someone else's
 
 Unzip it into `Documents\Big Splash Golf\Mods`, so the mod has a folder of its own there (**Open the mods
-folder** on the Mods page goes to it; if you first played before version 0.46.2 it's
+folder** on the Mods page goes to it; if you first played before version 0.47.0 it's
 `Documents\OpenTeeGolf\Mods`). It's on straight away; its tick box turns it off. If two mods
 replace the same thing, the one higher in the list is used. The list is in order of folder name, so
 rename a folder to move it up.
@@ -78,7 +78,7 @@ Models need version 0.46.1 or newer.
   through an archway unless you set `solid` to `false`, which lets it through all of the model.
 
 **No 3D skills?** Claude can build the model from your photos with Blender and put it on the course: see
-[Build something from your photos](https://bigsplashgolf.com/course-guide.html#photos). It needs version 0.46.2
+[Build something from your photos](https://bigsplashgolf.com/course-guide.html#photos). It needs version 0.47.0
 or newer.
 
 ## Add trees

@@ -1,6 +1,6 @@
 // The main menu's shared courses (see SOTGMainMenu.h): "Share with everyone", a course of the player's and the mods
 // they tick sent to the game's library, and "My shared courses", where each one is. The sending itself:
-// OTGCourseLibrary.h. Not out yet: nothing leads here unless UOTGCourseLibrary::Available().
+// OTGCourseLibrary.h. Nothing leads here unless UOTGCourseLibrary::Available().
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGCourseLibrary.h"
@@ -305,6 +305,7 @@ TSharedRef<SWidget> SOTGMainMenu::SharePage()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Para(Words, 13, Dim)]
 		];
 	};
+	Tell(TEXT("Still being tested"), TEXT("Sharing is new, so something may go wrong. Your own course on this PC isn't changed by it."));
 	Tell(TEXT("It's checked first"), TEXT("A person looks at every course before anyone else can get it."));
 	Tell(TEXT("What's sent"), TEXT("The course's design, your changes, the mods ticked here, and the name and note. If you built it on your own height files, its heights go too. No aerial photos, no scores and no players."));
 	Tell(TEXT("You can take it down"), TEXT("Any time, under My shared courses. People who already have it keep their copy."));

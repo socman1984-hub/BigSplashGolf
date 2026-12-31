@@ -65,7 +65,7 @@ private:
 	TSharedRef<SWidget> SharePage();
 	TSharedRef<SWidget> SharedPage();
 	void SharedTick();
-	class UOTGCourseLibrary* SharedLib() const;   // (null: not out yet, and nothing leads there)
+	class UOTGCourseLibrary* SharedLib() const;   // (null: the add-on's off, and nothing leads there)
 	void OpenShare(const FString& Id);
 	TSharedRef<SWidget> ShareAllTool(const struct FOTGCourseInfo& Info);
 	TSharedRef<SWidget> CameFromLine(const struct FOTGCourseInfo& Info, float Up);   // (from the library: whose, and a newer one)

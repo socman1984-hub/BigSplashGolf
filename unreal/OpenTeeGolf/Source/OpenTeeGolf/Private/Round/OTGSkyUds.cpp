@@ -311,9 +311,35 @@ void FOTGRoundScene::ApplyUds()
 	const double LowSun=1.-FMath::SmoothStep(5.,29.,double(C.SunElevation));
 	// Reduce the white veil in clear daylight while keeping the warm haze at a low sun.
 	const double ClearAir = Light.Amount * (1. - LowSun);
+	// Leave the morning sky alone. Fade in after solar noon, then let low sun,
+	// haze or rain return the sky to its original settings. Auto uses afternoon sun.
+	const double Afternoon = Round->SunHour < 0. ? 1. : FMath::SmoothStep(12., 13., Hour);
+	const double Fair = Afternoon * ClearAir * (1. - FMath::SmoothStep(.4, .8, Cloudy));
+	// Broader clusters with taller tops and less fill underneath. Always blend
+	// from the pack defaults, including when returning to morning or a storm.
+	auto FairSetting = [&](const TCHAR* Name, double Target)
+	{
+		SetNum(S, Name, FMath::Lerp(GetNum(Defaults, Name), Target, Fair));
+	};
+	FairSetting(TEXT("CloudFormationTextureScale"), .70);
+	FairSetting(TEXT("MacroVariation"), .38);
+	FairSetting(TEXT("LayerHeightScale"), 1.32);
+	FairSetting(TEXT("VolumetricCloudAmbientLightBottomScale"), .65);
+	FairSetting(TEXT("CloudWispsOpacityClear"), .10);
+
+	// Deepen the blue in the atmosphere without cooling the whole picture.
+	if (FStructProperty* P = CastField<FStructProperty>(Var(S, TEXT("RayleighScatteringColorDay"))))
+	{
+		if (P->Struct == TBaseStructure<FLinearColor>::Get())
+		{
+			const FLinearColor Base = *P->ContainerPtrToValuePtr<FLinearColor>(Defaults);
+			const FLinearColor Blue = Base * FLinearColor(.82f, .94f, 1.06f);
+			*P->ContainerPtrToValuePtr<FLinearColor>(S) = FMath::Lerp(Base, Blue, float(Fair));
+		}
+	}
 	const double Mie = GetNum(Defaults, TEXT("MieScatteringScaleMultiplier"));
 	if (Mie > 0.)
-		SetNum(S, TEXT("MieScatteringScaleMultiplier"), Mie * (1. - .58 * ClearAir));
+		SetNum(S, TEXT("MieScatteringScaleMultiplier"), Mie * (1. - .58 * ClearAir - .19 * Fair));
 	if (DefaultUdsDensity > 0.)
 	{
 		const double Valley=1.+LowSun*(Hour<12. ? .17 : .09);

@@ -18,6 +18,7 @@
 #include "App/OTGAddOns.h"
 #include "App/OTGDriverCheck.h"
 #include "App/OTGNetSubsystem.h"
+#include "App/OTGOnlineBackup.h"
 
 #include "UI/Menus/SOTGMenuStyle.h"
 
@@ -110,6 +111,9 @@ void SOTGMainMenu::TourAnswer(bool bOn)
 void SOTGMainMenu::EndTour()
 {
 	otg::addons::SetAsked(Tour == ETour::Again ? TArray<FString>() : TourIds, true);
+	// (the online backup sends nothing until it's started on its page: said yes to here, that's next)
+	const UOTGOnlineBackup* B = GameInstance() ? GameInstance()->GetSubsystem<UOTGOnlineBackup>() : nullptr;
+	if (TourSeen.Contains(TEXT("backup")) && otg::addons::On(TEXT("backup")) && B && !B->IsSetUp()) Page = EPage::Backup;
 	Tour = ETour::None;
 	RebuildTour();
 	Rebuild();   // (the Add-ons page beneath: its boxes as picked)
@@ -143,7 +147,7 @@ void SOTGMainMenu::RebuildTour()
 			if (const otg::addons::FAddOn* A = AddOnOf(Id))
 				Names->AddSlot()[SNew(SBorder).BorderImage(InsetBrush()).Padding(FMargin(16, 10))[Text(A->Name, 15, Ink, "Bold")]];
 		V->AddSlot().FillHeight(1).VAlign(VAlign_Center)[Names];
-		V->AddSlot().AutoHeight().Padding(0, 0, 0, 20)[Para(TEXT("You can change your mind at any time on the Add-ons page. If you skip this, everything is on except the gamepad."), 14, Dim)];
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 20)[Para(TEXT("You can change your mind at any time on the Add-ons page. If you skip this, everything is on except the gamepad and the online backup."), 14, Dim)];
 		Link(TEXT("Skip"), [this]() { EndTour(); });
 		Space();
 		Add(Press(TEXT("Show me"), [this]() { TourAt = 0; RebuildTour(); }, true));

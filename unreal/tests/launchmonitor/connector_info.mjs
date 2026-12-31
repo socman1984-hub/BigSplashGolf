@@ -174,7 +174,7 @@ if (wanted('lost')) {
     if (!a) return;
     const b = await next('the aim turned', (m) => info(m) && metres(m.TargetPosition, a.TargetPosition) > 100, 30);
     await sleep(1000);
-    shot(200, 14);
+    shot(200, 38);   // (high: over what stands behind the tee)
     const r = await next('the result', result);
     console.log(`  ${JSON.stringify(r)}`);
     check(['OutOfBounds', 'Water'].includes(r?.EndSurface) && r.PenaltyStrokes === 1 && r.HoleStrokes === 2 && !r.HoleComplete, 'lost: one penalty stroke, two on the hole');

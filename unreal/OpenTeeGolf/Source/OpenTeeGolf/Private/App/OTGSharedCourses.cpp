@@ -117,7 +117,7 @@ FString UOTGSharedCourses::FVersion::Did() const
 void UOTGSharedCourses::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	if (!UOTGCourseLibrary::Available()) return;
+	if (!UOTGCourseLibrary::HasServer()) return;
 	// (what a game closed halfway left)
 	IFileManager::Get().DeleteDirectory(*GetFolder(), false, true);
 	FString Text;
@@ -349,6 +349,7 @@ void UOTGSharedCourses::Fail(FGet& G, const FString& Why)
 
 bool UOTGSharedCourses::Tick(float)
 {
+	if (!UOTGCourseLibrary::Available()) return true;
 	const double Now = FPlatformTime::Seconds();
 	if (Busy.IsEmpty())
 		if (FGet* G = All.FindByPredicate([&](const FGet& X) { return X.Step != EStep::Failed && X.NextAt <= Now; })) Next(*G);
