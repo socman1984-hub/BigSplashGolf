@@ -52,7 +52,7 @@ or doesn't apply is `null`.
 ### hello
 
 ```json
-{ "type": "hello", "app": "Big Splash Golf", "version": "0.47.0", "feed": 1,
+{ "type": "hello", "app": "Big Splash Golf", "version": "0.47.1", "feed": 1,
   "units": { "distance": "yd", "height": "ft", "speed": "mph", "angle": "deg", "spin": "rpm" } }
 ```
 

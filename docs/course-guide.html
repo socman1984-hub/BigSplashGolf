@@ -448,13 +448,13 @@
         <p class="kicker">Lesson 6</p>
         <h2>Build something from your photos</h2>
         <p class="sub">Give Claude a few photos of the clubhouse, a barn or a sign. It models the building in Blender on your PC, then puts it where it stands on your course.</p>
-        <p class="tip"><b>Needs version 0.47.0 or newer.</b> The same lesson is in the game, on the <b>How to</b> tab, where the Copy buttons fill in your course and folders for you.</p>
+        <p class="tip"><b>Needs version 0.47.1 or newer,</b> which has the <b>Set it up for me</b> button. The same lesson is in the game, on the <b>How to</b> tab, where the Copy buttons fill in your course and folders for you.</p>
         <ol class="walk">
           <li class="text-only">
             <div>
               <h3>What you need</h3>
               <ul>
-                <li><b>Claude:</b> the desktop app or Claude Code. It runs on your own plan, and one building can use a lot of it.</li>
+                <li><b><a href="https://claude.com/download">Claude</a>:</b> the Windows app, signed in (or Claude Code). It runs on your own plan, and one building can use a lot of it.</li>
                 <li><b><a href="https://www.blender.org/download/">Blender</a></b> 5.1 or newer. It’s free, and you don’t need to know how to use it.</li>
                 <li><b>A course you’ve built</b> in the game (<a href="#build">Lesson 1</a>).</li>
                 <li><b>A few photos</b> of the real thing.</li>
@@ -463,27 +463,34 @@
           </li>
           <li class="text-only">
             <div>
-              <h3>Connect Claude to the game</h3>
-              <p>In the game, press <span class="ui">Build from photos</span> in the course editor, or open <span class="ui">How to</span> and pick <b>Build something from your photos</b>. Its second step has a button for each app:</p>
+              <h3>Let the game set it up</h3>
+              <p>Install Claude and Blender first. Then in the game, press <span class="ui">Build from photos</span> in the course editor, or open <span class="ui">How to</span> and pick <b>Build something from your photos</b>. On its second step, press <span class="ui">Set it up for me</span>. It tells you what it will change and asks before it starts:</p>
               <ul>
-                <li><b>Claude Code:</b> press <span class="ui">Copy the command</span>, paste it in PowerShell and press Enter.</li>
-                <li><b>Claude Desktop:</b> press <span class="ui">Copy the settings</span>. In Claude, open <b>Settings &gt; Developer &gt; Edit Config</b>, paste them into that file, save it and restart the app. If the file already has an <code>mcpServers</code> part, put the <code>bigsplashgolf</code> entry inside it.</li>
+                <li>It adds the game to Claude’s settings file. What’s already in there stays, and it keeps a copy of the old file.</li>
+                <li>Blender downloads Blender Lab’s MCP add-on from lab.blender.org and turns it on.</li>
+                <li>It turns on <b>Allow Online Access</b> in Blender, which the add-on needs. That lets Blender and its add-ons use the internet.</li>
               </ul>
-              <p>You only do this once. What Claude can change on a course, and how to take it back, is in the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/ai-assistant.md">AI assistant guide</a>.</p>
-            </div>
-          </li>
-          <li class="text-only">
-            <div>
-              <h3>Connect Claude to Blender</h3>
-              <p><b>Claude Desktop</b></p>
-              <ol>
-                <li>Open <b>Customize &gt; Connectors</b>, find <b>Blender</b> and add it.</li>
-                <li>Open <a href="https://www.blender.org/lab/mcp-server/">Blender’s MCP page</a> beside Blender. Drag its install link into the Blender window, and allow it to add Blender Lab’s extensions.</li>
-                <li>Drag the same link in again to install the add-on.</li>
-                <li>In Blender, look under <b>Edit &gt; Preferences &gt; Add-ons &gt; MCP</b>. It should say its server is running.</li>
-              </ol>
-              <p>Claude has <a href="https://claude.com/resources/tutorials/using-the-blender-connector-in-claude">its own guide to this</a>, in case a menu has moved.</p>
-              <p><b>Claude Code</b></p>
+              <p>If Claude or Blender is open, the game waits for you to close it. Closing Claude’s window isn’t enough: right-click its icon by the clock and choose <b>Exit</b>. Each part gets a tick when it’s done. You only do this once.</p>
+              <p>What Claude can change on a course, and how to take it back, is in the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/ai-assistant.md">AI assistant guide</a>.</p>
+              <details>
+                <summary>Do it by hand instead, or use Claude Code</summary>
+                <p><b>Claude app, to the game</b></p>
+                <ol>
+                  <li>In the game, press <span class="ui">Do it by hand instead</span>, then <span class="ui">Copy the settings</span>.</li>
+                  <li>In Claude, open <b>Settings &gt; Desktop app</b>. Beside Extensions press <b>Manage</b>, and under Local MCP servers press <b>Edit config</b>. In older versions it’s <b>Settings &gt; Developer &gt; Edit Config</b>.</li>
+                  <li>A folder opens with <code>claude_desktop_config.json</code> picked out. Right-click it and open it with Notepad.</li>
+                  <li>If it’s empty, paste. If there’s already text in it, don’t paste over it: put the <code>bigsplashgolf</code> entry inside its <code>mcpServers</code> part.</li>
+                  <li>Save, exit Claude from its icon by the clock, and open it again.</li>
+                </ol>
+                <p><b>Blender’s add-on</b></p>
+                <ol>
+                  <li>In Blender, open <b>Edit &gt; Preferences &gt; System</b> and tick <b>Allow Online Access</b>.</li>
+                  <li>Open <a href="https://www.blender.org/lab/mcp-server/">Blender’s MCP page</a> beside Blender. Drag its install link into the Blender window, and allow it to add Blender Lab’s extensions.</li>
+                  <li>Drag the same link in again to install the add-on.</li>
+                  <li>Under <b>Edit &gt; Preferences &gt; Add-ons &gt; MCP</b>, it should say its server is running.</li>
+                </ol>
+                <p><b>Claude Code, to the game:</b> press <span class="ui">Copy the command</span>, paste it in PowerShell and press Enter.</p>
+              <p><b>Claude Code, to Blender</b></p>
               <p>Paste this to Claude Code. It does its side, and tells you what to do in Blender.</p>
               <div class="copybox"><button type="button">Copy</button><pre aria-label="Request to connect Blender to Claude Code" tabindex="0">Connect Blender's official MCP server to Claude Code on this computer, so you can build 3D models in Blender for me. Ask me before you install anything.
 
@@ -494,6 +501,19 @@
 5. Check the connection, and tell me if I need to start Claude Code again.
 
 Use only this one, from Blender Lab. Other Blender MCP servers have similar names.</pre></div>
+              </details>
+            </div>
+          </li>
+          <li class="text-only">
+            <div>
+              <h3>Add Blender in Claude</h3>
+              <ol>
+                <li>Open Claude, then <b>Plugins &gt; Connectors</b>. In some versions Plugins is called <b>Customize</b>.</li>
+                <li>Search for <b>Blender</b> and install the one by <b>Blender Lab</b>, no other.</li>
+                <li>Open Blender and leave it open. Claude can only reach it while it’s running.</li>
+              </ol>
+              <p>Claude has <a href="https://claude.com/resources/tutorials/using-the-blender-connector-in-claude">its own guide to this</a>, in case a menu has moved.</p>
+              <p>To check it all works, start a new chat and ask: “Do you have the Big Splash Golf and Blender tools? List my courses, and tell me what’s in the open Blender scene.”</p>
               <p class="tip"><b>Keep your own work safe.</b> Claude works in Blender by running code there, and Blender warns that nothing stops that code from deleting your files or sending them somewhere. Save and close your other Blender work, open a new file, and read what Claude asks to do before you allow it.</p>
             </div>
           </li>

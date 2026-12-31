@@ -1,6 +1,6 @@
 {
   "name": "bigsplashgolf",
-  "version": "0.47.0",
+  "version": "0.47.1",
   "private": true,
   "type": "module",
   "description": "Free, open-source golf simulator for the FlightScope Mevo+ (three.js WebGPU + Jolt Physics) that plays any course mapped in OpenStreetMap",
