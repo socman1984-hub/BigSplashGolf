@@ -1,6 +1,5 @@
 // See OTGRoundSounds.h.
 
-#include "Round/OTGClubs.h"
 #include "Round/OTGRoundSounds.h"
 
 #include "App/OTGPrefs.h"
@@ -16,6 +15,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Round/OTGBallRecordings.h"
+#include "Round/OTGClubs.h"
 #include "Round/OTGRound.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWaveProcedural.h"
