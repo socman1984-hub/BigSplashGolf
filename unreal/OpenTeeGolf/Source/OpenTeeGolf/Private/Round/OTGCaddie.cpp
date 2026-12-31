@@ -2,6 +2,7 @@
 
 #include "Round/OTGCaddie.h"
 #include "Round/OTGClubs.h"
+#include "Round/OTGCalibration.h"
 #include "Misc/Paths.h"
 
 namespace
@@ -11,7 +12,10 @@ namespace
 	constexpr int32 CadFormShots = 8; // (today's form: the round's latest full swings)
 	constexpr double CadLean = 3;     // (as many shots' worth of "the typical strike" / "as usual" mixed in)
 
-	struct FCadShot { double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; bool bTest = false; const FOTGHistoryShot* Record = nullptr; };
+	constexpr double CadLeanCal = 0.5; // (... for a club they've calibrated: those are full swings, hit to be measured)
+
+	// (At: when - a round's shots, its start. Cal: from a calibration, not a round)
+	struct FCadShot { double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; bool bTest = false; const FOTGHistoryShot* Record = nullptr; FDateTime At = FDateTime(0); const otg::calibration::FSwing* Cal = nullptr; };
 
 	double CadQuantile(TArray<double> V, double Q)
 	{
@@ -39,16 +43,17 @@ namespace
 			const FOTGHistoryShot& S = R.Shots[i];
 			if (S.Player != P || !CadUsable(S)) continue;
 			TArray<FCadShot>& A = Out.FindOrAdd(S.Club);
-			if (A.Num() < CadLook) A.Add(FCadShot{ S.BallMph, S.Vla, S.Hla, S.BackSpin, S.SideSpin, S.Source == TEXT("test"), &S });
+			if (A.Num() < CadLook) A.Add(FCadShot{ S.BallMph, S.Vla, S.Hla, S.BackSpin, S.SideSpin, S.Source == TEXT("test"), &S, R.Start });
 		}
 	}
 
 	// Estimate landing offsets from the recorded trajectory before roll or relief.
 	// Median absolute deviations keep one bad read from dominating the ellipse.
-	otg::caddie::FPattern CadPattern(const TArray<const FOTGHistoryShot*>& Samples)
+	otg::caddie::FPattern CadPattern(const TArray<const FOTGHistoryShot*>& Samples, const TArray<const otg::calibration::FSwing*>& Cal = {})
 	{
 		otg::caddie::FPattern P;
 		TArray<double> Along, Across;
+		for (const auto* S : Cal) { Along.Add(S->CarryM); Across.Add(S->OffM); }
 		for (const auto* S : Samples)
 		{
 			if (S->Carry < 5 || S->CarryT <= 0 || S->Times.Num() != S->Points.Num()) continue;
@@ -102,12 +107,13 @@ otg::Shot otg::caddie::Strike(const FClub& C, const FForm& F, double Power)
 	return S;
 }
 
-void otg::caddie::Stock(const otg::Shot& S, double& CarryM, double& TotalM)
+void otg::caddie::Stock(const otg::Shot& S, double& CarryM, double& TotalM, double* OffM)
 {
 	static const FCadFlat Flat;
 	const otg::ShotResult R = otg::SimulateShot(Flat, otg::V3{ 0, 0, 0 }, S, otg::ShotOptions());
 	CarryM = R.carry;
 	TotalM = R.total;
+	if (OffM) *OffM = R.hasCarryPoint ? R.carryPoint.x : R.offline;   // (hit along z)
 }
 
 FVector2D otg::caddie::AlongPath(const FVector2D& Ball, const TArray<FVector2D>& Path, double M)
@@ -199,12 +205,22 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 	for (const otg::history::FSaved& S : Saved)
 		if (S.Rec && (LivePath.IsEmpty() || !FPaths::IsSamePath(S.Path, LivePath))) CadGather(*S.Rec, Key, By);
 
+	// (each club's calibration: its swings in place of the shots from before it)
+	const FString Whose = otg::calibration::PlayerOf(Key);
+	for (const otg::calibration::FClub& C : otg::calibration::All())
+	{
+		if (C.Player != Whose) continue;
+		TArray<FCadShot>& A = By.FindOrAdd(C.Code);
+		if (!C.bTest) A.RemoveAll([&](const FCadShot& S) { return S.At < C.When; });
+		for (const otg::calibration::FSwing& S : C.Swings) A.Add(FCadShot{ S.Mph, S.Vla, S.Hla, S.Back, S.Side, C.bTest, nullptr, C.When, &S });
+	}
+
 	FBag Bag;
 	for (const TPair<FString, TArray<FCadShot>>& P : By) for (const FCadShot& S : P.Value) if (!S.bTest) Bag.bRealOnly = true;
 
 	// each club's full swings (those near its fastest: the rest are part swings and mishits), and the
 	// middle of them
-	struct FMid { TArray<const FOTGHistoryShot*> Samples; int32 N = 0; double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; };
+	struct FMid { TArray<const FOTGHistoryShot*> Samples; TArray<const otg::calibration::FSwing*> Cal; double Lean = CadLean; int32 N = 0; double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; };
 	TMap<FString, FMid> Mid;
 	double RatioSum = 0;
 	int32 RatioN = 0;
@@ -221,7 +237,8 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 		for (const FCadShot& S : P.Value)
 		{
 			if ((Bag.bRealOnly && S.bTest) || S.Mph < Top * 0.88 || S.Mph > Top * 1.12 || V[0].Num() >= CadKeep) continue;
-			if (!S.bTest && !S.Record->Source.IsEmpty()) M.Samples.Add(S.Record);
+			if (S.Cal) { M.Cal.Add(S.Cal); M.Lean = CadLeanCal; }
+			else if (!S.bTest && !S.Record->Source.IsEmpty()) M.Samples.Add(S.Record);
 			V[0].Add(S.Mph); V[1].Add(S.Vla); V[2].Add(S.Hla); V[3].Add(S.Back); V[4].Add(S.Side);
 		}
 		if (!V[0].Num()) continue;
@@ -249,7 +266,7 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 		S.M = Mid.Find(Code);
 		if (S.M)
 		{
-			const double W = S.M->N / (S.M->N + CadLean);
+			const double W = S.M->N / (S.M->N + S.M->Lean);
 			S.Ratio = FMath::Lerp(Bag.Strength, S.M->Mph / S.GMph, W);
 			S.Hla = S.M->Hla * W;
 			S.Side = S.M->Side * W;
@@ -283,9 +300,10 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 		C.Mph = S.GMph * Ratio; C.Vla = S.GVla; C.BackSpin = S.GSpin; C.Hla = Hla; C.SideSpin = Side;
 		if (S.M)
 		{
-			const double W = S.M->N / (S.M->N + CadLean);
+			const double W = S.M->N / (S.M->N + S.M->Lean);
+			C.bCalibrated = S.M->Cal.Num() > 0;
 			C.Shots = S.M->N;
-			C.Overall = CadPattern(S.M->Samples);
+			C.Overall = CadPattern(S.M->Samples, S.M->Cal);
 			TMap<uint8, TArray<const FOTGHistoryShot*>> ByLie;
 			for (const auto* Shot : S.M->Samples) ByLie.FindOrAdd(Shot->Lie).Add(Shot);
 			for (const auto& Pair : ByLie)
@@ -315,7 +333,7 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 			const bool bShort = Short.Shots <= Long.Shots;
 			FClub& Fix = bShort ? Short : Long;
 			const FClub& Ref = bShort ? Long : Short;
-			if (Fix.Shots >= CadFew) continue;
+			if (Fix.Shots >= CadFew || Fix.bCalibrated) continue;
 			Fix.Mph = Ref.Mph * Slots[bShort ? i : i - 1].GMph / Slots[bShort ? i - 1 : i].GMph;
 			Stock(Strike(Fix, FForm()), Fix.CarryM, Fix.TotalM);
 			bMoved = true;

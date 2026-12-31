@@ -150,7 +150,8 @@ public:
 	void HideVote();
 	// A choice to make before play goes on (out of bounds, the water: replay or drop) - each option a
 	// button, the one taken now lit; Hide when it's made (FChoice: further up)
-	void ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options);
+	// (Go: one more button under them all, to take the lit one)
+	void ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options, const FChoice* Go = nullptr);
 	void HideChoice();
 	void HidePause();
 	TSharedPtr<SOTGMinimap> Minimap() const { return Map; }

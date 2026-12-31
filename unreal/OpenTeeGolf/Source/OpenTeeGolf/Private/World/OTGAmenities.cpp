@@ -432,27 +432,26 @@ void FOTGScenery::Amenities()
 		if (Pads.ContainsByPredicate([&](V2 P){return (P-Centre).SizeSquared()<4.;})) return;
 		Pads.Add(Centre);
 		const V2 Across(-Forward.Y,Forward.X);
-		const int32 Groups=Par==3 ? 5:3;
-		for (int32 I=0;I<Groups;++I)
+		// One at a time, wherever a player might have teed it up: anywhere between the markers and up to two
+		// club lengths back, thicker round a couple of favourite spots and thinner out to the edges - not the
+		// neat strips of a practice tee. The markers sit 0.5 m forward of Centre and 2.5 m to each side.
+		auto Bell=[&]{ return (Rand.FRand()+Rand.FRand()+Rand.FRand())*2./3.-1.; };
+		const V2 Spots[]={ V2(Rand.FRandRange(-1.7,-.3),Rand.FRandRange(-1.7,-.3)), V2(Rand.FRandRange(-1.7,-.3),Rand.FRandRange(.3,1.7)) };
+		const int32 Want=Par==3 ? Rand.RandRange(15,24) : Rand.RandRange(6,12);
+		TArray<V2> Made;
+		for (int32 Try=0;Try<Want*6 && Made.Num()<Want;++Try)
 		{
-			// The markers sit 0.5 m forward of Centre and 2.5 m to each side.
-			// Keep even a six-divot strip behind that line, clear of the ball.
-			const V2 Base=Centre+Forward*Rand.FRandRange(-1.25,-.40)
-				+Across*(I%2 ? -1.:1.)*Rand.FRandRange(.38,1.84);
-			const bool Repaired=Rand.FRand()<.63;
-			const int32 N=Rand.RandRange(2,Par==3 ? 6:4);
-			for (int32 J=0;J<N;++J)
-			{
-				// Keep successive cuts in a narrow strip along the tee's line of play.
-				const V2 P=Base+Forward*(J*.132+Rand.FRandRange(-.025,.025))+Across*Rand.FRandRange(-.015,.015);
-				if (!OnPad(P) || (P-Centre).SizeSquared()<.14) continue;
-				const bool Fill=Repaired && Rand.FRand()<.86;
-				// Vary the size of the scar, keeping its long axis square to the markers.
-				const double Length=Rand.FRandRange(.095,.13)+Rand.FRandRange(.095,.13);
-				const double Width=Length*Rand.FRandRange(.34,.43);
-				Stamp(P,Forward,Length,Width,Fill ? .34f:.05f,Rand.FRandRange(.67,.96));
-				Fill ? ++Fills : ++Cuts;
-			}
+			const V2 Spot=Rand.FRand()<.45 ? Spots[Rand.RandRange(0,1)]+V2(Bell()*.75,Bell()*.9) : V2(Rand.FRandRange(-2.3,.3),Bell()*2.4);
+			const V2 P=Centre+Forward*Spot.X+Across*Spot.Y;
+			if (Spot.X<-2.3 || Spot.X>.3 || FMath::Abs(Spot.Y)>2.3 || !OnPad(P) || (P-Centre).SizeSquared()<.14) continue;
+			if (Made.ContainsByPredicate([&](V2 Q){return (P-Q).SizeSquared()<.05;})) continue;
+			Made.Add(P);
+			const bool Fill=Rand.FRand()<.55;
+			// (its length down the hole, give or take where that player was aiming)
+			const double Length=Rand.FRandRange(.08,.13)+Rand.FRandRange(.08,.13);
+			const double Width=Length*Rand.FRandRange(.32,.46);
+			Stamp(P,Forward.GetRotated(Bell()*14.),Length,Width,Fill ? .34f:.05f,Rand.FRandRange(.6,.96));
+			Fill ? ++Fills : ++Cuts;
 		}
 		const int32 Bits=Rand.RandRange(2,5);
 		for (int32 I=0;I<Bits+8;++I)

@@ -5,6 +5,7 @@
 #include "App/OTGAddOns.h"
 #include "Round/OTGKnockdown.h"
 #include "Round/OTGClubs.h"
+#include "Round/OTGCalibration.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -51,10 +52,10 @@ using namespace otg::ui;
 
 // ------------------------------------------------------------------ Practice
 
-// (a mode there now: the games - everything but the range itself and a course - are an add-on)
+// (a mode there now: the games - everything but the range itself, calibrating and a course - are an add-on)
 static bool ModeOn(const FString& Name)
 {
-	return Name == TEXT("Driving range") || Name == TEXT("On a course") || otg::addons::On(TEXT("games"));
+	return Name == TEXT("Driving range") || Name == TEXT("Calibrate your clubs") || Name == TEXT("On a course") || otg::addons::On(TEXT("games"));
 }
 
 // (a course's par 3s - hole numbers - read from its data the first time it's asked for)
@@ -522,16 +523,18 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 		const bool bReady = bool(M.Open);
 		const TFunction<void()> Open = M.Open;
 		const FLinearColor Tint = i % 2 ? FLinearColor(0.10f, 0.30f, 0.30f, 1.f) : FLinearColor(0.12f, 0.32f, 0.16f, 1.f);
-		const FSlateBrush* Picture = PracticePicture(M.Name);
+		const FSlateBrush* Picture = PracticePicture(M.Name == TEXT("Calibrate your clubs") ? FString(TEXT("Driving range")) : M.Name);
+		// (the clubs to calibrate, opened on their own: wide and without the picture, so Start is in sight)
+		const bool bWide = bModern && !PracticeFocus.IsEmpty() && M.Name == TEXT("Calibrate your clubs");
 		Cards->AddSlot()
 		[
-			SNew(SBox).WidthOverride(PracticeModes.Num() > 2 ? 400 : 440)
+			SNew(SBox).WidthOverride(bWide ? 800 : PracticeModes.Num() > 2 ? 400 : 440)
 			[
 				Card(
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						SNew(SBox).HeightOverride(180)
+						SNew(SBox).HeightOverride(bWide ? 0 : 180)
 						[
 							// (its picture; a plain panel if it has none)
 							Picture ? StaticCastSharedRef<SWidget>(SNew(SImage).Image(Picture))
@@ -544,9 +547,9 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(M.Name, 22, Ink, "Bold")]
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bReady ? SNullWidget::NullWidget : Pill(TEXT("Coming soon"), FLinearColor(1.f, 0.82f, 0.35f, 0.18f), Gold)]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(bWide ? 0 : 60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Approach ladder") ? DrillPick(LadderDrill) : M.Name == TEXT("Target scoring") ? DrillPick(ScoringDrill) : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : M.Name == TEXT("Putt-putt") ? PuttPick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Calibrate your clubs") ? CalibratePick() : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Approach ladder") ? DrillPick(LadderDrill) : M.Name == TEXT("Target scoring") ? DrillPick(ScoringDrill) : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : M.Name == TEXT("Putt-putt") ? PuttPick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)
@@ -669,7 +672,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 			Draft.RemoveAll([](const FOTGPlayerProfile& P) { return P.Name.TrimStartAndEnd().IsEmpty(); });
 			// (removed here: from the online backup too)
 			for (const FOTGPlayerProfile& P : Profiles)
-				if (!Draft.ContainsByPredicate([&](const FOTGPlayerProfile& D) { return D.Id == P.Id; })) { otg::backup::Deleted(TEXT("player"), P.Id); otg::backup::Deleted(TEXT("bag"), P.Id); }
+				if (!Draft.ContainsByPredicate([&](const FOTGPlayerProfile& D) { return D.Id == P.Id; })) { otg::backup::Deleted(TEXT("player"), P.Id); otg::backup::Deleted(TEXT("bag"), P.Id); otg::calibration::Clear(P.Id); }
 			otg::backup::Changed();
 			Profiles = Draft;
 			FOTGPlayers::Save(Profiles);
@@ -689,7 +692,8 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 	{
 		const auto* Club = otg::clubs::Find(Code);
 		if (!Club || Club->Group == otg::clubs::EGroup::Putter) continue;
-		const float Fraction = FMath::Clamp(float(Club->CarryYd / 300.), .02f, 1.f);
+		const double CarryYd = otg::calibration::CarryYd(ClubsPlayer, Code);
+		const float Fraction = FMath::Clamp(float(CarryYd / 300.), .02f, 1.f);
 		Chart->AddSlot().AutoHeight().Padding(0,10)
 		[SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(65)[Text(Code,14,Ink,"Bold")]]
@@ -697,7 +701,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 				[SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().FillWidth(Fraction)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(otg::menu::Lime)]
 					+ SHorizontalBox::Slot().FillWidth(1-Fraction)[SNullWidget::NullWidget]]]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(otg::units::Distance(Club->CarryYd / 1.09361),14,otg::menu::Mist)]];
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(otg::units::Distance(CarryYd / 1.09361),14,otg::menu::Mist)]];
 	}
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(.65f)[EditorPage]
@@ -705,7 +709,8 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 		[SNew(SScrollBox)+SScrollBox::Slot()[Card(SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("My clubs"),22,Ink,"Bold")]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0,16)[Dropdown(Ids,ClubsPlayer,[Names](const FString& Key){ return Names.FindRef(Key); },[this](const FString& Key){ ClubsPlayer=Key; Rebuild(); },15)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,10)[Caps(TEXT("Typical carry"),11,Dim)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,10)[Caps(otg::calibration::Any(ClubsPlayer) ? TEXT("Carry, from your calibration") : TEXT("Typical carry"),11,Dim)]
 			+ SVerticalBox::Slot().AutoHeight()[Chart]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,16,0,0)[Ghost(TEXT("Edit clubs"),[this]() { GoToPage(EPage::Clubs); },15)],FMargin(25,22))]];
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,16,0,0)[Ghost(TEXT("Edit clubs"),[this]() { GoToPage(EPage::Clubs); },15)]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,8,0,0)[Ghost(TEXT("Calibrate clubs"),[this]() { OpenCalibrate(ClubsPlayer); },15)],FMargin(25,22))]];
 }

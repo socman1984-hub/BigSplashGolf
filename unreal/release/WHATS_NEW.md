@@ -7,6 +7,17 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 (about the game itself). Keep a title to a few words and the rest to two or three short sentences. The game
 and GitHub put them in order by label. The newest version should have a title on every line.
 
+## 0.47.1 - not out yet
+- [New] **Calibrate your clubs.** Hit a few full swings with each club on the range, one club at a time, and the caddie, auto-aim and club choice use how far you really hit them. Bad strikes are left out by themselves, and you can take a shot back with Backspace. Go to Practice > Calibrate your clubs, set up your launch monitor first, and pick the clubs. If you're new, the game offers it at the start.
+- [New] **More clubs for your bag.** Add a wedge by its loft, any degree from 46 to 64, so a 55 can sit beside your 50. There are also a 2 and an 11 wood, 1, 8 and 9 hybrids, and a 1 iron. Go to Players > Clubs. The online backup keeps them with the rest of your bag.
+- [New] **Look before you drop.** When you hit into the water, the game now takes you to each spot you could play from, with the distance left to the pin. Step through them with the aim keys or a click, then press Enter to play from the one you're looking at.
+- [New] **Two auto-putt rings.** Auto-putt can now have a second ring round the hole: 1 putt inside the first, 2 inside the second and 3 from further away. Pick one ring or two, and how far out each one is, on the Play page under Game > Putting.
+- [Improved] **Your numbers come up at once.** Carry, total, height and the rest now show as soon as your launch monitor sends the shot, not once the ball has landed. Each number also keeps its place on the screen.
+- [Improved] **The camera follows short shots straight away.** With wedges and the shorter irons, the camera now goes after the ball as soon as you hit it. The Follow the ball setting is for woods, hybrids and long irons. If you've set it to never, that still counts for every club.
+- [Improved] **The auto-putt ring is easy to see.** It's a thin white dashed ring until your ball is close enough. Then it flashes and turns into a thick, glowing pink ring. With two rings, the outer one turns orange.
+- [Fixed] **The view on the driving range.** The camera kept turning to one of the flags while the ball was in the air. It now stays behind you, looking down the range.
+- [Improved] **More natural divots on the tees.** They're scattered where people would really hit from, where before they lay in rows like on a driving range.
+
 ## 0.47.0 - 30 December 2026
 - [New] **Share your courses with everyone.** Pick a course on the Play page and press Share with everyone to put your version in the game's library, with the mods you tick. A person checks each one first. To get someone else's, find the course in the Course builder and look under Shared versions. You can take yours down any time under My shared courses. It's still being tested, so tell us how it goes.
 - [Improved] **Online backup asks if you want it.** If you haven't turned it on, the game now shows you what it does and lets you choose. It keeps your players, clubs, rounds and courses online, for every PC you play on and your phone. It's optional, and nothing is sent until you start it. It's still being tested, so we may wipe what's online at any time, but never what's on your PC.

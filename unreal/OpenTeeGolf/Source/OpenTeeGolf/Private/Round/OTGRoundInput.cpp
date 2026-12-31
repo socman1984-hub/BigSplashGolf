@@ -51,6 +51,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 void AOTGRound::AimBy(double Degrees)
 {
+	if (Penalty.bOn && !Penalty.bTeam && Phase == EPhase::Resting) { StepPenalty(Degrees > 0 ? 1 : -1); return; }
 	if (Phase != EPhase::Ready || Replay.bWatch) return;
 	Heading += FMath::DegreesToRadians(Degrees);
 	bAimPicked = true;
@@ -61,6 +62,7 @@ void AOTGRound::AimBy(double Degrees)
 
 void AOTGRound::ChangeClub(int32 Step)
 {
+	if (Calib.Counting()) return Calib.Step(Step);
 	if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();   // (the range: a new ball for the new club)
 	if (Phase != EPhase::Ready || IsMovingOnTee()) return;   // (its keys move the ball: the controller's tick)
 	if (bMini) { HudView.Toast(TEXT("Putt-putt: putter only"), 1.2f); return; }
@@ -157,7 +159,7 @@ double AOTGRound::SwingTarget() const
 {
 	if (Club == TEXT("PT")) return SwingPuttFull;
 	const FClub& C = Clubs[ClubIndex(Club)];
-	const double Need = C.CarryYd > 0 ? (bRange ? AimDist : DistToPin()) * M_TO_YD / C.CarryYd : 1.0;
+	const double Need = bRange && !RangeMode.Game ? 1.0 : C.CarryYd > 0 ? (bRange ? AimDist : DistToPin()) * M_TO_YD / C.CarryYd : 1.0;
 	return Need < 0.98 ? FMath::Max(0.05, Need) : 1.0;
 }
 
@@ -784,6 +786,7 @@ double AOTGRound::BoostFactor() const
 
 void AOTGRound::Mulligan()
 {
+	if (bRange && Calib.Counting()) return Calib.TakeBack();
 	if (bRange) return RangeMode.NewBall();
 	if (Online.bOn) { HudView.Toast(TEXT("No mulligans in an online game"), 2.f); return; }
 	if (Undo && Phase == EPhase::Flying) { HudView.Toast(TEXT("The ball's still moving: Enter skips to where it stops"), 2.5f); return; }

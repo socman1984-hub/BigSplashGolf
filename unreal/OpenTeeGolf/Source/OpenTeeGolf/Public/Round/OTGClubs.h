@@ -5,7 +5,7 @@
 // for everyone ("all": also a round on your own with nobody picked), and one under a player's profile id
 // for a player with a bag of their own. Neither set: the standard bag, as the game always had.
 //
-// The codes (DR, W3, H4, I7, PW...) are what the rounds keep and what the launch monitors are told.
+// The codes (DR, W3, H4, I7, PW, L55...) are what the rounds keep; a launch monitor is told Plain.
 
 #pragma once
 
@@ -21,6 +21,9 @@ namespace otg::clubs
 	OPENTEEGOLF_API const TArray<FClub>& All();
 	OPENTEEGOLF_API int32 Index(const FString& Code);          // (in All; INDEX_NONE: no such club)
 	OPENTEEGOLF_API const FClub* Find(const FString& Code);
+	OPENTEEGOLF_API bool IsLong(const FString& Code);          // (a wood, a hybrid to the 6, or an iron to the 4; its code or its name)
+	OPENTEEGOLF_API int32 Loft(const FString& Code);           // (a wedge kept by its loft, "L55": 55; 0 for any other club)
+	OPENTEEGOLF_API FString Plain(const FString& Code);        // (the nearest of the clubs launch monitors have a name for)
 	OPENTEEGOLF_API const TArray<FString>& Standard();         // (the bag nobody's changed)
 
 	// The clubs a player carries, longest first, the putter always last and at least one club before it.

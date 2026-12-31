@@ -457,6 +457,11 @@ void FOTGRoundHud::UpdateHudInfo()
 				: FString::Printf(TEXT("%s  ·  %s %s"), RC.Name, RM.Game->IsKnock() ? TEXT("at") : TEXT("target"), *Target));
 			return;
 		}
+		if (Round->Calib.bOn)
+		{
+			Round->Hud->SetInfo(TEXT("Calibrate your clubs"), Round->Calib.Line(), Round->Calib.bOver ? FString(RC.Name) : FString::Printf(TEXT("%s  ·  club %d of %d"), RC.Name, Round->Calib.At + 1, Round->Calib.Clubs.Num()));
+			return;
+		}
 		const FString R2 = Round->Phase == AOTGRound::EPhase::Flying ? FString::Printf(TEXT("Ball %d  ·  on its way"), Round->RangeMode.RangeBalls + 1)
 			: Round->Phase == AOTGRound::EPhase::Resting ? FString::Printf(TEXT("Ball %d  ·  a new ball in a moment (Enter: now)"), Round->RangeMode.RangeBalls)
 			: FString::Printf(TEXT("Ball %d  ·  on the mat"), Round->RangeMode.RangeBalls + 1);
@@ -569,27 +574,12 @@ void FOTGRoundHud::UpdateHudInfo()
 	}
 }
 
-void FOTGRoundHud::ShowShotData(bool bWithResult)
+void FOTGRoundHud::ShowShotData()
 {
 	if (!Round->Hud) return;
 	const FOTGShot& S = Round->LastShot;
-	const FString L1 = FString::Printf(TEXT("%s  ·  %.1f%s up  ·  %s  ·  %s rpm  ·  axis %s"), *otg::units::Speed(S.SpeedMph, 1), S.VLA, DEG, *Side(S.HLA),
-		*FText::AsNumber(FMath::RoundToInt(S.TotalSpin)).ToString(), *Side(S.SpinAxis));
-	FString L2;
 	// (a putt: played from the green - a replay's, as it was)
-	const bool bPuttShot = Round->Replay.bOn || Round->Replay.bWatch ? Round->Replay.Playing.bPutt : Round->Undo && Round->Undo->Lie == otg::Surface::Green;
-	if (Round->bHasRes && (Round->bCarryShown || bWithResult))
-	{
-		const bool bPutt = bPuttShot;
-		L2 = bPutt ? FString::Printf(TEXT("Rolled %s"), *Round->Putt(Round->Res.total)) : FString::Printf(TEXT("Carry %s"), *Round->Len(Round->Res.carry));
-		if (bWithResult && !bPutt)
-		{
-			L2 += FString::Printf(TEXT("  ·  Total %s"), *Round->Len(Round->Res.total));
-			if (FMath::Abs(Round->Res.offline) >= 0.5) L2 += FString::Printf(TEXT("  ·  %s %s"), *otg::units::Distance(FMath::Abs(Round->Res.offline)), Round->Res.offline > 0 ? TEXT("right") : TEXT("left"));
-			L2 += FString::Printf(TEXT("  ·  apex %s"), *otg::units::Height(Round->Res.apex));
-		}
-	}
-	Round->Hud->SetShotData(FString(), FString());
+	const bool bPutt = Round->Replay.bOn || Round->Replay.bWatch ? Round->Replay.Playing.bPutt : Round->Undo && Round->Undo->Lie == otg::Surface::Green;
 	// the tiles (SOTGHud: which show and where are the player's)
 	TMap<FString, FString> V;
 	auto Num = [](double X, int32 Places, const TCHAR* Unit) { return FMath::IsFinite(X) ? FString::SanitizeFloat(FMath::RoundToDouble(X * FMath::Pow(10.0, Places)) / FMath::Pow(10.0, Places), Places) + Unit : FString(); };
@@ -618,25 +608,23 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 	V.Add(TEXT("path"), Cl.bValid && FMath::IsFinite(Cl.Path) ? Side(Cl.Path) : FString());
 	V.Add(TEXT("face"), Cl.bValid && FMath::IsFinite(Cl.FaceToTarget) ? Side(Cl.FaceToTarget) : FString());
 	V.Add(TEXT("loft"), Cl.bValid ? Num(Cl.Loft, 1, DEG) : FString());
-	if (Round->bHasRes && (Round->bCarryShown || bWithResult))
+	// (where it goes: known the moment it's struck, so it's all shown then - and every tile is there from the
+	// first, a dash in one with nothing to say, so none comes in later and moves the others)
+	for (const SOTGHud::FShotItem& I : SOTGHud::ShotItems()) V.FindOrAdd(I.Id);
+	if (Round->bHasRes)
 	{
-		const bool bPutt = bPuttShot;
-		if (bPutt) V.Add(TEXT("total"), Round->Putt(Round->Res.total));
+		if (bPutt) V[TEXT("total")] = Round->Putt(Round->Res.total);
 		else
 		{
-			V.Add(TEXT("carry"), Round->Len(Round->Res.carry));
+			V[TEXT("carry")] = Round->Len(Round->Res.carry);
 			// (what the launch monitor itself made it: before the course's wind, lie, slope and air)
-			V.Add(TEXT("lmcarry"), S.LmCarryYd >= 0 ? otg::units::Distance(S.LmCarryYd / 1.09361) : FString());
-			if (bWithResult)
-			{
-				V.Add(TEXT("total"), Round->Len(Round->Res.total));
-				const int32 Off = FMath::RoundToInt(otg::units::DistanceValue(FMath::Abs(Round->Res.offline)));
-				V.Add(TEXT("offline"), Off == 0 ? otg::units::Distance(0) : FString::Printf(TEXT("%s %s"), *otg::units::Distance(FMath::Abs(Round->Res.offline)), Round->Res.offline > 0 ? TEXT("R") : TEXT("L")));
-				V.Add(TEXT("apex"), otg::units::Height(Round->Res.apex));
-			}
+			if (S.LmCarryYd >= 0) V[TEXT("lmcarry")] = otg::units::Distance(S.LmCarryYd / 1.09361);
+			V[TEXT("total")] = Round->Len(Round->Res.total);
+			const int32 Off = FMath::RoundToInt(otg::units::DistanceValue(FMath::Abs(Round->Res.offline)));
+			V[TEXT("offline")] = Off == 0 ? otg::units::Distance(0) : FString::Printf(TEXT("%s %s"), *otg::units::Distance(FMath::Abs(Round->Res.offline)), Round->Res.offline > 0 ? TEXT("R") : TEXT("L"));
+			V[TEXT("apex")] = otg::units::Height(Round->Res.apex);
 		}
 	}
-	(void)L1; (void)L2;
 	Round->Hud->SetShotValues(V);
 	PushSecond();
 }

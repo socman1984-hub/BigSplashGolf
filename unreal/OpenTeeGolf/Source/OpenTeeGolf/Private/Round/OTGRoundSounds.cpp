@@ -1,5 +1,6 @@
 // See OTGRoundSounds.h.
 
+#include "Round/OTGClubs.h"
 #include "Round/OTGRoundSounds.h"
 
 #include "App/OTGPrefs.h"
@@ -153,7 +154,7 @@ void FOTGRoundSounds::PlayCue(const FCue& C)
 		const double Vla = Round->LastShot.VLA;
 		// (a wood or a driver by its code or name; a wedge by its code - PW, SW - or by leaving above 24 degrees)
 		const bool bWood = Code.StartsWith(TEXT("D")) || Code.StartsWith(TEXT("MD")) || Code.StartsWith(TEXT("W")) || Code.StartsWith(TEXT("H")) || Code.Contains(TEXT("WOOD")) || Code.Contains(TEXT("HYBRID"));
-		const EClub Kind = bPutt ? EClub::Putter : bWood && !Code.Contains(TEXT("WEDGE")) ? EClub::Driver : Vla > 24 || (Code.Len() == 2 && Code.EndsWith(TEXT("W"))) ? EClub::Wedge : EClub::Iron;
+		const EClub Kind = bPutt ? EClub::Putter : bWood && !Code.Contains(TEXT("WEDGE")) ? EClub::Driver : Vla > 24 || (Code.Len() == 2 && Code.EndsWith(TEXT("W"))) || otg::clubs::Loft(Code) ? EClub::Wedge : EClub::Iron;
 		UE_LOG(LogOTGSounds, Display, TEXT("Club: %s (kind %d) at %.1f m/s"), *Club, int32(Kind), C.Mps);
 		// (at your feet, whichever way the camera stands)
 		Play(otg::sound::StrikeClip(Kind, C.Mps, Lie == otg::Surface::Sand, Seed), C.At, FMath::Max(0.35f, Near(C.At)));

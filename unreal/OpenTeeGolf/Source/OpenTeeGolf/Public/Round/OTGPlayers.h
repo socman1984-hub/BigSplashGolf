@@ -66,9 +66,12 @@ struct FOTGRoundSetup
 	UPROPERTY() FString ScrambleShot = TEXT("best");
 	UPROPERTY() bool bScrambleAllPutt = false;
 	// Auto-putt: on the green the hole's done - 1 putt inside a circle round the hole AutoPuttFt across
-	// its radius, 2 outside (main.js autoPutt, autoPuttR)
+	// its radius, 2 outside (main.js autoPutt, autoPuttR). With two circles: 1 inside the first, 2 inside the
+	// second (AutoPutt2Ft, always further out), 3 outside both
 	UPROPERTY() bool bAutoPutt = false;
 	UPROPERTY() double AutoPuttFt = 10;
+	UPROPERTY() bool bAutoPutt2 = false;
+	UPROPERTY() double AutoPutt2Ft = 30;
 	// Gimmes: putt as usual, but once the ball stops on the green inside a circle round the hole GimmeFt
 	// across its radius the next putt is given - counted, and the hole done (not with auto-putt)
 	UPROPERTY() bool bGimmes = false;

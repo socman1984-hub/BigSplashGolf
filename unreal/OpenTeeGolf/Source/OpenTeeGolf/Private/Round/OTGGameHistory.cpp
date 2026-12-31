@@ -16,6 +16,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGGameHistory, Log, All);
 
 namespace
 {
+	int32 GamesWritten = 0;
+
 	FString GamesPath()
 	{
 		// (the games' tests keep theirs apart, as History's own do)
@@ -98,8 +100,17 @@ void otg::gamehistory::Add(const FOTGGameRecord& R)
 
 TArray<TSharedPtr<FJsonValue>> otg::gamehistory::Raw() { return ReadAll(); }
 
+int32 otg::gamehistory::Written() { return GamesWritten; }
+
+bool otg::gamehistory::IsCalibration(const TSharedPtr<FJsonObject>& G)
+{
+	FString Kind;
+	return G.IsValid() && G->TryGetStringField(TEXT("kind"), Kind) && Kind == TEXT("calibration");
+}
+
 bool otg::gamehistory::Keep(const TArray<TSharedPtr<FJsonValue>>& All)
 {
+	++GamesWritten;
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetNumberField(TEXT("version"), 1);
 	Root->SetArrayField(TEXT("games"), All);
@@ -116,7 +127,7 @@ TArray<FOTGGameRecord> otg::gamehistory::List()
 	for (const TSharedPtr<FJsonValue>& V : ReadAll())
 	{
 		const TSharedPtr<FJsonObject> G = V.IsValid() ? V->AsObject() : nullptr;
-		if (!G.IsValid()) continue;
+		if (!G.IsValid() || IsCalibration(G)) continue;
 		FOTGGameRecord R;
 		FDateTime::ParseIso8601(*G->GetStringField(TEXT("when")), R.When);
 		R.Kind = G->GetStringField(TEXT("kind"));
@@ -154,6 +165,14 @@ TArray<FOTGGameRecord> otg::gamehistory::List()
 
 bool otg::gamehistory::Clear()
 {
-	for (const TSharedPtr<FJsonValue>& V : ReadAll()) otg::backup::Deleted(TEXT("game"), otg::backup::GameKey(V.IsValid() ? V->AsObject() : nullptr));
+	TArray<TSharedPtr<FJsonValue>> Left;
+	for (const TSharedPtr<FJsonValue>& V : ReadAll())
+	{
+		const TSharedPtr<FJsonObject> G = V.IsValid() ? V->AsObject() : nullptr;
+		if (IsCalibration(G)) Left.Add(V);
+		else otg::backup::Deleted(TEXT("game"), otg::backup::GameKey(G));
+	}
+	if (Left.Num()) return Keep(Left);
+	++GamesWritten;
 	return IFileManager::Get().Delete(*GamesPath(), false, true, true);
 }

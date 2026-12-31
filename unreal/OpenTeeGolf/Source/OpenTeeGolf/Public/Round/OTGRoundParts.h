@@ -30,6 +30,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Round/OTGCalibration.h"
 #include "Round/OTGPlayers.h"
 #include "Round/OTGWeather.h"
 #include "Round/OTGRange.h"
@@ -141,6 +142,11 @@ struct FOTGRoundCamera
 	// (a full shot: the camera stays where it was, turning to watch the ball go up, until just after the
 	// ball's top - then it goes after it, behind it along its path and a little to one side)
 	bool bChasing = false;
+	// (the driving range: on the mat, facing down the range the whole flight - turned only as far as keeps the
+	// ball in the picture. StandYaw, StandPitch: where it faced at address, and faces now)
+	bool bStand = false;
+	double StandYaw = 0, StandTurn = 0, StandPitch = 0;
+	FVector StandLook(const FVector& Ball, float Dt);
 	FVector ChaseDir = FVector::ZeroVector;   // (the way the ball's going, level: eased)
 	double ApexAt = -1;   // (when the ball started down this shot: AnimT; -1 still climbing)
 	double ChaseSide = 0;
@@ -183,7 +189,7 @@ struct FOTGRoundHud
 	void FollowViewForWind();          // (each frame: the wind box's arrow turned again when the view turns)
 	double ViewHeading() const;        // (the way the camera looks, as a course heading: radians, 0 north, + east)
 	double WindDrawnFor = 1e9;         // (the view heading the arrow was last turned for)
-	void ShowShotData(bool bWithResult);
+	void ShowShotData();
 	void PushSecond();                  // (the second screen's own parts given the round as kept, when it's changed)
 	FString SecondStamp;
 	void Banner(const FString& Title, const FString& Small, float Seconds = 3.f);
@@ -402,6 +408,10 @@ struct FOTGRoundRangeMode
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	TArray<FOTGRangeShot> RangeShots;
+	// (the shot in the air: its numbers in the panel from the moment it's struck)
+	TOptional<FOTGRangeShot> Live;
+	FOTGRangeShot ShotNow() const;
+	void ShowLive();
 	TSharedPtr<SOTGRangePanel> RangePanel;
 	TObjectPtr<AOTGRangeProps> RangeProps;
 	TObjectPtr<UInstancedStaticMeshComponent> RangeDots;   // (where the club's last shots stopped)
@@ -448,6 +458,38 @@ struct FOTGRoundRangeMode
 	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
 	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
+};
+
+// Practice > Calibrate your clubs (OTGRoundCalibrate.cpp): on the driving range, a few full swings with each
+// of the clubs picked, the shortest first. A club's are kept (OTGCalibration.h) as it's moved on from, so
+// leaving part way keeps those done; mishits don't count, and the player can take one back.
+struct FOTGRoundCalibrate
+{
+	AOTGRound* Round = nullptr;
+	bool bOn = false, bOver = false;
+	TArray<FString> Clubs;
+	int32 Shots = 5, At = 0;
+	FString Player;
+	TMap<FString, TArray<otg::calibration::FSwing>> Swings;   // (by club, every one hit)
+	TSet<FString> bTest;            // (the clubs with a test shot among them)
+	TMap<FString, double> Saved;    // (the clubs kept, and their carry: metres)
+
+	void Begin(const FOTGCalibrationAsk& Ask);
+	bool Counting() const { return bOn && !bOver; }
+	bool Done(const FString& Code) const;
+	FString ShotDone();             // (the ball just stopped: what to say of it)
+	bool NextBall();                // (a new ball: on to the next club, if this one's done - true)
+	void Step(int32 By);
+	void TakeBack();
+	void Keep();
+	void Finish();
+	void UpdateBar();
+	FString Line() const;           // (how it stands, for the hole box)
+	void Tick(float Dt);
+private:
+	void GoTo(int32 I);
+	int32 TestStep = 0;
+	float TestT = 0;
 };
 
 // The swing coach on the driving range (OTGRoundCoach.cpp; its numbers OTGCoach.h, its part of the

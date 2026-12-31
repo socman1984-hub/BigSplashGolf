@@ -37,7 +37,11 @@ namespace otg::gamehistory
 	OPENTEEGOLF_API void Add(const FOTGGameRecord& R);
 	// (every game kept, newest first)
 	OPENTEEGOLF_API TArray<FOTGGameRecord> List();
+	// (every one but the clubs' calibrations, which aren't games to look back at: OTGCalibration.h)
 	OPENTEEGOLF_API bool Clear();
+	OPENTEEGOLF_API bool IsCalibration(const TSharedPtr<class FJsonObject>& G);
+	// (goes up each time the file's written)
+	OPENTEEGOLF_API int32 Written();
 	// (the file's games as they're written, for the online backup: read, and all of them written again)
 	OPENTEEGOLF_API TArray<TSharedPtr<class FJsonValue>> Raw();
 	OPENTEEGOLF_API bool Keep(const TArray<TSharedPtr<class FJsonValue>>& All);

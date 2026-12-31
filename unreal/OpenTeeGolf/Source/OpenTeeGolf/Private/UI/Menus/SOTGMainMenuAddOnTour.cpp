@@ -11,7 +11,7 @@
 //
 // Testing: it stays away from other tests' pictures (TestRun). -addontour shows it in those too, and
 // -addontourtest photographs every step (Saved/Screenshots/addontour_<n>.png), answering yes and no in turn,
-// then closes the game. Give either a settings file of its own (-GameUserSettingsINI=<file>): answers are kept.
+// then closes the game; -calibrateoffer shows the offer to calibrate the clubs that ends it. Give either a settings file of its own (-GameUserSettingsINI=<file>): answers are kept.
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "Algo/Count.h"
@@ -73,9 +73,12 @@ void SOTGMainMenu::StartTour(ETour Kind)
 void SOTGMainMenu::TourOnStart()
 {
 	const bool bPhotograph = FParse::Param(FCommandLine::Get(), TEXT("addontourtest"));
-	const bool bForced = bPhotograph || FParse::Param(FCommandLine::Get(), TEXT("addontour"));
+	const bool bForced = bPhotograph || FParse::Param(FCommandLine::Get(), TEXT("addontour")) || FParse::Param(FCommandLine::Get(), TEXT("calibrateoffer"));
 	if ((TestRun() && !bForced) || (Net() && Net()->InSession())) return;
-	StartTour(otg::addons::Welcoming() ? ETour::Welcome : ETour::Added);
+	const bool bNew = otg::addons::Welcoming();
+	StartTour(bNew ? ETour::Welcome : ETour::Added);
+	// (nothing to ask about: a new player who hasn't been offered it yet, to calibrate their clubs)
+	if (Tour == ETour::None && OfferCalibration(bNew)) { Tour = ETour::Calibrate; RebuildTour(); }
 	if (!bPhotograph) return;
 	RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Step = -4, Shots = 0](double, float) mutable {
 		if (!GEngine || ++Step < 0) return EActiveTimerReturnType::Continue;
@@ -110,11 +113,13 @@ void SOTGMainMenu::TourAnswer(bool bOn)
 
 void SOTGMainMenu::EndTour()
 {
+	if (Tour == ETour::Calibrate) return EndOffer();
+	const bool bNew = Tour == ETour::Welcome;
 	otg::addons::SetAsked(Tour == ETour::Again ? TArray<FString>() : TourIds, true);
 	// (the online backup sends nothing until it's started on its page: said yes to here, that's next)
 	const UOTGOnlineBackup* B = GameInstance() ? GameInstance()->GetSubsystem<UOTGOnlineBackup>() : nullptr;
 	if (TourSeen.Contains(TEXT("backup")) && otg::addons::On(TEXT("backup")) && B && !B->IsSetUp()) Page = EPage::Backup;
-	Tour = ETour::None;
+	Tour = bNew && OfferCalibration(true) ? ETour::Calibrate : ETour::None;
 	RebuildTour();
 	Rebuild();   // (the Add-ons page beneath: its boxes as picked)
 }
@@ -123,6 +128,12 @@ void SOTGMainMenu::RebuildTour()
 {
 	if (!TourBox) return;
 	if (Tour == ETour::None) { TourBox->SetContent(SNullWidget::NullWidget); return; }
+	auto Put = [this](const TSharedRef<SWidget>& W) {
+		// (always the same size, so the buttons stay where they are from one to the next; smaller on a small window)
+		TourBox->SetContent(SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			[SNew(SBox).WidthOverride(1120).HeightOverride(640)[Card(W, FMargin(36, 30))]]);
+	};
+	if (Tour == ETour::Calibrate) return Put(OfferCard());
 	const FLinearColor Tint = bModern ? otg::menu::Lime : Accent;
 	auto Title = [this](const FString& S) {
 		return SNew(STextBlock).Text(FText::FromString(S)).Font(bModern ? otg::menu::Display(36) : Font(28, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true);
@@ -223,9 +234,7 @@ void SOTGMainMenu::RebuildTour()
 		Add(Press(TEXT("Done"), [this]() { EndTour(); }, true));
 	}
 	V->AddSlot().AutoHeight()[Foot];
-	// (always the same size, so the buttons stay where they are from one to the next; smaller on a small window)
-	TourBox->SetContent(SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-		[SNew(SBox).WidthOverride(1120).HeightOverride(640)[Card(V, FMargin(36, 30))]]);
+	Put(V);
 }
 
 TSharedRef<SWidget> SOTGMainMenu::TourWindow()

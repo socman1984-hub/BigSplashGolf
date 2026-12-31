@@ -31,13 +31,17 @@ namespace
 const TArray<otg::clubs::FClub>& otg::clubs::All()
 {
 	// (the clubs outside the standard bag sit on the line between its own: a 3 hybrid between the 5 wood
-	// and the 4 hybrid)
+	// and the 4 hybrid. The wedges by their loft too - L55, a 55 degree - for a set that isn't pitching, gap, sand
+	// and lob: those are about 46, 52, 56 and 60)
 	static const TArray<FClub> L = {
 		{ TEXT("DR"), TEXT("Driver"), 230, 150, 11, 2600, EGroup::Wood },
 		{ TEXT("MD"), TEXT("Mini Driver"), 222, 146, 11.5, 3000, EGroup::Wood },
+		{ TEXT("W2"), TEXT("2 Wood"), 218.5, 144, 11.8, 3250, EGroup::Wood },
 		{ TEXT("W3"), TEXT("3 Wood"), 215, 142, 12, 3500, EGroup::Wood },
+		{ TEXT("H1"), TEXT("1 Hybrid"), 211, 140.5, 12.2, 3700, EGroup::Hybrid },
 		{ TEXT("W4"), TEXT("4 Wood"), 207, 139, 12.5, 3850, EGroup::Wood },
 		{ TEXT("H2"), TEXT("2 Hybrid"), 204, 137.5, 12.5, 4000, EGroup::Hybrid },
+		{ TEXT("I1"), TEXT("1 Iron"), 202, 136.7, 12.7, 4100, EGroup::Iron },
 		{ TEXT("W5"), TEXT("5 Wood"), 200, 136, 13, 4200, EGroup::Wood },
 		{ TEXT("I2"), TEXT("2 Iron"), 198, 135, 13, 4250, EGroup::Iron },
 		{ TEXT("H3"), TEXT("3 Hybrid"), 196, 134, 13.5, 4300, EGroup::Hybrid },
@@ -47,18 +51,40 @@ const TArray<otg::clubs::FClub>& otg::clubs::All()
 		{ TEXT("W9"), TEXT("9 Wood"), 184, 128, 14.5, 4700, EGroup::Wood },
 		{ TEXT("I4"), TEXT("4 Iron"), 180, 126, 14, 4800, EGroup::Iron },
 		{ TEXT("H5"), TEXT("5 Hybrid"), 178, 125, 14.5, 4900, EGroup::Hybrid },
+		{ TEXT("WB"), TEXT("11 Wood"), 175, 123.5, 14.7, 5050, EGroup::Wood },
 		{ TEXT("I5"), TEXT("5 Iron"), 170, 121, 15, 5300, EGroup::Iron },
 		{ TEXT("H6"), TEXT("6 Hybrid"), 168, 120, 15.5, 5450, EGroup::Hybrid },
 		{ TEXT("I6"), TEXT("6 Iron"), 160, 116, 16, 6000, EGroup::Iron },
 		{ TEXT("H7"), TEXT("7 Hybrid"), 158, 115, 16.5, 6150, EGroup::Hybrid },
 		{ TEXT("I7"), TEXT("7 Iron"), 150, 110, 17, 6900, EGroup::Iron },
+		{ TEXT("H8"), TEXT("8 Hybrid"), 147, 108.5, 17.7, 7150, EGroup::Hybrid },
 		{ TEXT("I8"), TEXT("8 Iron"), 140, 105, 19, 7800, EGroup::Iron },
+		{ TEXT("H9"), TEXT("9 Hybrid"), 137, 103.5, 19.7, 8050, EGroup::Hybrid },
 		{ TEXT("I9"), TEXT("9 Iron"), 130, 100, 21, 8600, EGroup::Iron },
 		{ TEXT("PW"), TEXT("Pitching Wedge"), 118, 95, 24, 9300, EGroup::Wedge },
+		{ TEXT("L46"), TEXT("46° Wedge"), 117, 94.4, 24.2, 9340, EGroup::Wedge },
+		{ TEXT("L47"), TEXT("47° Wedge"), 115, 93.3, 24.6, 9410, EGroup::Wedge },
+		{ TEXT("L48"), TEXT("48° Wedge"), 113, 92.1, 25.1, 9480, EGroup::Wedge },
 		{ TEXT("AW"), TEXT("Approach Wedge"), 111, 91, 25.5, 9550, EGroup::Wedge },
+		{ TEXT("L49"), TEXT("49° Wedge"), 110, 90.3, 25.8, 9590, EGroup::Wedge },
+		{ TEXT("L50"), TEXT("50° Wedge"), 109, 89.7, 26.0, 9630, EGroup::Wedge },
+		{ TEXT("L51"), TEXT("51° Wedge"), 107, 88.3, 26.5, 9720, EGroup::Wedge },
 		{ TEXT("GW"), TEXT("Gap Wedge"), 105, 87, 27, 9800, EGroup::Wedge },
+		{ TEXT("L52"), TEXT("52° Wedge"), 104, 86.3, 27.2, 9810, EGroup::Wedge },
+		{ TEXT("L53"), TEXT("53° Wedge"), 101, 84.1, 27.8, 9850, EGroup::Wedge },
+		{ TEXT("L54"), TEXT("54° Wedge"), 98, 81.9, 28.4, 9890, EGroup::Wedge },
+		{ TEXT("L55"), TEXT("55° Wedge"), 94, 78.9, 29.2, 9950, EGroup::Wedge },
 		{ TEXT("SW"), TEXT("Sand Wedge"), 90, 76, 30, 10000, EGroup::Wedge },
+		{ TEXT("L56"), TEXT("56° Wedge"), 89, 75.4, 30.2, 10020, EGroup::Wedge },
+		{ TEXT("L57"), TEXT("57° Wedge"), 85, 73.0, 31.0, 10120, EGroup::Wedge },
+		{ TEXT("L58"), TEXT("58° Wedge"), 80, 70.0, 32.0, 10250, EGroup::Wedge },
+		{ TEXT("L59"), TEXT("59° Wedge"), 75, 67.0, 33.0, 10380, EGroup::Wedge },
 		{ TEXT("LW"), TEXT("Lob Wedge"), 70, 64, 34, 10500, EGroup::Wedge },
+		{ TEXT("L60"), TEXT("60° Wedge"), 69, 63.4, 34.2, 10520, EGroup::Wedge },
+		{ TEXT("L61"), TEXT("61° Wedge"), 65, 60.9, 34.9, 10580, EGroup::Wedge },
+		{ TEXT("L62"), TEXT("62° Wedge"), 61, 58.5, 35.7, 10650, EGroup::Wedge },
+		{ TEXT("L63"), TEXT("63° Wedge"), 57, 56.0, 36.6, 10720, EGroup::Wedge },
+		{ TEXT("L64"), TEXT("64° Wedge"), 53, 53.5, 37.5, 10800, EGroup::Wedge },
 		{ TEXT("PT"), TEXT("Putter"), 0, 0, 0, 0, EGroup::Putter },
 	};
 	return L;
@@ -73,6 +99,26 @@ const otg::clubs::FClub* otg::clubs::Find(const FString& Code)
 {
 	const int32 I = Index(Code);
 	return I == INDEX_NONE ? nullptr : &All()[I];
+}
+
+bool otg::clubs::IsLong(const FString& Code)
+{
+	const FClub* C = All().FindByPredicate([&](const FClub& X) { return Code == X.Code || Code == X.Name; });
+	return !C || C->Group == EGroup::Wood || (C->Group == EGroup::Hybrid && C->CarryYd >= 165) || (C->Group == EGroup::Iron && C->CarryYd >= 175);
+}
+
+int32 otg::clubs::Loft(const FString& Code)
+{
+	return Code.Len() == 3 && Code[0] == TEXT('L') ? FCString::Atoi(*Code + 1) : 0;
+}
+
+FString otg::clubs::Plain(const FString& Code)
+{
+	if (const int32 L = Loft(Code)) return L < 49 ? TEXT("PW") : L < 54 ? TEXT("GW") : L < 58 ? TEXT("SW") : TEXT("LW");
+	static const TMap<FString, FString> Near = { { TEXT("W2"), TEXT("W3") }, { TEXT("WB"), TEXT("W9") }, { TEXT("H1"), TEXT("H2") }, { TEXT("H8"), TEXT("H7") },
+		{ TEXT("H9"), TEXT("H7") }, { TEXT("I1"), TEXT("I2") } };
+	const FString* N = Near.Find(Code);
+	return N ? *N : Code;
 }
 
 const TArray<FString>& otg::clubs::Standard()
@@ -153,6 +199,17 @@ bool FOTGClubsTest::RunTest(const FString&)
 	SetBag(Me, { TEXT("SW"), TEXT("H3"), TEXT("??"), TEXT("DR"), TEXT("H3") });
 	TestEqual(TEXT("Tidied"), FString::Join(Bag(Me), TEXT(",")), FString(TEXT("DR,H3,SW,PT")));
 	TestEqual(TEXT("Nearest carried"), Nearest(Bag(Me), 150), FString(TEXT("H3")));
+	// (wedges by loft, and what a launch monitor is told each is)
+	TestEqual(TEXT("A loft"), Loft(TEXT("L55")), 55);
+	TestEqual(TEXT("The lob wedge has none"), Loft(TEXT("LW")), 0);
+	SetBag(Me, { TEXT("L60"), TEXT("L55"), TEXT("PW"), TEXT("DR") });
+	TestEqual(TEXT("Lofts in order"), FString::Join(Bag(Me), TEXT(",")), FString(TEXT("DR,PW,L55,L60,PT")));
+	const TArray<FString> Known = { TEXT("DR"), TEXT("MD"), TEXT("W3"), TEXT("W4"), TEXT("W5"), TEXT("W7"), TEXT("W9"), TEXT("H2"), TEXT("H3"), TEXT("H4"), TEXT("H5"), TEXT("H6"), TEXT("H7"),
+		TEXT("I2"), TEXT("I3"), TEXT("I4"), TEXT("I5"), TEXT("I6"), TEXT("I7"), TEXT("I8"), TEXT("I9"), TEXT("PW"), TEXT("AW"), TEXT("GW"), TEXT("SW"), TEXT("LW"), TEXT("PT") };
+	for (const FClub& C : All()) TestTrue(FString::Printf(TEXT("%s: one the launch monitors know"), C.Name), Known.Contains(Plain(C.Code)));
+	TestTrue(TEXT("Long"), IsLong(TEXT("DR")) && IsLong(TEXT("4 Iron")) && IsLong(TEXT("H5")));
+	TestFalse(TEXT("Not long"), IsLong(TEXT("I5")) || IsLong(TEXT("L55")) || IsLong(TEXT("SW")) || IsLong(TEXT("H9")));
+	SetBag(Me, { TEXT("SW"), TEXT("H3"), TEXT("DR") });
 	SetBag(Me, { TEXT("PT") });
 	TestEqual(TEXT("A putter alone isn't kept"), Bag(Me).Num(), 4);
 	const auto Caddie = otg::caddie::BuildBag(Me);

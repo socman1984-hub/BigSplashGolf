@@ -158,7 +158,7 @@ the ball is in the air.
 |---|---|
 | `holed` | The ball went in |
 | `gimme` | The last putt was given. `puttsAdded` is 1. |
-| `autoPutt` | Auto-putt finished the hole. `puttsAdded` is 1 or 2. |
+| `autoPutt` | Auto-putt finished the hole. `puttsAdded` is 1 or 2, or 3 when the player uses two rings (from 0.47.1). |
 | `finished` | The player chose **Finish this hole** in the menu. The game estimates the strokes left and adds a penalty stroke. |
 | `pickedUp` | They reached the most strokes allowed (`pickedUp` is also `true`) |
 | `other` | A player on another computer finished, and the game wasn't told how |

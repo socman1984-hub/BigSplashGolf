@@ -489,6 +489,24 @@ void SOTGMainMenu::Construct(const FArguments&)
 			return EActiveTimerReturnType::Continue;
 		}));
 	}
+	// (testing, -puttringtest: the Play page's auto-putt with one ring and then two - Saved/Screenshots/
+	// putt_one.png, putt_two.png - the setup put back, then the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("puttringtest")))
+	{
+		PlayView = EPlayView::Setup;
+		Page = EPage::Play;
+		const FOTGRoundSetup Was = Setup;
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this, Was](double, float) {
+			static int32 Step = -3;
+			if (!GEngine || ++Step < 0) return EActiveTimerReturnType::Continue;
+			if (Step == 0 || Step == 4) { Setup.bAutoPutt = true; Setup.bGimmes = false; Setup.bAutoPutt2 = Step == 4; Setup.AutoPuttFt = 6; Setup.AutoPutt2Ft = 20; Rebuild(); }
+			else if (Step == 1 || Step == 5) { if (OptionsScroll) OptionsScroll->ScrollToEnd(); }
+			else if (Step == 2) GEngine->Exec(nullptr, TEXT("OTG.Shot putt_one"));
+			else if (Step == 6) GEngine->Exec(nullptr, TEXT("OTG.Shot putt_two"));
+			else if (Step == 8) { Setup = Was; Remember(); GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
 	// (testing, -courseviewtest: the Play page in each course list view - Saved/Screenshots/courses_large,
 	// _compact, _list - the view put back as it was, then the game closed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("courseviewtest")))
@@ -611,6 +629,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// the Practice tab's ways in (SetPracticeMode gives one its start)
 	PracticeModes = {
 		{ TEXT("Driving range"), TEXT("Hit any club as often as you like, with the ball's flight and every number from the launch monitor."), nullptr },
+		{ TEXT("Calibrate your clubs"), TEXT("Hit a few full swings with each club, so the caddie, auto-aim and club choice use your own distances."), nullptr },
 		{ TEXT("Target practice"), TEXT("Rings round the range's greens: 10 points for the bullseye, then 5, 3 and 1. Pick how many shots, and beat your best."), nullptr },
 		{ TEXT("Approach ladder"), TEXT("A distance control drill. Set three flags at any distances and hit to each in turn: middle, shortest, longest. Count how many finish close enough."), nullptr },
 		{ TEXT("Target scoring"), TEXT("A pressure drill. Score points for finishing near the flag: enough of them passes the round and moves you to the next flag. Pass three rounds in five or fewer."), nullptr },
@@ -627,6 +646,9 @@ void SOTGMainMenu::Construct(const FArguments&)
 	};
 	// (their starts: the range on your own; the putt-putt with the players picked on the Play tab)
 	SetPracticeMode(TEXT("Driving range"), [this]() { if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(); });
+	SetPracticeMode(TEXT("Calibrate your clubs"), [this]() { StartCalibration(); });
+	if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("CalibrateShots"), CalibShots, GGameUserSettingsIni);
+	CalibShots = FMath::Clamp(CalibShots, 3, 20);
 	// (target practice: as picked on its card, kept for next time)
 	if (GConfig)
 	{
@@ -1386,7 +1408,9 @@ void SOTGMainMenu::Rebuild()
 		}
 		Body->SetContent(Studio.ToSharedRef());
 	}
-	else Body->SetContent(SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SOTGLaunchMonitorPanel).Wide(true)]);
+	else Body->SetContent(SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[CalibrateNext()]
+		+ SVerticalBox::Slot().AutoHeight()[SNew(SOTGLaunchMonitorPanel).Wide(true)]]);
 	Settle();
 }
 

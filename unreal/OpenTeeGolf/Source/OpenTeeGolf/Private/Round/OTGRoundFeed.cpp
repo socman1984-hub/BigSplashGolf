@@ -425,7 +425,7 @@ void FOTGRoundConnector::Watch(const AOTGRound* R, TArray<FString>& Results)
 		if (G)
 		{
 			// (the putts auto-putt or a gimme is about to count - AOTGRound::AutoPutt - told now, so the hole's score is right)
-			const int32 Left = R->bAutoPuttDue ? (!R->AutoPutting() || Dist(R->Ball, R->Pin()) <= R->AutoPuttRadiusM() ? 1 : 2) : 0;
+			const int32 Left = R->bAutoPuttDue ? (R->AutoPutting() ? R->AutoPuttsFrom(Dist(R->Ball, R->Pin())) : 1) : 0;
 			const int32 Total = Left ? FMath::Min(R->Strokes + Left, R->MaxStrokes()) : R->Strokes;
 			const bool bIn = G->Sides.IsValidIndex(Side) && G->Sides[Side].Scores.IsValidIndex(Hole) && G->Sides[Side].Scores[Hole] > 0;
 			O.Num(TEXT("PenaltyStrokes"), FMath::Clamp(R->Strokes - Stroke, 0, 2)).Num(TEXT("PuttsAdded"), Total - R->Strokes).Num(TEXT("HoleStrokes"), Total)

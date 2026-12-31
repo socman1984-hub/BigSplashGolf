@@ -101,7 +101,7 @@ private:
 	TSharedPtr<class SScrollBox> BackupScroll;
 	// The add-ons' walkthrough (SOTGMainMenuAddOnTour.cpp): a window over the menu, one add-on at a time -
 	// all of them for a new player, the ones added since for anyone else, all again from the Add-ons page
-	enum class ETour : uint8 { None, Welcome, Added, Again };
+	enum class ETour : uint8 { None, Welcome, Added, Again, Calibrate };   // (Calibrate: the offer below, in the same window)
 	TSharedRef<SWidget> TourWindow();
 	void TourOnStart();
 	void StartTour(ETour Kind);
@@ -113,6 +113,18 @@ private:
 	int32 TourAt = 0;            // (which it's on: -1 the welcome, past the last what was picked)
 	TSet<FString> TourSeen;      // (answered this time)
 	TSharedPtr<SBox> TourBox;
+	// Calibrating the clubs (SOTGMainMenuCalibrate.cpp): its Practice card's choices, and a new player's offer of it
+	TSharedRef<SWidget> CalibratePick();
+	TSharedRef<SWidget> CalibrateNext();
+	TSharedRef<SWidget> MonitorLine(int32 Size);   // (whether the launch monitor's connected)
+	TSharedRef<SWidget> OfferCard();
+	bool OfferCalibration(bool bNew);
+	void EndOffer();
+	void OpenCalibrate(const FString& Player);
+	void StartCalibration();
+	TOptional<FString> CalibPlayer;   // (a profile's id, empty for nobody picked; unset, the Play page's first)
+	TSet<FString> CalibSkip;          // (the clubs unticked)
+	int32 CalibShots = 5;
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
 	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
 	// numbers and shots; a player's trends over their rounds
@@ -239,6 +251,7 @@ private:
 	TArray<FString> ThumbsWanted;
 	TSharedRef<SWidget> PlayersPage();
 	TSharedRef<SWidget> ClubsPage();   // (the clubs in the bag: SOTGMainMenuClubs.cpp, OTGClubs.h)
+	bool bClubsForget = false;         // (its calibration's Forget them: asked twice)
 	FString ClubsPlayer;               // (whose bag is shown: a profile id, "" everyone's)
 	// Online: hosting (the Play page's course and round) or joining, then the game's lobby
 	TSharedRef<SWidget> OnlinePage();

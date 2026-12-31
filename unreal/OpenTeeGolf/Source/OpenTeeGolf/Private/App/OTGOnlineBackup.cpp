@@ -27,6 +27,7 @@
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Round/OTGClubs.h"
+#include "Round/OTGCalibration.h"
 #include "Round/OTGGameHistory.h"
 #include "Round/OTGHistory.h"
 #include "Round/OTGPlayers.h"
@@ -1203,6 +1204,7 @@ void UOTGOnlineBackup::Link(const FString& From, const FOTGPlayerProfile& To)
 		if (!otg::clubs::HasOwn(To.Id)) otg::clubs::SetBag(To.Id, otg::clubs::Bag(From));
 		otg::clubs::ClearBag(From);
 	}
+	otg::calibration::Move(From, To.Id);
 	FOTGRoundSetup S = FOTGPlayers::LoadSetup();
 	for (FString& Id : S.Picked) if (Id == From) Id = To.Id;
 	if (FString Team; S.Teams.RemoveAndCopyValue(From, Team)) S.Teams.Add(To.Id, Team);

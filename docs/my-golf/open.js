@@ -116,7 +116,11 @@ export async function readBackup(server, pass, progress = () => {}) {
         if (it.kind === 'course') { out.courses.push(() => unlock(key, id, raw)); continue; }
         const b = await unlock(key, id, raw);
         if (it.kind === 'player') out.players.push(JSON.parse(text(b)));
-        else if (it.kind === 'game') out.games.push(JSON.parse(text(b)));
+        else if (it.kind === 'game') {
+          // (the clubs' calibrations are kept beside the range games: not one to show)
+          const g = JSON.parse(text(b));
+          if (g.kind !== 'calibration') out.games.push(g);
+        }
         else if (it.kind === 'round') {
           // (its file's name in front: 2 bytes of its length, low first)
           const n = b[0] | b[1] << 8;

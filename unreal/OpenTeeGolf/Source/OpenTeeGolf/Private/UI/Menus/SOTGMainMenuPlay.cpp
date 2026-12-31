@@ -557,7 +557,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			}
 		}
 		// (gimmes: putt until inside the circle, then the next one's given; auto-putt: on the green the hole's
-		// done - 1 putt inside the circle, 2 outside)
+		// done - 1 putt inside the circle, 2 outside; or 2 inside a second one, 3 outside both)
 		const bool bGimmes = Setup.bGimmes && !Setup.bAutoPutt;
 		GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 		[
@@ -599,12 +599,37 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		}
 		if (Setup.bAutoPutt)
 		{
-			TSharedRef<SHorizontalBox> Sizes = SNew(SHorizontalBox);
-			for (const double Ft : { 6.0, 10.0, 15.0, 20.0 })
-				Sizes->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Chip(otg::units::Short(Ft / 3.2808399), [this, Ft]() { Setup.AutoPuttFt = Ft; Remember(); Rebuild(); }, FMath::IsNearlyEqual(Setup.AutoPuttFt, Ft))];
-			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Option(TEXT("Auto-putt circle"), Sizes)];
-			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
-			[Para(FString::Printf(TEXT("Once your ball stops on the green the hole's done: 1 putt from inside %s of the hole (the circle on the green), 2 from further away."), *otg::units::Short(Setup.AutoPuttFt / 3.2808399)), 12, Dim)];
+			static const double Feet[] = { 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80 };
+			auto Size = [](const FString& Ft) { return otg::units::Short(FCString::Atod(*Ft) / 3.2808399); };
+			auto Key = [](double Ft) { return FString::SanitizeFloat(Ft, 0); };
+			// (the second always further out than the first)
+			auto Further = [](double Than, double Ft) {
+				if (Ft > Than) return Ft;
+				for (const double Next : Feet) if (Next > Than * 1.9) return Next;
+				return Than * 2;
+			};
+			const bool bTwo = Setup.bAutoPutt2;
+			if (bTwo) Setup.AutoPutt2Ft = Further(Setup.AutoPuttFt, Setup.AutoPutt2Ft);
+			TArray<FString> First, Second;
+			for (const double Ft : Feet)
+			{
+				if (Ft <= 40) First.Add(Key(Ft));
+				if (Ft > Setup.AutoPuttFt) Second.Add(Key(Ft));
+			}
+			First.AddUnique(Key(Setup.AutoPuttFt));
+			Second.AddUnique(Key(Setup.AutoPutt2Ft));
+			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Option(TEXT("Auto-putt rings"),
+				Dropdown({ TEXT("1"), TEXT("2") }, bTwo ? TEXT("2") : TEXT("1"), [](const FString& V) { return FString(V == TEXT("2") ? TEXT("Two rings (1, 2 or 3 putts)") : TEXT("One ring (1 or 2 putts)")); },
+					[this](const FString& V) { Setup.bAutoPutt2 = V == TEXT("2"); Remember(); Rebuild(); }))];
+			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Option(bTwo ? TEXT("First ring (1 putt)") : TEXT("Ring (1 putt)"),
+				Dropdown(First, Key(Setup.AutoPuttFt), Size, [this, Further](const FString& V) { Setup.AutoPuttFt = FCString::Atod(*V); Setup.AutoPutt2Ft = Further(Setup.AutoPuttFt, Setup.AutoPutt2Ft); Remember(); Rebuild(); }))];
+			if (bTwo)
+				GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Option(TEXT("Second ring (2 putts)"),
+					Dropdown(Second, Key(Setup.AutoPutt2Ft), Size, [this](const FString& V) { Setup.AutoPutt2Ft = FCString::Atod(*V); Remember(); Rebuild(); }))];
+			const FString In = Size(Key(Setup.AutoPuttFt));
+			GameRows->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
+			[Para(bTwo ? FString::Printf(TEXT("Once your ball stops on the green the hole's done: 1 putt from inside %s of the hole, 2 from inside %s, and 3 from further away. Both rings are painted on the green."), *In, *Size(Key(Setup.AutoPutt2Ft)))
+				: FString::Printf(TEXT("Once your ball stops on the green the hole's done: 1 putt from inside %s of the hole (the ring on the green), 2 from further away."), *In), 12, Dim)];
 		}
 	}
 

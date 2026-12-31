@@ -212,7 +212,7 @@ void FOTGRoundReplay::Start(const FOTGShotRecord& Rec)
 	R->Camera.ResetFlight();
 	R->ClearTracer();
 	if (R->AimMesh) R->AimMesh->SetVisibility(false);
-	R->HudView.ShowShotData(false);
+	R->HudView.ShowShotData();
 	if (R->Hud) R->Hud->SetReplayTag(true, Rec.Describe() + (Speed < 0.99 ? TEXT("  ·  ") + ReplaySpeedName(Speed) : FString()));
 	if (bWatch) R->HudView.UpdateHudInfo();
 	ShowBar();
@@ -248,10 +248,10 @@ void FOTGRoundReplay::Finished()
 		if (bKeptAim) R->ShowAim();
 	}
 	if (!InQueue() && (bKeptScorecard || R->Phase == AOTGRound::EPhase::Done)) R->HudView.ShowScorecard(true);
-	if (R->Penalty.bOn) R->ShowPenaltyChoice(R->Penalty.Title);
-	if (bKeptHasRes || bWatch) R->HudView.ShowShotData(true);
+	if (R->Penalty.bOn) { R->ShowPenaltyChoice(R->Penalty.Title); R->LookAtPenalty(R->Penalty.Picked); }   // (back at the spot they were looking at)
+	if (bKeptHasRes || bWatch) R->HudView.ShowShotData();
 	R->HudView.UpdateHudInfo();
-	if (bWatch) R->HudView.ShowShotData(true);
+	if (bWatch) R->HudView.ShowShotData();
 	// (shots one after another, playing on by itself: the next in a moment)
 	if (bInstant)
 	{

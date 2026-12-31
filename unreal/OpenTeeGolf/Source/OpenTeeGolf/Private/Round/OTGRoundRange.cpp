@@ -57,15 +57,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 // (a range flag by its yardage: "150", or in metres "137 m")
 static FString RangeFlag(int32 Yards) { return otg::units::Metric() ? otg::units::Distance(Yards / M_TO_YD) : FString::FromInt(Yards); }
 
-double FOTGRoundRangeMode::ClubCarryM() const { return FMath::Max(10.0, Clubs[ClubIndex(Round->Club)].CarryYd / M_TO_YD); }
+double FOTGRoundRangeMode::ClubCarryM() const { return FMath::Max(10.0, Round->CarryYdOf(Round->Club) / M_TO_YD); }
 
-// A shot on the range has stopped: its numbers kept and shown, where it went said, and a new ball
-// on the mat in a few seconds
-void FOTGRoundRangeMode::RangeShotDone()
+// The shot being played, its numbers as the range's panel lists them
+FOTGRangeShot FOTGRoundRangeMode::ShotNow() const
 {
-	Round->Ball = Round->Res.rest;
-	Round->PlaceBall(Round->Ball);
-	RangeBalls++;
 	FOTGRangeShot S;
 	S.Club = Round->Club;
 	S.ClubName = Clubs[ClubIndex(Round->Club)].Name;
@@ -83,8 +79,28 @@ void FOTGRoundRangeMode::RangeShotDone()
 	S.EarlySpin = Round->LastShot.bEarly ? -1.0 : Round->LastShot.EarlySpin;
 	S.RestX = Round->Res.rest.x;
 	S.RestZ = Round->Res.rest.z;
+	return S;
+}
+
+// Struck (or its numbers corrected in the air): in the panel at once
+void FOTGRoundRangeMode::ShowLive()
+{
+	if (!Round->bRange || Round->Phase != AOTGRound::EPhase::Flying) return;
+	Live = ShotNow();
+	UpdateRange();
+}
+
+// A shot on the range has stopped: its numbers kept and shown, where it went said, and a new ball
+// on the mat in a few seconds
+void FOTGRoundRangeMode::RangeShotDone()
+{
+	Round->Ball = Round->Res.rest;
+	Round->PlaceBall(Round->Ball);
+	RangeBalls++;
+	const FOTGRangeShot S = ShotNow();
+	Live.Reset();
 	RangeShots.Add(S);
-	if (!Game && otg::addons::On(TEXT("coach"))) Round->Coach.OnShot();   // (the swing coach: the shot read)
+	if (!Game && !Round->Calib.bOn && otg::addons::On(TEXT("coach"))) Round->Coach.OnShot();   // (the swing coach: the shot read)
 	// where it went: on a target green, near one, or off the range
 	const otg::Surface Rest = Round->Course.SurfaceAt(Round->Res.rest.x, Round->Res.rest.z);
 	const otg::range::FTarget* Near = nullptr;
@@ -96,7 +112,8 @@ void FOTGRoundRangeMode::RangeShotDone()
 	}
 	FString Say;
 	const bool bScored = Game && !Score.bOver;   // (a ball of the game's: one hit after it's over is only practice)
-	if (bScored) { Say = ScoreShot(); if (Score.bOver && !Score.bCounting) RecordGame(); }
+	if (Round->Calib.Counting()) Say = Round->Calib.ShotDone();
+	else if (bScored) { Say = ScoreShot(); if (Score.bOver && !Score.bCounting) RecordGame(); }
 	else if (Round->Res.result == "holed") Say = TEXT("In the hole at the 150!");
 	else if (Round->Res.result == "oob" || Rest == otg::Surface::None || Rest == otg::Surface::Oob) Say = TEXT("Off the range");
 	else if (Near && Rest == otg::Surface::Green && NearM < Near->R * 1.4) Say = FString::Printf(TEXT("On the %s green, %s from the flag"), *RangeFlag(Near->Yards), *Round->Putt(NearM));
@@ -105,11 +122,12 @@ void FOTGRoundRangeMode::RangeShotDone()
 	Round->HudView.Toast(Say, 3.f);
 	if (bScored) Round->Commentary.RangeBall(Game->Kind, Say, Score.bOver, Score.bNewBest);   // (the commentators' word on it)
 	UE_LOG(LogOTGRound, Display, TEXT("Range ball %d, %s: carry %.0f yd, total %.0f yd, offline %.1f yd, apex %.0f ft (%s)"), RangeBalls, *S.ClubName, S.CarryYd, S.TotalYd, S.OfflineYd, S.ApexFt, *Say);
-	Round->HudView.ShowShotData(true);
+	Round->HudView.ShowShotData();
 	UpdateRange();
 	Round->Phase = AOTGRound::EPhase::Resting;
 	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : Game && Score.bSetDone ? FMath::Max(5.5, Game->IsLadder() ? double(Game->RestSec) : 0.0) : Game && (Score.bEndDone || Score.bCounting) ? 5.5 : 3.5;   // (target practice over: a while to see the score)
 	Round->HudView.UpdateHudInfo();
+	Round->Calib.UpdateBar();
 }
 
 // A new ball on the middle mat: ready for the next shot (the aim and club as they were)
@@ -128,6 +146,13 @@ void FOTGRoundRangeMode::NewBall()
 	if (Score.bCounting) CountKnock(true);
 	if (Game && Score.bOver) StartGame();
 	else if (Game && bTargetDue) NextTarget();
+	// (calibrating: the next club, once this one's done - a ball hit before the player could see that isn't its)
+	if (Round->Calib.bOn && Round->Calib.NextBall() && Round->PendingShot)
+	{
+		Round->PendingShot.Reset();
+		Round->HudView.Toast(TEXT("That shot wasn't counted: the club had changed"), 3.f);
+	}
+	if (Round->Calib.bOn) UpdateRange();
 	Round->ShowAim();
 	Round->Camera.AddressView(false);
 	Round->HudView.UpdateHudInfo();
@@ -146,9 +171,11 @@ void FOTGRoundRangeMode::UpdateRange()
 	if (RangePanel)
 	{
 		TSharedPtr<SWidget> Analysis;
-		const TSharedPtr<SWidget> Feedback = Game ? nullptr : Round->Coach.Panel(Analysis);
-		RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr,
-			Feedback, !Game && Round->Coach.HideNumbers(), Analysis);
+		const TSharedPtr<SWidget> Feedback = Game || Round->Calib.bOn ? nullptr : Round->Coach.Panel(Analysis);
+		TArray<FOTGRangeShot> Shown = RangeShots;
+		if (Live) Shown.Add(*Live);
+		RangePanel->Show(Shown, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr,
+			Feedback, !Game && !Round->Calib.bOn && Round->Coach.HideNumbers(), Analysis);
 	}
 	if (!RangeDots) return;
 	RangeDots->ClearInstances();

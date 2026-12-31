@@ -344,6 +344,8 @@ private:
 	FOTGRoundFlag Flag;
 	FOTGRoundSlopeGrid SlopeGrid;
 	FOTGRoundRangeMode RangeMode;
+	friend struct FOTGRoundCalibrate;
+	FOTGRoundCalibrate Calib;      // (the clubs' distances measured on the range: OTGRoundCalibrate.cpp)
 	friend struct FOTGRoundCoach;
 	FOTGRoundCoach Coach;          // (the swing coach on the range: OTGRoundCoach.cpp)
 	FOTGRoundNet Online;
@@ -373,9 +375,12 @@ private:
 	FString WindText() const;
 	void WeatherChanged();
 	void HoleOut(bool bPickedUp, const FString& Note);
-	// Auto-putt (the round's setup): on the green, the putts counted - 1 inside the circle, 2 outside - and the hole done
+	// Auto-putt (the round's setup): on the green, the putts counted - 1 inside the circle, 2 outside (or 2 inside a second one, 3 outside both) - and the hole done
 	bool AutoPutting() const { return Setup_.bAutoPutt && !bMini && !bRange; }
 	double AutoPuttRadiusM() const { return FMath::Max(0.3, Setup_.AutoPuttFt * 0.3048); }
+	bool TwoPuttCircles() const { return AutoPutting() && Setup_.bAutoPutt2 && Setup_.AutoPutt2Ft > Setup_.AutoPuttFt; }
+	double AutoPutt2RadiusM() const { return Setup_.AutoPutt2Ft * 0.3048; }
+	int32 AutoPuttsFrom(double DistM) const { return DistM <= AutoPuttRadiusM() ? 1 : !TwoPuttCircles() || DistM <= AutoPutt2RadiusM() ? 2 : 3; }
 	// Gimmes (the round's setup): putting on, and stopped on the green inside the circle the next putt's given
 	bool Gimmes() const { return Setup_.bGimmes && !Setup_.bAutoPutt && !bMini && !bRange; }
 	double GimmeRadiusM() const { return FMath::Max(0.15, Setup_.GimmeFt * 0.3048); }
@@ -384,17 +389,22 @@ private:
 	double PuttCircleRadiusM() const { return AutoPutting() ? AutoPuttRadiusM() : GimmeRadiusM(); }
 	void AutoPutt();
 	void ShowPuttCircle();
-	void SetPuttCircleIn(bool bIn);
-	bool bPuttCircleIn = false;          // (the circle shown green: the ball inside it)
+	void LayPuttCircle(UInstancedStaticMeshComponent* Circle, double RadiusM, bool bLit);
+	int32 PuttCircleAt(double DistM) const { return DistM <= PuttCircleRadiusM() ? 1 : TwoPuttCircles() && DistM <= AutoPutt2RadiusM() ? 2 : 0; }
+	void PulsePuttCircle();   // (each frame: it flashes as the ball comes in)
+	double PuttCircleInAt = 0;
+	void SetPuttCircleIn(int32 In);
+	int32 PuttCircleIn = 0;              // (the circle lit up, the ball inside it: 1 the first, 2 the second; 0 neither)
 	bool bAutoPuttDue = false;
 	void NextHole();
 	bool WaterDrop(otg::V3& Out) const;
+	bool LineDrop(const otg::V3& By, otg::V3& Out) const;
 	bool OutDrop(otg::V3& Out) const;   // (out of bounds: a drop near where it went out - OTGRoundShot.cpp)
 	otg::V3 DryTee(const struct FOTGHole& H, const FString& Name, const otg::V3& At) const;   // (a tee out of the water: TeeOf)
 	mutable TMap<FString, otg::V3> DryTees;
 	// Out of bounds or the water, offline: replay or drop, the player's pick (OfferPenaltyChoice)
 	struct FPenaltyOption { FString Label; otg::V3 Ball; int32 Strokes = 0; };
-	struct FPenaltyChoice { bool bOn = false; TArray<FPenaltyOption> Options; int32 Picked = 0; FString Title; bool bTeam = false; };   // (bTeam: a scramble's shots, one to play on from)
+	struct FPenaltyChoice { bool bOn = false; TArray<FPenaltyOption> Options; int32 Picked = 0; FString Title; bool bTeam = false; double LookIn = 0, SteppedAt = 0; };   // (bTeam: a scramble's shots, one to play on from)
 	FPenaltyChoice Penalty;
 	void OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOption>& Options, int32 Default);
 	void ShowPenaltyChoice(const FString& Title);
@@ -402,6 +412,8 @@ private:
 	void SettlePutts();
 public:
 	void PickPenalty(int32 I);
+	void LookAtPenalty(int32 I);
+	void StepPenalty(int32 By);
 private:
 	bool PathRelief(const otg::V3& Ball, otg::V3& Out) const;
 	bool ClearOfBushes(double X, double Z, double Margin) const;   // (no bush within Margin m of the spot)
@@ -417,8 +429,10 @@ private:
 	// The player whose turn it is plays left-handed
 	bool HitterLeftHanded() const;
 	// The clubs they carry, longest first, the putter last (OTGClubs.h; the range: the first player picked's),
-	// and the one of them whose typical carry is nearest a distance (never the putter)
+	// and the one of them whose carry is nearest a distance (never the putter)
 	TArray<FString> Bag() const;
+	FString BagPlayer() const;                      // (whose: a profile's id, empty with none picked)
+	double CarryYdOf(const FString& Code) const;    // (how far they carry it: OTGCalibration.h)
 	FString ClubFor(double Yards) const;
 	// What the slope under the ball does to a shot struck now (Sloped lies on; not a putt, nor putt-putt):
 	// none on flat ground or with the setting off
@@ -469,6 +483,7 @@ private:
 	void PlaceCourseMarks();
 	void PlaceHoleMarks();   // (this hole's flag, cup and tee, and PlaceCourseMarks: on the ground as it is now)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttCircle;   // (auto-putt: the circle round the hole, painted on the green)
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttCircle2;  // (and the second, further out)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttAimLine;  // (putting: dashes along the green from the ball to the aim)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WindMPC;   // (the wind for the trees and grass)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> FabWindMPC;   // (the Megascans plants' wind)

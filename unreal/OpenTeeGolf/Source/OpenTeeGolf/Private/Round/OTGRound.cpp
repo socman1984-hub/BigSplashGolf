@@ -76,7 +76,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Sounds.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Keep.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Sounds.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Calib.Round = Online.Round = Replay.Round = History.Round = Keep.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -111,12 +111,16 @@ AOTGRound::AOTGRound()
 	PuttingCup->SetCanEverAffectNavigation(false);
 	PuttingCup->SetVisibility(false);
 	PuttCircle = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PuttCircle"));
-	PuttCircle->SetupAttachment(RootComponent);
-	PuttCircle->SetStaticMesh(Cube.Object);
-	PuttCircle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PuttCircle->SetCastShadow(false);
-	PuttCircle->bVisibleInRayTracing = false;
-	PuttCircle->SetMobility(EComponentMobility::Movable);
+	PuttCircle2 = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PuttCircle2"));
+	for (UInstancedStaticMeshComponent* C : { PuttCircle.Get(), PuttCircle2.Get() })
+	{
+		C->SetupAttachment(RootComponent);
+		C->SetStaticMesh(Cube.Object);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->bVisibleInRayTracing = false;
+		C->SetMobility(EComponentMobility::Movable);
+	}
 	PuttAimLine = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PuttAimLine"));
 	PuttAimLine->SetupAttachment(RootComponent);
 	PuttAimLine->SetStaticMesh(Cube.Object);
@@ -193,6 +197,13 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	Data = InData;
 	Setup_ = InSetup;
 	if (FParse::Param(FCommandLine::Get(), TEXT("autoputt"))) Setup_.bAutoPutt = true;   // (testing: auto-putt whatever the menu has)
+	// (testing, -puttcircles=6,20: auto-putt with two circles, that many feet)
+	if (FString Two, A, B; FParse::Value(FCommandLine::Get(), TEXT("puttcircles="), Two, false) && Two.Split(TEXT(","), &A, &B))
+	{
+		Setup_.bAutoPutt = Setup_.bAutoPutt2 = true;
+		Setup_.AutoPuttFt = FCString::Atod(*A);
+		Setup_.AutoPutt2Ft = FCString::Atod(*B);
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("gimmes"))) { Setup_.bGimmes = true; Setup_.bAutoPutt = false; }   // (testing: gimmes)
 	// (the driving range: on your own, a 7 iron to start - or the club you carry nearest it)
 	bRange = otg::range::IsRange(Data);
@@ -203,7 +214,13 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Setup_.Format = TEXT("stroke");
 		Club = ClubFor(150);
 		// (target practice, if the range was opened for it)
-		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>()) RangeMode.Game = CS->RangeGame;
+		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>())
+		{
+			RangeMode.Game = CS->RangeGame;
+			// (or to calibrate the clubs)
+			if (CS->Calibration && !RangeMode.Game) { RangePlayer = CS->Calibration->Player; Calib.Begin(*CS->Calibration); }
+			CS->Calibration.Reset();
+		}
 	}
 	bMini = Data->Generated == AOTGMiniGolf::CourseId;
 	// (practice on the course: one player - the first picked, or you - in a round of every hole, from the first)
@@ -724,7 +741,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		StartHole(First);
 		if (Keep.bRefused) HoleBannerSub = TEXT("The course has changed since you left the round, so this is a new one");
 	}
-	if (bRange && !RangeMode.Game && otg::addons::On(TEXT("coach"))) Coach.Start();   // (the swing coach: the player's progress read)
+	if (bRange && !RangeMode.Game && !Calib.bOn && otg::addons::On(TEXT("coach"))) Coach.Start();   // (the swing coach: the player's progress read)
 	UpdatePracticeBar();
 	// (a shot to watch, from the menu's Saved shots or History: this round plays only replays)
 	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && !CS->PendingReplay.IsEmpty())
@@ -744,6 +761,7 @@ void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 	CaddieTalk.Stop();
 	Commentary.Hush();
 	Coach.Stop();
+	Calib.Keep();     // (a club just finished)
 	Scene.ReleaseWeatherSound();
 	Sounds.Stop();
 	if (UGameInstance* GI = GetGameInstance())
@@ -1050,6 +1068,12 @@ void AOTGRound::StartHole(int32 Index)
 		for (int32 i = 1; i < H.Path.Num(); i++) LenM += FVector2D::Distance(FVector2D(H.Path[i - 1].X, H.Path[i - 1].Z), FVector2D(H.Path[i].X, H.Path[i].Z));
 	}
 	if (RangeMode.Game) RangeMode.StartGame();
+	else if (Calib.bOn)
+	{
+		HudView.Banner(TEXT("Calibrate your clubs"), FString::Printf(TEXT("%d club%s, %d full swings with each. First: %s"), Calib.Clubs.Num(), Calib.Clubs.Num() == 1 ? TEXT("") : TEXT("s"), Calib.Shots, Clubs[ClubIndex(Club)].Name), 5.f);
+		Calib.UpdateBar();
+		RangeMode.UpdateRange();
+	}
 	else if (bRange)
 	{
 		HudView.Banner(TEXT("Driving range"), otg::units::Metric() ? TEXT("Targets at 46, 91, 137, 183 and 229 metres (50 to 250 yards)") : TEXT("Targets at 50, 100, 150, 200 and 250 yards"), 3.f);
@@ -1162,7 +1186,7 @@ void AOTGRound::AutoClub()
 	if (bRange) return SetClub(Club);   // (the range: the club as picked)
 	if (bMini) return SetClub(TEXT("PT"));
 	FString C = TEXT("PT");
-	// (the caddie's pick, from the player's own distances; without it, the club whose typical carry reaches)
+	// (the caddie's pick, from the player's own distances; without it, the club whose carry reaches)
 	if (const FOTGCaddieAdvice& A = Caddie.Advise(); A.bOn) return SetClub(A.Club);
 	if (!OnGreen())
 	{
@@ -1170,7 +1194,7 @@ void AOTGRound::AutoClub()
 		const TArray<FString> Have = Bag();   // (longest first)
 		C = Have[0];
 		if (Strokes > 0 || Hole().Par < 4)
-			for (const FString& Code : Have) if (const FClub& K = Clubs[ClubIndex(Code)]; K.CarryYd > 0 && K.CarryYd >= D * 0.95) C = Code;
+			for (const FString& Code : Have) if (const double Yd = CarryYdOf(Code); Yd > 0 && Yd >= D * 0.95) C = Code;
 	}
 	SetClub(C);
 }
@@ -1187,7 +1211,7 @@ void AOTGRound::TellLaunchMonitor(bool bTurn)
 	if (!Data) return;
 	if (UOTGLaunchMonitorSubsystem* LM = GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>())
 	{
-		LM->SetPlayer(Club, (bRange ? AimDist : DistToPin()) * M_TO_YD, HitterLeftHanded());
+		LM->SetPlayer(otg::clubs::Plain(Club), (bRange ? AimDist : DistToPin()) * M_TO_YD, HitterLeftHanded());
 		// (one that can't see putts: how to putt, the first time the putter's out; a moment later, or what
 		// the last shot did would take its place on the screen)
 		static TWeakObjectPtr<AOTGRound> Told;
@@ -1211,6 +1235,7 @@ void AOTGRound::Tick(float Dt)
 	CaddieTalk.Tick(Dt);
 	Commentary.Tick(Dt);
 	Coach.Tick(Dt);
+	Calib.Tick(Dt);
 	TickSwing(Dt);
 	SlopeGrid.UpdateSlopeGrid(Dt);
 	// (the units changed - Settings, mid-round: the hole box and wind box drawn again in them at once)
@@ -1315,12 +1340,12 @@ void AOTGRound::Tick(float Dt)
 			FOTGScenery::Roll(CourseOf(GetWorld()),*this,N);
 		// (knock-down: the ball going into the structure's blocks knocks them)
 		if ((RangeMode.Knock || RangeMode.Targets) && !Replay.bOn) RangeMode.FlyBy(P);   // (and balloons, hoops, boats)
-		// (auto-putt or gimmes: the circle green the moment the ball rolls inside it, white again if it rolls
+		// (auto-putt or gimmes: the circle lit up the moment the ball rolls inside it, white again if it rolls
 		// out - on the ground only, not a ball flying over it)
 		if (PuttCircleOn() && !Replay.bOn && PuttCircle && PuttCircle->IsVisible())
 		{
-			const bool bIn = Dist(P, Pin()) <= PuttCircleRadiusM() && P.y - OnGround(P.x, P.z).y < 0.1;
-			if (bIn != bPuttCircleIn) { bPuttCircleIn = bIn; SetPuttCircleIn(bIn); }
+			const int32 In = P.y - OnGround(P.x, P.z).y < 0.1 ? PuttCircleAt(Dist(P, Pin())) : 0;
+			if (In != PuttCircleIn) SetPuttCircleIn(In);
 		}
 		if (!RangeMode.Targets) WaterFx.Follow(Res, AnimT);   // (the range's boats splash their own pond: FlyBy)
 		Sounds.Follow(Res, AnimT);
@@ -1333,7 +1358,6 @@ void AOTGRound::Tick(float Dt)
 				bLandedMark=true;
 				FOTGScenery::Shot(CourseOf(GetWorld()),*this,true);
 			}
-			HudView.ShowShotData(false);
 		}
 		// the camera: behind the ball as it sets off, then following it
 		const FVector B = BallMesh->GetComponentLocation();
@@ -1370,9 +1394,17 @@ void AOTGRound::Tick(float Dt)
 			// at the lens over the ball - and on its way down it moves to where the pin shows with the ball,
 			// where it lands and where it stops (SolveFrame), looking between the two. When it sets off, how far
 			// back, how high, which side and how fast: the player's (otg::prefs::CameraChoices)
-			const FString CamStart = otg::prefs::CameraGet(TEXT("Start")), CamDistance = otg::prefs::CameraGet(TEXT("Distance")),
+			// (that's for the long clubs - woods, hybrids, long irons: a shorter one's ball is down again so soon that
+			// the camera goes with it the moment it's hit. "Never" stays never)
+			FString CamStart = otg::prefs::CameraGet(TEXT("Start"));
+			if (CamStart != TEXT("stay") && !otg::clubs::IsLong(Replay.bOn ? Replay.Playing.Club : Club)) CamStart = TEXT("hit");
+			// (the driving range: standing on the mat, facing down the range - StandLook, below. A game there is
+			// followed out to its targets)
+			const bool bStand = Camera.bStand = bRange && !RangeMode.Game;
+			if (bStand) CamStart = TEXT("stay");
+			const FString CamDistance = otg::prefs::CameraGet(TEXT("Distance")),
 				CamHeight = otg::prefs::CameraGet(TEXT("Height")), CamSide = otg::prefs::CameraGet(TEXT("Side")), CamPace = otg::prefs::CameraGet(TEXT("Speed"));
-			const bool bShowPin = otg::prefs::CameraPin();
+			const bool bShowPin = otg::prefs::CameraPin() && !bRange;   // (the range's Pin is only one flag of many: not what's aimed at)
 			const double BackWant = CamDistance == TEXT("close") ? 900.0 : CamDistance == TEXT("far") ? 2200.0 : CamDistance == TEXT("veryfar") ? 3200.0 : 1400.0;
 			const double UpWant = CamHeight == TEXT("low") ? 250.0 : CamHeight == TEXT("high") ? 800.0 : CamHeight == TEXT("veryhigh") ? 1400.0 : 450.0;
 			const float PaceFrom = CamPace == TEXT("gentle") ? 1.f : CamPace == TEXT("quick") ? 2.6f : 1.6f;
@@ -1434,7 +1466,7 @@ void AOTGRound::Tick(float Dt)
 				}
 				Up += FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z;
 				FVector Dir = Camera.ChaseDir;
-				if (bShowPin && !bRange && !RangeMode.Knock)
+				if (bShowPin && !RangeMode.Knock)
 				{
 					// (on its way down, round to where the pin shows with it. Where it's landing is known already)
 					const FVector Stop = World(Res.rest), Ask(BackWant, UpWant, SideWant);
@@ -1493,6 +1525,7 @@ void AOTGRound::Tick(float Dt)
 	else if (Phase == EPhase::Resting)
 	{
 		PhaseTimer -= Dt;
+		if (Penalty.bOn && Penalty.LookIn > 0 && (Penalty.LookIn -= Dt) <= 0) LookAtPenalty(Penalty.Picked);
 		if (PhaseTimer <= 0) { if (bAutoPuttDue) AutoPutt(); else if (bRange || RangeMode.Game) RangeMode.NewBall(); else if (!Turns.RoundAfterShot()) NextShot(); }
 	}
 	else if (Phase == EPhase::Between)
@@ -1530,6 +1563,7 @@ void AOTGRound::Tick(float Dt)
 		}
 		else if (!bScorecardAuto && PhaseTimer <= 0) NextHole();
 	}
+	if (PuttCircleIn && PuttCircleOn()) PulsePuttCircle();
 	Replay.Tick(Dt);   // (watching a saved shot: it starts once the course is shown)
 	if (Camera.OverviewLeft > 0 && !bHeld)
 	{
@@ -1566,7 +1600,7 @@ void AOTGRound::Tick(float Dt)
 		// (a chip or pitch - from within 100 yards of the pin: the camera tilts up after the ball no further
 		// than keeps the foot of the pin in the picture, a little above its bottom edge - never just sky)
 		const FVector PinW = World(Pin());
-		if (FVector::Dist2D(Camera.ShotFrom, PinW) < 100.0 / M_TO_YD * 100.0)
+		if (!bRange && FVector::Dist2D(Camera.ShotFrom, PinW) < 100.0 / M_TO_YD * 100.0)
 		{
 			const FVector Eye = Camera.CamPos, D = Look - Eye, Tp = PinW - Eye;
 			const double H = FVector(D.X, D.Y, 0).Size(), Hp = FVector(Tp.X, Tp.Y, 0).Size();
@@ -1579,7 +1613,7 @@ void AOTGRound::Tick(float Dt)
 					Look = Eye + FVector(D.X, D.Y, H * FMath::Tan(MaxPitch)).GetSafeNormal() * D.Size();
 			}
 		}
-		Look = Camera.EaseLook(Look);
+		Look = Camera.bStand ? Camera.StandLook(B, Dt) : Camera.EaseLook(Look);
 		Camera.CamLook = Look;
 		Camera.CamLookNow = Look;
 		if (Camera.Cam) Camera.Cam->SetActorRotation((Camera.CamLookNow - Camera.CamPos).Rotation());

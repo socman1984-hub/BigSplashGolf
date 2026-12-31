@@ -20,6 +20,7 @@ using namespace otg::ui;
 void AOTGRound::UpdatePracticeBar()
 {
 	if (!Hud) return;
+	if (Calib.bOn) return Calib.UpdateBar();
 	if (bRange && !RangeMode.Game) { if (otg::addons::On(TEXT("coach"))) Coach.UpdateBar(); return; }   // (the range: the swing coach's bar)
 	if (!bPractice || RangeMode.Game || !Data || !Data->Holes.IsValidIndex(HoleIndex)) { Hud->SetPracticeBar(nullptr); return; }   // (none in a game)
 	TWeakObjectPtr<AOTGRound> Self(this);
@@ -285,7 +286,7 @@ void AOTGRound::ScoreDrill()
 	DrillResult = Pen ? FString(TEXT("Penalty")) : Holed ? FString(TEXT("Holed")) :
 		FString::Printf(TEXT("%s left on %s"), *Len(Left), *SurfaceDisplay(At));
 	DrillResult += D.Penalty ? TEXT("  /  Original penalty") : FString::Printf(TEXT("  /  Original left %s"), *Len(D.ToPin));
-	HudView.ShowShotData(true);
+	HudView.ShowShotData();
 	HudView.Banner(Better ? TEXT("Goal reached") : TEXT("Attempt complete"), DrillResult, 2.2f);
 	Phase = EPhase::Between;
 	PhaseTimer = 2.4;

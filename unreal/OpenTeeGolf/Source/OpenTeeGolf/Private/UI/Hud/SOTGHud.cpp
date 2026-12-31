@@ -21,6 +21,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "RenderCore.h"
 #include "RHI.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -780,6 +781,7 @@ void SOTGHud::SaveShotSettings() const
 
 void SOTGHud::SetShotValues(const TMap<FString, FString>& Values)
 {
+	if (!bSample && ShotValues.OrderIndependentCompareEqual(Values)) return;
 	ShotValues = Values;
 	bSample = false;
 	BuildTiles();
@@ -804,7 +806,8 @@ void SOTGHud::BuildTiles()
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Label.ToUpper(), 11, Soft, "Bold")]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Value.IsEmpty() ? FString(TEXT("–")) : Value, 19, Value.IsEmpty() ? Soft : Ink, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)[Text(Value.IsEmpty() ? FString(TEXT("–")) : Value, 19, Value.IsEmpty() ? Soft : Ink, "Bold")]]
 		];
 	};
 	// (the player's size for them: scaled as one, and wrapped onto another row or column where they'd run
@@ -822,9 +825,12 @@ void SOTGHud::BuildTiles()
 			const float Room = bColumn ? (Hud.Y > 1 ? Hud.Y : 1080) - 400 : (Hud.X > 1 ? Hud.X : 1920) - 48;
 			return FMath::Max(Room, 100.f) / Size;
 		});
+	// (every tile ticked, whatever this shot has for it, and all one width: each stays in its own place from
+	// shot to shot, however long the numbers in it are)
 	int32 N = 0;
-	for (const FShotItem* P : OrderedShotItems())
-		if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { Wrap->AddSlot()[SNew(SBox).MinDesiredWidth(bColumn ? 130 : 92)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
+	if (ShotValues.Num())
+		for (const FShotItem* P : OrderedShotItems())
+			if (ShotShown.Contains(P->Id)) { Wrap->AddSlot().FillEmptySpace(false)[SNew(SBox).WidthOverride(bColumn ? 140 : 122)[Tile(P->Label, ShotValues.FindRef(P->Id))]]; N++; }
 	const int32 At = W == TEXT("top") ? 1 : W == TEXT("bottomleft") ? 3 : W == TEXT("bottomright") ? 5 : 4;
 	const TSharedPtr<SBox> Slot = W == TEXT("right") ? SideSlot : W == TEXT("left") ? TileSlot : StackTiles[At];
 	Slot->SetContent(SNew(SDPIScaler).DPIScale(Size)[Wrap]);
@@ -1001,15 +1007,16 @@ void SOTGHud::BuildSecondTiles()
 	if (!Tiles2) return;
 	TArray<TPair<FString, FString>> Items;
 	for (const FShotItem* P : OrderedShotItems())
-		if (ShotShown.Contains(P->Id) && (ShotValues.IsEmpty() || ShotValues.Contains(P->Id))) Items.Emplace(P->Label, ShotValues.FindRef(P->Id));
+		if (ShotShown.Contains(P->Id)) Items.Emplace(P->Label, ShotValues.FindRef(P->Id));
 	auto Tile = [](const FString& Label, const FString& Value) {
-		return SNew(SBox).MinDesiredWidth(150)
+		return SNew(SBox).WidthOverride(190)
 		[
 			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.03f, 0.06f, 0.04f, 0.95f)).Padding(FMargin(14, 7))
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Label.ToUpper(), 13, Soft, "Bold")]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Value.IsEmpty() ? FString(TEXT("–")) : Value, 28, Value.IsEmpty() ? Soft : Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)[Text(Value.IsEmpty() ? FString(TEXT("–")) : Value, 28, Value.IsEmpty() ? Soft : Ink, "Bold")]]
 			]
 		];
 	};
@@ -1805,7 +1812,7 @@ void SOTGHud::HideVote()
 	VoteSlot->SetContent(SNullWidget::NullWidget);
 }
 
-void SOTGHud::ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options)
+void SOTGHud::ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options, const FChoice* Go)
 {
 	// (a big scramble team has more than fit side by side: four to a row)
 	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
@@ -1817,6 +1824,8 @@ void SOTGHud::ShowChoice(const FString& Title, const FString& Small, const TArra
 		TFunction<void()> Pick = O.OnPick;
 		Row->AddSlot().AutoWidth().Padding(4, 0)[Button(O.Label, [Pick]() { if (Pick) Pick(); }, 16, O.bOn)];
 	}
+	if (Go)
+		Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 14, 0, 0)[Button(Go->Label, [Pick = Go->OnPick]() { if (Pick) Pick(); }, 18, true)];
 	ChoiceSlot->SetContent(Box(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 4)[Text(Title, 20, Ink, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 10)[Text(Small, 13, Soft)]

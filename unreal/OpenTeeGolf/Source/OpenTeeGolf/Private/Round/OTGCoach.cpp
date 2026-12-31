@@ -2,6 +2,7 @@
 
 #include "Round/OTGCoach.h"
 #include "Round/OTGHistory.h"
+#include "Round/OTGClubs.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -39,7 +40,8 @@ namespace
 	};
 	const FClubCoach& CoachOf(const FString& Code)
 	{
-		for (const FClubCoach& C : ClubTable) if (Code == C.Code) return C;
+		const FString Like = otg::clubs::Plain(Code);
+		for (const FClubCoach& C : ClubTable) if (Like == C.Code) return C;
 		return ClubTable[7];   // (7 iron)
 	}
 	// (how much curve is fine: a gentle fade or draw is a shape, not a fault)

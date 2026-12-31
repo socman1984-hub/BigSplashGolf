@@ -36,7 +36,7 @@ namespace
 	FString GetPref(const TCHAR* Name, const TCHAR* Default) { FString S; return GConfig && GConfig->GetString(Ini, Name, S, GGameUserSettingsIni) ? S : FString(Default); }
 	void SetPref(const TCHAR* Name, const FString& V) { if (GConfig) { GConfig->SetString(Ini, Name, *V, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); } }
 	bool IsDriverish(const FString& C) { return C == TEXT("DR") || C == TEXT("MD") || C.StartsWith(TEXT("W")); }
-	bool IsWedge(const FString& C) { return C == TEXT("PW") || C == TEXT("AW") || C == TEXT("GW") || C == TEXT("SW") || C == TEXT("LW"); }
+	bool IsWedge(const FString& C) { const otg::clubs::FClub* K = otg::clubs::Find(C); return K && K->Group == otg::clubs::EGroup::Wedge; }
 	FString Signed1(double V) { return FString::Printf(TEXT("%.1f"), V); }
 
 	// Some of a clip's pictures (Frames), how much each changes from the one before (0-1): each brought

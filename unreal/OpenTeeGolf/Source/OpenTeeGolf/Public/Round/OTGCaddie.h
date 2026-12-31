@@ -11,6 +11,8 @@
 // the longer club beside it (or short of the shorter) is given the usual gap to it. Each club's
 // stock carry and total are that swing flown over flat fairway in still air.
 // Test shots count only for a player with no real ones.
+// A club the player has calibrated (OTGCalibration.h) starts from those swings, trusted nearly outright; the
+// full swings hit with it since are added, and older ones left out.
 //
 // Today's form (FormOf): the round's latest full swings against the bag - a little faster or slower,
 // starting left or right, curving more or less - pulled toward "as usual" while there are few.
@@ -40,6 +42,7 @@ namespace otg::caddie
 			const auto* P = Lies.Find(Lie);
 			return P && P->Ready() ? *P : Overall;
 		}
+		bool bCalibrated = false; // (some of them from Practice > Calibrate your clubs: OTGCalibration.h)
 		int32 Shots = 0;          // (the player's full swings it's from: 0, the typical strike scaled to them)
 		double Mph = 0, Vla = 0, Hla = 0, BackSpin = 0, SideSpin = 0;   // (Hla, SideSpin: + right)
 		double CarryM = 0, TotalM = 0;   // (stock: flat fairway, still air)
@@ -84,6 +87,7 @@ namespace otg::caddie
 	OPENTEEGOLF_API TArray<double> Lines(const otg::Course& Course, const FLineAsk& Ask);
 	// The point that far from the ball along the way the hole is played (the pin, when it's nearer)
 	OPENTEEGOLF_API FVector2D AlongPath(const FVector2D& Ball, const TArray<FVector2D>& Path, double M);
-	// A strike's stock carry and total (metres): flown over flat fairway in still air
-	OPENTEEGOLF_API void Stock(const otg::Shot& S, double& CarryM, double& TotalM);
+	// A strike's stock carry and total (metres): flown over flat fairway in still air. OffM: how far right of
+	// the line it lands
+	OPENTEEGOLF_API void Stock(const otg::Shot& S, double& CarryM, double& TotalM, double* OffM = nullptr);
 }

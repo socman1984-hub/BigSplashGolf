@@ -2,6 +2,7 @@
 // course's physics, where it finished, penalties and relief, holing out and the next hole.
 
 #include "App/OTGPrefs.h"
+#include "App/OTGKeys.h"
 #include "Round/OTGRound.h"
 #include "World/OTGRuntimeCourse.h"
 #include "World/OTGScenery.h"
@@ -49,6 +50,11 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
+
+namespace
+{
+	TAutoConsoleVariable<float> CVarPuttCircleGlow(TEXT("OTG.PuttCircle.Glow"), 0.5f, TEXT("How brightly the auto-putt or gimme circle glows once the ball is in it (over 1 the pink pales to white)"));
+}
 
 // ------------------------------------------------------------------ shots
 
@@ -167,14 +173,22 @@ bool AOTGRound::HitterLeftHanded() const
 	return Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx) ? Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].bLeftHanded : false;
 }
 
-TArray<FString> AOTGRound::Bag() const
+FString AOTGRound::BagPlayer() const
 {
-	FString Id = RangePlayer;
-	if (!bRange && Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx)) Id = Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].Id;
-	return otg::clubs::Bag(Id);
+	return !bRange && Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx) ? Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].Id : RangePlayer;
 }
 
-FString AOTGRound::ClubFor(double Yards) const { return otg::clubs::Nearest(Bag(), Yards); }
+TArray<FString> AOTGRound::Bag() const { return otg::clubs::Bag(BagPlayer()); }
+double AOTGRound::CarryYdOf(const FString& Code) const { return otg::calibration::CarryYd(BagPlayer(), Code); }
+
+FString AOTGRound::ClubFor(double Yards) const 
+{
+	FString Best = TEXT("I7");
+	double Off = 1e9;
+	for (const FString& Code : Bag())
+		if (const double Yd = CarryYdOf(Code); Yd > 0 && FMath::Abs(Yd - Yards) < Off) { Off = FMath::Abs(Yd - Yards); Best = Code; }
+	return Best;
+}
 
 otg::StanceSlope AOTGRound::StanceNow() const
 {
@@ -240,7 +254,8 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	ClearTracer();
 	AimMesh->SetVisibility(false);
 	TellLaunchMonitor(false);
-	HudView.ShowShotData(false);
+	HudView.ShowShotData();
+	RangeMode.ShowLive();
 	if (Hud) Hud->HideReplayBar();
 	{
 		// (what the lie and the slope did to it: the slope's only known on the computer it was hit on)
@@ -268,7 +283,7 @@ void AOTGRound::OnShotUpdate(const FOTGShot& Shot)
 	if (Phase != EPhase::Flying)
 	{
 		// (already finished: only the numbers shown change)
-		HudView.ShowShotData(true);
+		HudView.ShowShotData();
 		return;
 	}
 	otg::Shot Play;
@@ -308,7 +323,8 @@ void AOTGRound::RefineShot(const otg::Shot& Play, int32 Seed)
 	BlendOffset = otg::V3{ Was.x - Now.x, Was.y - Now.y, Was.z - Now.z };
 	BlendT0 = AnimT;
 	if (Res.hasCarryPoint && AnimT < Res.carryPoint.t) bCarryShown = false;
-	HudView.ShowShotData(false);
+	HudView.ShowShotData();
+	RangeMode.ShowLive();
 }
 
 void AOTGRound::FinishShot()
@@ -369,7 +385,11 @@ void AOTGRound::FinishShotHere()
 		WaterDrop(Ball);
 		Title = TEXT("Penalty area");
 		Small = TEXT("+1 stroke: drop where it went in");
-		OfferPenaltyChoice(Title, { { TEXT("Drop where it went in (+1)"), Ball, Strokes }, { TEXT("Replay from where you hit (+1)"), PrevBall, Strokes } }, 0);
+		const bool bZone = Data->DropZones.ContainsByPredicate([this](const FOTGDropZone& Z) { return FMath::Abs(Z.Position.X - Ball.x) < 0.01 && FMath::Abs(Z.Position.Z - Ball.z) < 0.01; });
+		TArray<FPenaltyOption> Ways = { { bZone ? TEXT("The drop zone (+1)") : TEXT("Drop where it went in (+1)"), Ball, Strokes } };
+		if (otg::V3 Line; LineDrop(Ball, Line)) Ways.Add({ TEXT("Back in line with the pin (+1)"), Line, Strokes });
+		Ways.Add({ TEXT("Replay from where you hit (+1)"), PrevBall, Strokes });
+		OfferPenaltyChoice(Title, Ways, 0);
 	}
 	else Ball = Res.rest;
 	// (never left up in the air - caught on something the physics didn't drop it off: on the ground under it)
@@ -409,7 +429,7 @@ void AOTGRound::FinishShotHere()
 		ReliefNote.Reset();
 	}
 	PlaceBall(Ball);
-	HudView.ShowShotData(true);
+	HudView.ShowShotData();
 	// (a scramble's team: not till they've all hit, and it's known which ball they play - TakeTeamShot)
 	const bool bTeam = Turns.TeamHitting();
 	if (!bTeam && Title.IsEmpty() && PuttsSettled()) return SettlePutts();
@@ -427,18 +447,19 @@ bool AOTGRound::PuttsSettled() const
 }
 
 // Stopped on the green - a moment to see it there, then (AutoPutt) auto-putt's putts counted, or the gimme
-// given, and the hole done. The circle turns green with the ball inside it: one putt
+// given, and the hole done. The circle the ball's inside lights up
 void AOTGRound::SettlePutts()
 {
 	bAutoPuttDue = true;
-	SetPuttCircleIn(!AutoPutting() || Dist(Ball, Pin()) <= AutoPuttRadiusM());
+	SetPuttCircleIn(AutoPutting() ? PuttCircleAt(Dist(Ball, Pin())) : 1);
 	Phase = EPhase::Resting;
 	PhaseTimer = 1.4;
 	HudView.UpdateHudInfo();
 }
 
-// Out of bounds or into the water, offline: the other way to go on offered too, as buttons - the one
-// lit (Default) is where the ball is now. Online the others' games would need telling: not offered
+// Out of bounds or into the water, offline: the other ways to go on offered too, as buttons - the one
+// lit (Default) is where the ball is now. Each button goes and stands at its spot (LookAtPenalty), and it's
+// played from only once they say so. Online the others' games would need telling: not offered
 void AOTGRound::OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOption>& Options, int32 Default)
 {
 	Penalty = FPenaltyChoice();
@@ -448,7 +469,37 @@ void AOTGRound::OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOp
 	Penalty.bOn = true;
 	Penalty.Options = Options;
 	Penalty.Picked = Default;
+	Penalty.LookIn = 1.8;   // (a moment to see where it went, then to the first spot)
 	ShowPenaltyChoice(Title);
+}
+
+// The ball put down at one of the choices and the camera behind it, looking at the pin: how the shot from there
+// would look, its yardage and the lie with it. Nothing's decided yet (PickPenalty)
+void AOTGRound::LookAtPenalty(int32 I)
+{
+	if (!Penalty.bOn || Penalty.bTeam || !Penalty.Options.IsValidIndex(I) || Phase != EPhase::Resting || Replay.bOn) return;
+	Penalty.Picked = I;
+	Penalty.LookIn = 0;
+	Ball = Penalty.Options[I].Ball;
+	Strokes = Penalty.Options[I].Strokes;
+	Lie = Course.SurfaceAt(Ball.x, Ball.z);
+	if (!Playable(Lie)) Lie = otg::Surface::Rough;
+	ClearTracer();
+	PlaceBall(Ball);
+	ResetAim(true);
+	if (!Camera.bFreeView) Camera.AddressView(true);
+	HudView.UpdateHudInfo();
+	ShowPenaltyChoice(Penalty.Title);
+}
+
+// (the aim keys and the pad, while there's a choice to make: the next one along)
+void AOTGRound::StepPenalty(int32 By)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Now - Penalty.SteppedAt < 0.4) return;   // (held down)
+	Penalty.SteppedAt = Now;
+	const int32 N = Penalty.Options.Num();
+	LookAtPenalty((Penalty.Picked + By + N) % N);
 }
 
 void AOTGRound::ShowPenaltyChoice(const FString& Title)
@@ -464,9 +515,16 @@ void AOTGRound::ShowPenaltyChoice(const FString& Title)
 	for (int32 i = 0; i < Penalty.Options.Num(); i++)
 	{
 		TWeakObjectPtr<AOTGRound> Self(this);
-		C.Add({ Penalty.Options[i].Label, [Self, i]() { if (Self.IsValid()) Self->PickPenalty(i); }, i == Penalty.Picked });
+		if (Penalty.bTeam) C.Add({ Penalty.Options[i].Label, [Self, i]() { if (Self.IsValid()) Self->PickPenalty(i); }, i == Penalty.Picked });
+		else C.Add({ FString::Printf(TEXT("%s\n%s to the pin"), *Penalty.Options[i].Label, *Len(Dist(Penalty.Options[i].Ball, Pin()))),
+			[Self, i]() { if (Self.IsValid()) Self->LookAtPenalty(i); }, i == Penalty.Picked });
 	}
-	if (Hud) Hud->ShowChoice(Title, Penalty.bTeam && Online.bOn ? TEXT("Anyone on the team can pick (Enter: the lit one)") : TEXT("Pick one to play on (Enter: the lit one)"), C);
+	if (!Hud) return;
+	if (Penalty.bTeam) { Hud->ShowChoice(Title, Online.bOn ? TEXT("Anyone on the team can pick (Enter: the lit one)") : TEXT("Pick one to play on (Enter: the lit one)"), C); return; }
+	TWeakObjectPtr<AOTGRound> Self(this);
+	const FString Go = otg::keys::Get(TEXT("continue")).Num() ? FString::Printf(TEXT("Play from here  (%s)"), *otg::keys::Names(TEXT("continue"))) : FString(TEXT("Play from here"));
+	const SOTGHud::FChoice Play{ Go, [Self]() { if (Self.IsValid()) Self->PickPenalty(Self->Penalty.Picked); }, true };
+	Hud->ShowChoice(Title, TEXT("Click each one to stand there and see the shot, then play from the one you like"), C, &Play);
 }
 
 // The player's pick: the ball there and the strokes so, then on to the next shot
@@ -598,6 +656,32 @@ bool AOTGRound::WaterDrop(otg::V3& Out) const
 	return false;
 }
 
+// Into the water, the Rules' other way: back on the line from the hole through where it crossed into the water,
+// the nearest good spot that isn't just the first drop (By) again. False: none within 80 m
+bool AOTGRound::LineDrop(const otg::V3& By, otg::V3& Out) const
+{
+	const std::vector<otg::PathPoint>& Pts = Res.points;
+	const otg::V3 P = Pin();
+	for (int32 i = int32(Pts.size()) - 1; i >= 0; i--)
+	{
+		if (!Playable(Course.SurfaceAt(Pts[i].x, Pts[i].z))) continue;
+		const double DX = Pts[i].x - P.x, DZ = Pts[i].z - P.z, D = FMath::Sqrt(DX * DX + DZ * DZ);
+		if (D < 1) return false;
+		for (double Back = 2; Back < 80; Back += 1)
+		{
+			const double X = Pts[i].x + DX / D * Back, Z = Pts[i].z + DZ / D * Back;
+			const otg::Surface S = Course.SurfaceAt(X, Z);
+			if (!Playable(S) || S == otg::Surface::Path || S == otg::Surface::Green || S == otg::Surface::Sand || !ClearOfBushes(X, Z, 0.4)) continue;
+			const otg::V3 G = OnGround(X, Z);
+			if (Dist(G, By) < 8 || Dist(G, PrevBall) < 8) continue;
+			Out = G;
+			return true;
+		}
+		return false;
+	}
+	return false;
+}
+
 void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 {
 	const FOTGHole& H = Hole();
@@ -683,7 +767,7 @@ void AOTGRound::AutoPutt()
 	const otg::V3 P = Pin();
 	const double D = Dist(Ball, P);
 	const bool bGimme = !AutoPutting();   // (gimmes: the one putt given)
-	const int32 Putts = bGimme || D <= AutoPuttRadiusM() ? 1 : 2;
+	const int32 Putts = bGimme ? 1 : AutoPuttsFrom(D);
 	Strokes += Putts;
 	UE_LOG(LogOTGRound, Display, TEXT("%s: %d from %.1f m"), bGimme ? TEXT("Gimme") : TEXT("Auto-putt"), Putts, D);
 	// (the ball in the cup, as the score has it)
@@ -694,26 +778,39 @@ void AOTGRound::AutoPutt()
 	HoleOut(false, FString::Printf(TEXT("Auto-putt: %d putt%s from %s"), Putts, Putts > 1 ? TEXT("s") : TEXT(""), *Putt(D)));
 }
 
-// Auto-putt's or the gimme's circle round the hole: short white dashes painted on the green, over its slopes
+// Auto-putt's circles or the gimme's round the hole: short white dashes painted on the green, over its slopes
 void AOTGRound::ShowPuttCircle()
 {
-	if (!PuttCircle) return;
-	PuttCircle->ClearInstances();
-	if (!PuttCircleOn())
+	if (!PuttCircle || !PuttCircle2) return;
+	for (UInstancedStaticMeshComponent* Circle : { PuttCircle.Get(), PuttCircle2.Get() })
 	{
-		PuttCircle->SetVisibility(false);
-		return;
-	}
-	if (!PuttCircle->GetMaterial(0) || !PuttCircle->GetMaterial(0)->IsA<UMaterialInstanceDynamic>())
-		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+		Circle->ClearInstances();
+		const bool bShow = Circle == PuttCircle ? PuttCircleOn() : TwoPuttCircles();
+		Circle->SetVisibility(bShow);
+		if (!bShow) continue;
+		// (one that glows: a colour lit by the sun alone was hard to tell from the grass on a projector)
+		if (!Circle->GetMaterial(0) || !Circle->GetMaterial(0)->IsA<UMaterialInstanceDynamic>())
 		{
-			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
-			M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.9f, 0.9f, 0.9f));
-			PuttCircle->SetMaterial(0, M);
+			UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/Runtime/M_ModModel.M_ModModel"));
+			if (!Base) Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+			if (Base)
+			{
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
+				M->SetVectorParameterValue(TEXT("BaseTint"), FLinearColor::Black);
+				Circle->SetMaterial(0, M);
+			}
 		}
+	}
+	SetPuttCircleIn(0);
+}
+
+// A circle on the green: thin white dashes - or, with the ball inside it, one thick band all the way round
+void AOTGRound::LayPuttCircle(UInstancedStaticMeshComponent* Circle, double R, bool bLit)
+{
+	Circle->ClearInstances();
 	const otg::V3 P = Pin();
-	const double R = PuttCircleRadiusM();
 	const int32 N = FMath::Clamp(FMath::RoundToInt32(UE_DOUBLE_TWO_PI * R / 0.18), 24, 400);
+	const double Long = bLit ? UE_DOUBLE_TWO_PI * R / N * 1.12 : 0.12, Wide = bLit ? 0.17 : 0.06;
 	TArray<FTransform> Xfs;
 	for (int32 i = 0; i < N; i++)
 	{
@@ -723,11 +820,9 @@ void AOTGRound::ShowPuttCircle()
 		// (each dash along the circle: its direction there, from this point to the next)
 		const otg::V3 G2 = OnGround(P.x + FMath::Cos(A + 0.01) * R, P.z + FMath::Sin(A + 0.01) * R);
 		const FVector Along = (World(G2) - World(G)).GetSafeNormal();
-		Xfs.Add(FTransform(Along.Rotation(), At, FVector(0.12, 0.055, 0.006)));   // (the cube's a metre: 12 cm by 5.5 cm)
+		Xfs.Add(FTransform(Along.Rotation(), At, FVector(Long, Wide, bLit ? 0.012 : 0.006)));   // (the cube's a metre)
 	}
-	PuttCircle->AddInstances(Xfs, false, true);
-	PuttCircle->SetVisibility(true);
-	SetPuttCircleIn(false);
+	Circle->AddInstances(Xfs, false, true);
 }
 
 // Putt auto-aim: the heading that rolls the ball over the middle of the cup at a good pace - one that
@@ -825,13 +920,38 @@ void AOTGRound::ShowPuttAimLine()
 	PuttAimLine->SetVisibility(Xfs.Num() > 0);
 }
 
-// The circle's colour: white, or bright green with the ball inside it (as it rolls, and stopped: a one-putt)
-void AOTGRound::SetPuttCircleIn(bool bIn)
+// The circle with the ball inside it (as it rolls, and stopped: a one-putt), or not: from thin white dashes to a
+// thick, glowing pink band that flashes as the ball comes in. Pink is the furthest from the grass's own color:
+// green on green was easy to miss, most of all on a projector. The second circle lights up orange, and only while
+// the ball's between the two: the one that's lit is the one that counts
+void AOTGRound::SetPuttCircleIn(int32 In)
 {
-	bPuttCircleIn = bIn;
-	if (!PuttCircle) return;
-	if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(PuttCircle->GetMaterial(0)))
-		M->SetVectorParameterValue(TEXT("Color"), bIn ? FLinearColor(0.15f, 1.f, 0.25f) : FLinearColor(0.9f, 0.9f, 0.9f));
+	if (!PuttCircle || !PuttCircle2) return;
+	if (In && In != PuttCircleIn) PuttCircleInAt = FPlatformTime::Seconds();
+	const int32 Was = PuttCircleIn;
+	PuttCircleIn = In;
+	if (PuttCircleOn() && ((In == 1) != (Was == 1) || !PuttCircle->GetInstanceCount())) LayPuttCircle(PuttCircle, PuttCircleRadiusM(), In == 1);
+	if (TwoPuttCircles() && ((In == 2) != (Was == 2) || !PuttCircle2->GetInstanceCount())) LayPuttCircle(PuttCircle2, AutoPutt2RadiusM(), In == 2);
+	PulsePuttCircle();
+}
+
+void AOTGRound::PulsePuttCircle()
+{
+	// (three quick flashes, then steady)
+	const double T = FPlatformTime::Seconds() - PuttCircleInAt;
+	const float Flash = T < 1.2 ? float(0.5 - 0.5 * FMath::Cos(T / 0.4 * UE_DOUBLE_TWO_PI)) : 0.f;
+	for (int32 I = 1; I <= 2; I++)
+	{
+		const UInstancedStaticMeshComponent* Circle = I == 1 ? PuttCircle : PuttCircle2;
+		UMaterialInstanceDynamic* M = Circle ? Cast<UMaterialInstanceDynamic>(Circle->GetMaterial(0)) : nullptr;
+		if (!M) continue;
+		const bool bLit = PuttCircleIn == I;
+		const FLinearColor Lit = I == 1 ? FLinearColor(1.f, 0.f, 0.42f) : FLinearColor(1.f, 0.2f, 0.f);
+		const FLinearColor C = bLit ? FMath::Lerp(Lit, FLinearColor(1.f, 1.f, 1.f), Flash) : FLinearColor(0.8f, 0.8f, 0.8f);
+		// (white can glow brightly; the colors would wash out)
+		M->SetVectorParameterValue(TEXT("Glow"), C * (bLit ? FMath::Lerp(CVarPuttCircleGlow.GetValueOnGameThread(), 3.f, Flash) : 3.f));
+		M->SetVectorParameterValue(TEXT("Color"), C);   // (the plain material, if that's what there is)
+	}
 }
 
 void AOTGRound::NextHole()

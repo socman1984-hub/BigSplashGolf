@@ -261,12 +261,30 @@ void FOTGRoundCamera::ResetFlight()
 	FlightTopZ = ShotFrom.Z;
 	PinLean = 0;
 	bChasing = false;
+	bStand = false;
+	const FRotator Address = (CamLook - CamGoal).Rotation();
+	StandYaw = Address.Yaw;
+	StandPitch = Address.Pitch;
+	StandTurn = 0;
 	ChaseDir = FVector::ZeroVector;
 	ApexAt = -1;
 	ChaseSide = 0;
 	ChaseSideSign = 0;
 	FrameK = 0;
 	bFrameSolved = false;
+}
+
+FVector FOTGRoundCamera::StandLook(const FVector& Ball, float Dt)
+{
+	const FRotator To = (Ball - CamPos).Rotation();
+	const double Off = FRotator::NormalizeAxis(To.Yaw - StandYaw), Half = FMath::RadiansToDegrees(HalfViewV());
+	// (level, out over the range - up after a high ball, and round after a wide one, no more than it takes)
+	const double Turn = FMath::Sign(Off) * FMath::Max(0.0, FMath::Abs(Off) - 20.0);
+	const double Pitch = FMath::Clamp(-1.0, To.Pitch - (Half - 5.0), To.Pitch + (Half - 5.0));
+	const double K = 1.0 - FMath::Exp(-Dt * 5.0);
+	StandTurn += (Turn - StandTurn) * K;
+	StandPitch += (Pitch - StandPitch) * K;
+	return CamPos + FRotator(StandPitch, StandYaw + StandTurn, 0).Vector() * 1000.0;
 }
 
 double FOTGRoundCamera::HalfViewV() const

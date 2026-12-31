@@ -212,6 +212,14 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G, OnCourse, OnHole]() { PlayGameOn(OnCourse, OnHole, G, FOTGRoundSetup()); }));
 		else GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G]() { PlayRange(&G); }));
 	}
+	// (-calibrate=PW,I7,DR: straight to calibrating those; -calibrateshots=<n> with each)
+	else if (FString Codes; FParse::Value(FCommandLine::Get(), TEXT("calibrate="), Codes, false))
+	{
+		FOTGCalibrationAsk Ask;
+		Codes.ParseIntoArray(Ask.Clubs, TEXT(","));
+		FParse::Value(FCommandLine::Get(), TEXT("calibrateshots="), Ask.Shots);
+		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Ask]() { PlayCalibration(Ask); }));
+	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("range")))
 		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { PlayRange(); }));
 	// (-shot=<seconds>: a screenshot of the game that long after it starts, then quit - for checking
@@ -475,9 +483,17 @@ bool UOTGCourseSubsystem::PlayGameOn(const FString& Id, int32 Hole, const FOTGTa
 	return true;
 }
 
+bool UOTGCourseSubsystem::PlayCalibration(const FOTGCalibrationAsk& Ask)
+{
+	if (!Ask.Clubs.Num() || !PlayRange()) return false;
+	Calibration = Ask;
+	return true;
+}
+
 bool UOTGCourseSubsystem::PlayRange(const FOTGTargetGame* Game)
 {
 	RangeGame.Reset();
+	Calibration.Reset();
 	if (Game) RangeGame = *Game;
 	FString Dir, Why;
 	if (!otg::range::Ensure(Dir, &Why)) { UE_LOG(LogOTGCourses, Warning, TEXT("No driving range: %s"), *Why); return false; }

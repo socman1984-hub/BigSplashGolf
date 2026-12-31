@@ -13,6 +13,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Round/OTGCalibration.h"
 #include "Round/OTGPlayers.h"
 #include "Round/OTGRange.h"
 #include "OTGCourseSubsystem.generated.h"
@@ -68,6 +69,8 @@ public:
 	// Open the driving range (otg::range, OTGRange.h: written by the game the first time, then built
 	// in the template level as an exported course is); with a game, target practice on it
 	bool PlayRange(const FOTGTargetGame* Game = nullptr);
+	// (the range, to calibrate these clubs: Round/OTGCalibration.h)
+	bool PlayCalibration(const FOTGCalibrationAsk& Ask);
 	// Golf bocce on a course's par 3 (hole number): practice on that hole, played as the range's games are
 	bool PlayGameOn(const FString& Id, int32 Hole, const FOTGTargetGame& Game, const FOTGRoundSetup& Base);
 
@@ -97,4 +100,6 @@ public:
 	bool bPendingReplayAll = false;
 	// (target practice: the game the range opened last plays - unset, the plain range)
 	TOptional<FOTGTargetGame> RangeGame;
+	// (the clubs to calibrate on it, till the range has them)
+	TOptional<FOTGCalibrationAsk> Calibration;
 };

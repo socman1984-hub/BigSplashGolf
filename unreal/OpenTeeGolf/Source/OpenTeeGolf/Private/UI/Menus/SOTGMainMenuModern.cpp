@@ -394,6 +394,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticeHome()
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,32,0,0)
 		[SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0,0,16,0)[Action(TEXT("Start practice"),PracticeModes[0].Open,true)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0,0,16,0)[Action(TEXT("Calibrate your clubs"),[Pick]() { Pick(TEXT("Calibrate your clubs")); })]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0,0,16,0)[Action(TEXT("On a course"),[Pick]() { Pick(TEXT("On a course")); })]
 			+ SHorizontalBox::Slot().AutoWidth()[PageOn(EPage::Shots) ? StaticCastSharedRef<SWidget>(Action(TEXT("Saved shots"),[this]() { GoToPage(EPage::Shots); })) : SNullWidget::NullWidget]];
 	// Show every playable game from the same list as the full Practice page.
@@ -404,7 +405,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticeHome()
 		for (int32 I = 0; I < PracticeModes.Num(); ++I)
 		{
 			const FPracticeMode& Mode = PracticeModes[I];
-			if (Mode.Open && Mode.Name != TEXT("Driving range") && Mode.Name != TEXT("On a course")) Games.Add(I);
+			if (Mode.Open && Mode.Name != TEXT("Driving range") && Mode.Name != TEXT("Calibrate your clubs") && Mode.Name != TEXT("On a course")) Games.Add(I);
 		}
 	}
 	const int32 Total = Games.Num();

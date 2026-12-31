@@ -170,5 +170,14 @@ a fixed 3 m/s east wind. No launch monitor is required.
 them each player carries (GameUserSettings.ini, `[OpenTeeGolf.Bags]`; the menu's Players > Clubs page).
 Anything that picks a club asks the round: `AOTGRound::Bag`, or `ClubFor` for the one nearest a distance.
 A club in hand need not be in the bag (a drill from an old round keeps its own). To add a club, add a
-line to `All()`, and one to the coach's table in OTGCoach.cpp; the automation test OpenTeeGolf.Round.Clubs
-checks that every club flies shorter than the one before it.
+line to `All()`, and either one to the coach's table in OTGCoach.cpp and to what launch monitors know, or its
+nearest such club to `Plain`; the automation test OpenTeeGolf.Round.Clubs checks that every club flies shorter
+than the one before it. Wedges by their loft are codes of their own (L46 to L64), shown only once in the bag.
+
+## How far they're hit
+
+`otg::calibration` (`OTGCalibration.h`): swings hit on purpose to measure each club, kept in History's games.json
+(kind "calibration", so the online backup has them). `FOTGRoundCalibrate` (OTGRoundCalibrate.cpp) runs it on the
+range, SOTGMainMenuCalibrate.cpp its card and a new player's offer. The caddie's bag starts from them, and
+`AOTGRound::CarryYdOf` is how far the player hits a club. Try it with -calibrate=PW,I7,DR -calibrateshots=3
+-calibratetest (test shots till it's over, photographed), and -calibrateoffer in the menu.
