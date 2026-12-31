@@ -15,6 +15,9 @@
 #include "App/OTGHelperSubsystem.h"
 #include "UI/Editor/SOTGSpotMap.h"
 #include "UI/OTGUi.h"
+#include "App/OTGMods.h"
+#include "Dom/JsonObject.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
@@ -67,7 +70,7 @@ namespace
 	}
 
 	// what a step's button does
-	enum class EHowToDo : uint8 { None, Builder, Play, Editor, Round, CopyCommand, CopySettings, CopyAsk, GetBlender, Connect, ConnectBlender, CopyBlender, Photos, CopyPhotoAsk, CheckSpot };
+	enum class EHowToDo : uint8 { None, Builder, Play, Editor, Round, CopyCommand, CopySettings, CopyAsk, GetBlender, CopyBlender, Photos, CopyPhotoAsk, CheckSpot, SetUp, BlenderConnector };
 	struct FHowToStep { const TCHAR* Title; const TCHAR* Body; EHowToScreen Screen; int32 Lit; EHowToDo Do = EHowToDo::None; };
 	struct FHowToLesson { const TCHAR* Title; const TCHAR* About; TArray<FHowToStep> Steps; };
 
@@ -111,7 +114,7 @@ namespace
 			{ TEXT("Let your AI assistant do it"), TEXT("Connect Claude or another AI assistant you already have, and ask it to make a course look like the real one."), {
 				{ TEXT("What this is"), TEXT("If you have an AI assistant that takes MCP servers (Claude Code, Claude Desktop, Codex and others), it can work on your courses for you. It looks at a course beside photos of the real one and fixes the trees, tall grass, buildings and water. It runs in its own app, on your own subscription: the game never sees your login, and it costs nothing more than you already pay for the assistant."), EHowToScreen::Assistant, 1 },
 				{ TEXT("Connect Claude Code"), TEXT("Press Copy the command, open a terminal (PowerShell or Command Prompt), paste it and press Enter. That's once: Claude Code remembers it. The command is written for this computer, with where the game keeps its courses."), EHowToScreen::Assistant, 0, EHowToDo::CopyCommand },
-				{ TEXT("Or Claude Desktop, or another app"), TEXT("Press Copy the settings. In Claude Desktop open Settings, Developer, Edit Config, and paste it into that file (if the file already has an mcpServers part, put the bigsplashgolf entry inside it). Save the file and restart the app. Other apps that start a program for an MCP server take the same three things: the command, its argument and the OTG_COURSES_DIR setting."), EHowToScreen::Assistant, 0, EHowToDo::CopySettings },
+				{ TEXT("Or Claude Desktop, or another app"), TEXT("Press Copy the settings. In Claude Desktop open Settings, Desktop app, Extensions, Manage, then Edit config under Local MCP servers (older ones: Settings, Developer). Open the file it shows with Notepad and paste it in (if the file already has an mcpServers part, put the bigsplashgolf entry inside it). Save the file and restart the app. Other apps that start a program for an MCP server take the same three things: the command, its argument and the OTG_COURSES_DIR setting."), EHowToScreen::Assistant, 0, EHowToDo::CopySettings },
 				{ TEXT("Approve each change, if you like"), TEXT("Left to itself the assistant changes the course, and you can take any of it back afterwards. To decide each change yourself, open the course in the course editor, go to its AI assistant tab and tick Ask me before each change. The assistant's changes then wait in that tab, each with Apply and Skip, and nothing changes until you say."), EHowToScreen::Editor, 0 },
 				{ TEXT("If the course editor is open"), TEXT("It's simplest to close the course editor while the assistant works. If you leave it open it notices what the assistant did: it won't save over that, and its AI assistant tab has Load it again."), EHowToScreen::Editor, 0 },
 				{ TEXT("Ask it"), TEXT("Pick a course and press Copy a request, then paste it to your assistant, or ask in your own words: one hole, only the trees, a photo you found. It goes hole by hole and asks before it uses each tool. A whole course is a lot of pictures, so on a smaller plan it may stop partway: what it has done is kept, and you can ask it to carry on from the next hole."), EHowToScreen::Assistant, 1, EHowToDo::CopyAsk },
@@ -120,8 +123,8 @@ namespace
 			} },
 			{ TEXT("Build something from your photos"), TEXT("Turn photos of a clubhouse, barn or sign into a 3D model on the course, with Claude and Blender."), {
 				{ TEXT("What you need"), TEXT("Claude (the desktop app or Claude Code), Blender 5.1 or newer, which is free, a course you've built in the game, and a few photos of the real thing. Claude looks at your photos, models it in Blender on this computer and puts it where it stands on the course. It runs on your own Claude plan, and one building can use a lot of it."), EHowToScreen::Assistant, 1, EHowToDo::GetBlender },
-				{ TEXT("Connect Claude to the game"), TEXT("Skip this if you did it in the last lesson. For Claude Code, press Copy the command, paste it in PowerShell and press Enter. For Claude Desktop, press Copy the settings, open Settings, Developer, Edit Config, paste them into that file, save it and restart the app. If the file already has an mcpServers part, put the bigsplashgolf entry inside it."), EHowToScreen::Assistant, 0, EHowToDo::Connect },
-				{ TEXT("Connect Claude to Blender"), TEXT("In Claude Desktop, open Customize, then Connectors, find Blender and add it. Next, press Open Blender's page and drag its install link into the Blender window: once to add Blender Lab's extensions, and again to install the add-on. In Blender, Edit > Preferences > Add-ons > MCP should say its server is running. For Claude Code, press Copy the set-up request and paste it to Claude Code: it does its side and tells you what to do in Blender."), EHowToScreen::Assistant, 0, EHowToDo::ConnectBlender },
+				{ TEXT("Let the game set it up"), TEXT("Install the Claude app and sign in, and install Blender. Then press Set it up for me: the game connects Claude to your courses and gets Blender ready. It asks you first, says what it changes, and shows a tick when each part is done. You only do this once. Using Claude Code, or rather do it yourself? Press Do it by hand instead."), EHowToScreen::Assistant, 0, EHowToDo::SetUp },
+				{ TEXT("Add Blender in Claude"), TEXT("Open Claude. Open Plugins (Customize in some versions), then Connectors, and search for Blender. Install the one by Blender Lab, and no other. Then open Blender too, and leave it open: Claude can only reach it while it's running."), EHowToScreen::Assistant, 0, EHowToDo::BlenderConnector },
 				{ TEXT("Keep your own work safe"), TEXT("Claude works in Blender by running code there. Blender warns that nothing stops that code from deleting your files or sending them somewhere. Save your other Blender work and close it, open a new file, and read what Claude asks to do before you allow it. Blender has to stay open while Claude works."), EHowToScreen::Assistant, 1 },
 				{ TEXT("Gather your photos"), TEXT("Get the front, each side you can, and one from further back that shows what's around it. A person, a door or a golf cart in the picture helps with the size. Use photos you took or are allowed to use, saved as JPEG or PNG (iPhones often save HEIC, so convert those). For Claude Code, type what it is and press Open its photos folder: each thing has a folder of its own, so Claude never mixes up two buildings. Put the photos there. For Claude Desktop, attach them to your message instead."), EHowToScreen::Assistant, 1, EHowToDo::Photos },
 				{ TEXT("Ask for it"), TEXT("Check the course, what it is and where it stands. Keep the words you used for its photos folder. Press Copy the request, paste it to Claude and send it. The request has the sizes, folders and steps the game needs."), EHowToScreen::Assistant, 1, EHowToDo::CopyPhotoAsk },
@@ -186,6 +189,7 @@ namespace
 void SOTGMainMenu::OpenGuide(int32 Lesson, int32 Step)
 {
 	GuideNote.Reset();
+	bSetupConfirm = false;
 	GuideLesson = FMath::Clamp(Lesson, 0, HowToLessons().Num() - 1);
 	GuideStep = FMath::Clamp(Step, 0, HowToLessons()[GuideLesson].Steps.Num() - 1);
 	Page = EPage::Guide;
@@ -246,6 +250,137 @@ void SOTGMainMenu::GuideDo(int32 What)
 	}
 	default: break;
 	}
+}
+
+// "Set it up for me": asks the helper how things stand, or to start or stop, and draws the page again when
+// the answer is a new one
+void SOTGMainMenu::SetupAsk(const TCHAR* What, bool bFresh)
+{
+	UOTGHelperSubsystem* H = Helper();
+	if (!H || bSetupAsking) return;
+	bSetupAsking = true;
+	FString Mods = otg::mods::Folder();
+	FPaths::NormalizeFilename(Mods); FPaths::CollapseRelativeDirectories(Mods);
+	const FString Path = FString::Printf(TEXT("/api/helper/setup%s?mods=%s%s"), What, *FGenericPlatformHttp::UrlEncode(Mods), bFresh ? TEXT("&fresh=1") : TEXT(""));
+	TWeakPtr<SOTGMainMenu> Weak = SharedThis(this);
+	H->Request(*What ? TEXT("POST") : TEXT("GET"), Path, FString(), [Weak](int32 Code, TSharedPtr<FJsonValue> J, const FString& Said) {
+		const TSharedPtr<SOTGMainMenu> S = Weak.Pin();
+		if (!S.IsValid()) return;
+		S->bSetupAsking = false;
+		const FString Now = Code == 200 ? Said : FString(TEXT("-"));
+		if (Now == S->SetupSaid) return;
+		S->SetupSaid = Now;
+		S->SetupState = Code == 200 && J.IsValid() ? J->AsObject() : nullptr;
+		if (S->Page == EPage::Guide && HowToLessons()[S->GuideLesson].Steps[S->GuideStep].Do == EHowToDo::SetUp) S->Rebuild();
+	});
+}
+
+void SOTGMainMenu::SetupPanel(TSharedRef<SVerticalBox> Into)
+{
+	auto Shows = [this]() { return Page == EPage::Guide && HowToLessons().IsValidIndex(GuideLesson) && HowToLessons()[GuideLesson].Steps.IsValidIndex(GuideStep) && HowToLessons()[GuideLesson].Steps[GuideStep].Do == EHowToDo::SetUp; };
+	// (asked again every couple of seconds while this step shows: Claude and Blender are opened and closed)
+	if (!bSetupTimer)
+	{
+		bSetupTimer = true;
+		SetupAsk(TEXT(""), true);
+		RegisterActiveTimer(2.f, FWidgetActiveTimerDelegate::CreateLambda([this, Shows](double, float) {
+			if (!Shows()) { bSetupTimer = false; return EActiveTimerReturnType::Stop; }
+			SetupAsk(TEXT(""));
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
+	auto Para = [&](const FString& T, const FLinearColor& C, float Under = 10) { Into->AddSlot().AutoHeight().Padding(0, 0, 0, Under)[HowToPara(T, 430, 13, C)]; };
+	auto Press = [&](const TCHAR* Label, TFunction<void()> Do, bool bMain = false) { Into->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(Label, MoveTemp(Do), 14, bMain)]; };
+
+	const bool bNone = SetupSaid == TEXT("-") || (SetupState.IsValid() && !SetupState->GetBoolField(TEXT("supported")));
+	if (bSetupByHand || bNone)
+	{
+		if (bNone) Para(TEXT("The game can't do this part for you on this computer. Here's how to do it by hand."), Gold);
+		Into->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(TEXT("Claude to the game"))];
+		Para(TEXT("Claude Code: press Copy the command, paste it in PowerShell and press Enter.\nThe Claude app: press Copy the settings. In Claude open Settings, Desktop app, Extensions, Manage, then Edit config under Local MCP servers (older ones: Settings, Developer). Open the file it shows with Notepad and paste. If there's already text in it, put the bigsplashgolf entry inside its mcpServers part. Save, then exit Claude from its icon by the clock and open it again."), Soft);
+		Press(TEXT("Copy the command (Claude Code)"), [this]() { GuideDo(int32(EHowToDo::CopyCommand)); });
+		Press(TEXT("Copy the settings (Claude app)"), [this]() { GuideDo(int32(EHowToDo::CopySettings)); });
+		Into->AddSlot().AutoHeight().Padding(0, 6, 0, 6)[Caps(TEXT("Blender"))];
+		Para(TEXT("In Blender open Edit, Preferences, System, and tick Allow Online Access. Then drag the install link on Blender's page into the Blender window: once to add Blender Lab's extensions, and again to install."), Soft);
+		Press(TEXT("Open Blender's page"), []() { OpenUrl(TEXT("https://www.blender.org/lab/mcp-server/")); });
+		Press(TEXT("Copy the set-up request (Claude Code)"), [this]() { GuideDo(int32(EHowToDo::CopyBlender)); });
+		if (!bNone) Into->AddSlot().AutoHeight().HAlign(HAlign_Left)[Ghost(TEXT("Back to Set it up for me"), [this]() { bSetupByHand = false; GuideNote.Reset(); Rebuild(); })];
+		return;
+	}
+	if (!SetupState.IsValid()) { Para(TEXT("Looking at what's here..."), Soft); return; }
+
+	const TSharedPtr<FJsonObject>* Cp = nullptr; const TSharedPtr<FJsonObject>* Bp = nullptr; const TSharedPtr<FJsonObject>* Jp = nullptr;
+	if (!SetupState->TryGetObjectField(TEXT("claude"), Cp) || !SetupState->TryGetObjectField(TEXT("blender"), Bp)) return;
+	SetupState->TryGetObjectField(TEXT("job"), Jp);
+	const FJsonObject& C = **Cp; const FJsonObject& B = **Bp;
+	auto Is = [](const FJsonObject& O, const TCHAR* K) { bool b = false; O.TryGetBoolField(K, b); return b; };
+	FString ClaudeIs, Busy, Waits, Error;
+	C.TryGetStringField(TEXT("state"), ClaudeIs);
+	const bool bBusy = Jp && Is(**Jp, TEXT("busy"));
+	if (Jp) { (*Jp)->TryGetStringField(TEXT("message"), Busy); (*Jp)->TryGetStringField(TEXT("waiting"), Waits); (*Jp)->TryGetStringField(TEXT("error"), Error); }
+	const bool bClaude = Is(C, TEXT("found")), bBlender = Is(B, TEXT("ok"));
+	const bool bClaudeDone = ClaudeIs == TEXT("ready"), bAddon = Is(B, TEXT("addon")), bOnline = Is(B, TEXT("online"));
+
+	// how each part stands
+	auto Row = [&](bool bDone, const FString& What, const FString& Else) {
+		Into->AddSlot().AutoHeight().Padding(0, 0, 0, 7)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 1, 10, 0)
+			[
+				SNew(SBox).WidthOverride(18).HeightOverride(18)
+				[
+					SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(bDone ? Accent : FLinearColor(1, 1, 1, 0.12f)).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0)
+					[SNew(SImage).Visibility(bDone ? EVisibility::Visible : EVisibility::Hidden).Image(FCoreStyle::Get().GetBrush("Icons.Check")).DesiredSizeOverride(FVector2D(12, 12)).ColorAndOpacity(FLinearColor(0.02f, 0.06f, 0.03f, 1.f))]
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[HowToPara(bDone || Else.IsEmpty() ? What : What + TEXT(": ") + Else, 400, 13, bDone ? Ink : Soft)]
+		];
+	};
+	Into->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Caps(TEXT("How it stands"))];
+	Row(bClaude, TEXT("The Claude app"), TEXT("install it, open it and sign in"));
+	Row(bBlender, TEXT("Blender 5.1 or newer"), Is(B, TEXT("found")) ? TEXT("yours is older, so get the new one") : TEXT("not found, so install it"));
+	Row(bClaudeDone, TEXT("Claude connected to the game"), ClaudeIs == TEXT("old") ? TEXT("needs bringing up to date") : ClaudeIs == TEXT("broken") ? TEXT("its settings file has a mistake in it") : TEXT("not yet"));
+	Row(bAddon, TEXT("Blender Lab's add-on in Blender"), TEXT("not yet"));
+	Row(bOnline, TEXT("Allow Online Access turned on in Blender"), TEXT("not yet"));
+	Into->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNullWidget::NullWidget];
+
+	if (bBusy)
+	{
+		if (Waits.IsEmpty()) Para(Busy + TEXT("..."), Accent);
+		else
+		{
+			Para(Busy, Gold, 6);
+			if (Waits.Contains(TEXT("claude"))) Para(TEXT("Claude: closing its window isn't enough. Right-click its icon by the clock (press the little arrow there if you can't see it) and choose Exit."), Ink, 6);
+			if (Waits.Contains(TEXT("blender"))) Para(TEXT("Blender: save your work first, then close it."), Ink, 6);
+			Para(TEXT("The game carries on by itself once they're closed."), Soft);
+		}
+		Press(TEXT("Stop"), [this]() { SetupAsk(TEXT("/stop")); });
+		return;
+	}
+	if (!Error.IsEmpty()) Para(Error, Warn);
+	if (bClaudeDone && bAddon && bOnline)
+	{
+		Para(TEXT("All set. Open Claude and Blender again, then go to the next step."), Accent);
+		if (!Is(B, TEXT("answers")) && Is(B, TEXT("open"))) Para(TEXT("Blender is still starting its side: give it a few seconds."), Soft);
+		return;
+	}
+	if (bSetupConfirm)
+	{
+		Para(TEXT("If you say yes, the game will:"), Ink, 6);
+		if (!bClaudeDone) Para(TEXT("- Add itself to Claude's settings file. What's in it stays, and a copy of the old file is kept."), Ink, 6);
+		if (bBlender && !bAddon) Para(TEXT("- Have Blender download Blender Lab's MCP add-on from lab.blender.org and turn it on."), Ink, 6);
+		if (bBlender && !bOnline) Para(TEXT("- Turn on Allow Online Access in Blender, which the add-on needs. It lets Blender and its add-ons use the internet."), Ink, 6);
+		if (bBlender) Para(TEXT("Claude works in Blender by running code there, and that code could change or delete your files. Read what Claude asks to do before you allow it. You can turn both off in Blender's Preferences."), Gold);
+		Press(TEXT("Yes, set it up"), [this]() { bSetupConfirm = false; SetupAsk(TEXT("/start")); Rebuild(); }, true);
+		Press(TEXT("Not now"), [this]() { bSetupConfirm = false; Rebuild(); });
+		return;
+	}
+	if (!bClaude) Press(TEXT("Get Claude"), []() { OpenUrl(TEXT("https://claude.com/download")); });
+	if (!bBlender) Press(TEXT("Get Blender"), []() { OpenUrl(TEXT("https://www.blender.org/download/")); });
+	if (bClaude) Press(TEXT("Set it up for me"), [this]() { bSetupConfirm = true; Rebuild(); }, true);
+	if (!bClaude || !bBlender) Press(TEXT("Look again"), [this]() { SetupAsk(TEXT(""), true); });
+	Into->AddSlot().AutoHeight().HAlign(HAlign_Left)[Ghost(TEXT("Do it by hand instead"), [this]() { bSetupByHand = true; Rebuild(); })];
 }
 
 TSharedRef<SWidget> SOTGMainMenu::GuidePage()
@@ -325,17 +460,8 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	else if (Now.Do == EHowToDo::CopyCommand) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the command"), [this]() { GuideDo(int32(EHowToDo::CopyCommand)); }, 14, true)];
 	else if (Now.Do == EHowToDo::CopySettings) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the settings"), [this]() { GuideDo(int32(EHowToDo::CopySettings)); }, 14, true)];
 	else if (Now.Do == EHowToDo::GetBlender) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Get Blender"), []() { OpenUrl(TEXT("https://www.blender.org/download/")); }, 14, true)];
-	else if (Now.Do == EHowToDo::Connect)
-	{
-		Try->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Copy the command (Claude Code)"), [this]() { GuideDo(int32(EHowToDo::CopyCommand)); }, 14, true)];
-		Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the settings (Claude Desktop)"), [this]() { GuideDo(int32(EHowToDo::CopySettings)); }, 14)];
-	}
-	else if (Now.Do == EHowToDo::ConnectBlender)
-	{
-		Try->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Open Blender's page"), []() { OpenUrl(TEXT("https://www.blender.org/lab/mcp-server/")); }, 14, true)];
-		Try->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Open Claude's guide to it"), []() { OpenUrl(TEXT("https://claude.com/resources/tutorials/using-the-blender-connector-in-claude")); }, 14)];
-		Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the set-up request (Claude Code)"), [this]() { GuideDo(int32(EHowToDo::CopyBlender)); }, 14)];
-	}
+	else if (Now.Do == EHowToDo::SetUp) SetupPanel(Try);
+	else if (Now.Do == EHowToDo::BlenderConnector) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Open Claude's guide to it"), []() { OpenUrl(TEXT("https://claude.com/resources/tutorials/using-the-blender-connector-in-claude")); }, 14, true)];
 	else if (Now.Do == EHowToDo::Editor || Now.Do == EHowToDo::Round || Now.Do == EHowToDo::CopyAsk || Now.Do == EHowToDo::Photos || Now.Do == EHowToDo::CopyPhotoAsk || Now.Do == EHowToDo::CheckSpot)
 	{
 		// (nothing opened or played: fine in an online game)
@@ -395,8 +521,8 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	StepScroll->AddSlot()[Steps];
 	const bool bLastStep = GuideStep == L.Steps.Num() - 1, bLastLesson = GuideLesson == All.Num() - 1;
 	const float SW = 440, SH = 250;
-	// (the spot's map takes the sketch's place)
-	const EVisibility Sketch = Now.Do == EHowToDo::CheckSpot ? EVisibility::Collapsed : EVisibility::Visible;
+	// (the spot's map, and the setting up, take the sketch's place)
+	const EVisibility Sketch = Now.Do == EHowToDo::CheckSpot || Now.Do == EHowToDo::SetUp ? EVisibility::Collapsed : EVisibility::Visible;
 	TSharedRef<SWidget> Right = SNew(SBox).WidthOverride(SW)
 		[
 			SNew(SVerticalBox)

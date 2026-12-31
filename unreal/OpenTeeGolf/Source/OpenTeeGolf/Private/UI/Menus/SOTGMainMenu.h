@@ -181,6 +181,13 @@ private:
 	float GuideWrap = 0;        // (the steps' words' width, as last laid out)
 	FString GuideThing;         // (what to build from photos, as the player typed it: the last lesson)
 	FString GuideNote;          // (what a step's Copy button did: said under it)
+	// "Set it up for me": the helper connects Claude and Blender (lib/assistantsetup.js). What it last said,
+	// the question asked before it starts, and the steps by hand shown instead
+	void SetupAsk(const TCHAR* What, bool bFresh = false);   // (empty: how it stands; /start, /stop)
+	void SetupPanel(TSharedRef<SVerticalBox> Into);
+	TSharedPtr<class FJsonObject> SetupState;
+	FString SetupSaid;          // (the same, as it came: drawn again only when it changes)
+	bool bSetupConfirm = false, bSetupByHand = false, bSetupAsking = false, bSetupTimer = false;
 	void OpenPhotosGuide(const FString& CourseId);   // (the lesson on building from photos, on that course: the course editor's and builder's buttons)
 	TSharedRef<SWidget> PracticePage();
 	// Saved shots (SOTGMainMenuShots.cpp): the shots saved in rounds (OTGShotRecord.h), each drawn from

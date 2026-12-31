@@ -46,6 +46,7 @@ import { MevoClient, DEFAULT_SETUP, fastWaitOf } from './lib/mevo.js';
 import { FrpController } from './lib/frp.js';
 import { BridgeProcess, BRIDGES } from './lib/bridges.js';
 import { UnrealRound } from './lib/unrealplay.js';
+import { createSetup, fromTheGame } from './lib/assistantsetup.js';
 import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progress as helperProgress, cancelExport, watchParent, cleanStale, findBrowser, exportCourse, exportBusy } from './lib/helper.js';
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
 import { commentaryScript, commentaryColour, commentaryTalk } from './lib/commentary.js';
@@ -893,6 +894,7 @@ const courseMcp = createCourseMcp({
   exportToGame: (id) => startExport(id, HTTP_PORT), exportState: jobState, history: courseHistory, gameDir: GAME_COURSES,
 });
 
+const assistantSetup = createSetup({ root: ROOT, coursesDir: BUILT_DIR, gameDir: GAME_COURSES, log: (m) => console.log(m) });
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = decodeURIComponent(url.pathname);
@@ -966,6 +968,17 @@ const httpServer = http.createServer(async (req, res) => {
     if (p === '/api/helper/queue/retry' && req.method === 'POST') return json(res, retryInQueue(url.searchParams.get('id') || ''));
     if (p === '/api/helper/queue/clear' && req.method === 'POST') return json(res, clearFinished());
     if (p === '/api/helper/quit' && req.method === 'POST' && HELPER) { json(res, { ok: true }); cancelExport(); setTimeout(() => process.exit(0), 100); return; }
+    // ("Set it up for me": Claude and Blender connected - lib/assistantsetup.js. The game's own requests only)
+    if (p.startsWith('/api/helper/setup')) {
+      if (!HELPER || !fromTheGame(req)) return json(res, { error: 'Only the game can do that' }, 403);
+      if (url.searchParams.has('mods')) assistantSetup.setMods(url.searchParams.get('mods'));
+      try {
+        if (p === '/api/helper/setup/start' && req.method === 'POST') assistantSetup.start();
+        else if (p === '/api/helper/setup/stop' && req.method === 'POST') assistantSetup.stop();
+        else if (p !== '/api/helper/setup') return notFound(res);
+        return json(res, await assistantSetup.status({ fresh: url.searchParams.has('fresh') }));
+      } catch (err) { return json(res, { error: err.message }, 400); }
+    }
     // (the caddie's voice: the game's question put into words, heard and spoken - lib/caddie.js)
     if (p === '/api/helper/caddie') {
       initCaddie(process.env.OTG_DATA_DIR || path.join(ROOT, 'data'));   // (the recorded voices are looked for there)
