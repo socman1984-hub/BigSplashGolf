@@ -4,7 +4,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]*']   # (a version's: not voices-1, the commentators' voices)
 
 permissions:
   contents: write
