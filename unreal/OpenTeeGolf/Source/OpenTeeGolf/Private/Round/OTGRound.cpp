@@ -1398,7 +1398,8 @@ void AOTGRound::Tick(float Dt)
 			// behind it along its path, 4.5 m over it (or over where it was hit from) and 4 m to the side it
 			// curves to (OTG.Camera.ChaseSide), so the tracer runs off to the side of the picture, not straight
 			// at the lens over the ball. It keeps to the ball's path all the way down; once the ball's landed it turns
-			// to where the pin shows with it, further back along the path if that's what it takes (SolveFrame). When it
+			// to the pin. One going past the pin: the camera stops short of it, where they'll both show at the end
+			// (PlanFrame), never flying over the pin and coming back for it. When it
 			// sets off, how far back, how high, which side and how fast: the player's (otg::prefs::CameraChoices)
 			// (when's for the long clubs - woods, hybrids, long irons: with a shorter one it goes the moment the ball
 			// starts down. "Never" stays never. A chip: as high as it stood all along, just going up with the ball)
@@ -1446,7 +1447,7 @@ void AOTGRound::Tick(float Dt)
 			if (!Camera.bChasing && bGo)
 			{
 				Camera.bChasing = true;
-				Camera.ChipZ = Camera.CamPos.Z;
+				Camera.ChaseFrom = Camera.CamPos;
 				Camera.CamSpeed = PaceFrom;   // (catching up: a swoop over a second or two)
 			}
 			if (!Camera.bChasing) Camera.CamGoal = Camera.CamPos;   // (staying put, watching it go)
@@ -1456,7 +1457,10 @@ void AOTGRound::Tick(float Dt)
 				// (along the line it was hit on, never back past where it stood)
 				const FVector U = Flat.GetSafeNormal();
 				const FVector At = Camera.ShotFrom + U * FMath::Max(-350.0, Flat.Size() - BackWant * 0.6);
-				Camera.CamGoal = FVector(At.X, At.Y, Camera.ChipZ);
+				Camera.CamGoal = FVector(At.X, At.Y, Camera.ChaseFrom.Z);
+				// (and never past the pin: 6 m short of it)
+				const double Over = FVector::DotProduct(Camera.CamGoal - World(Pin()), U) + 600, Room = FVector::DotProduct(Camera.CamGoal - Camera.ChaseFrom, U);
+				if (bShowPin && Over > 0) Camera.CamGoal -= U * FMath::Min(Over, FMath::Max(0.0, Room));
 				Camera.CamSpeed = FMath::Min(PaceTo, Camera.CamSpeed + float(Dt) * PaceUp);
 			}
 			else if (!Camera.ChaseDir.IsNearlyZero())
@@ -1484,10 +1488,20 @@ void AOTGRound::Tick(float Dt)
 					Up = FMath::Lerp(135.0, UpWant, Back / BackWant);
 				}
 				Up += FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z;
+				const bool bPlan = bShowPin && !RangeMode.Knock;
+				if (bPlan)
+				{
+					Camera.PlanFrame(BackWant, UpWant, SideWant);
+					if (Camera.bFrameFits) Up += (Camera.FrameHeight - Camera.FrameAsk.Y) * Descent;
+				}
 				const FVector Dir = Camera.ChaseDir;
 				const FVector Right = FVector::CrossProduct(FVector::UpVector, Dir);
 				Camera.CamGoal = B - Dir * Back + Right * Camera.ChaseSide + FVector(0, 0, Up);
-				if (bShowPin && !RangeMode.Knock && bLanded) Camera.TurnToPin(B, Dt);
+				if (bPlan && Camera.bFrameFits)
+				{
+					const double Past = FVector::DotProduct(Camera.CamGoal - Camera.FrameRest, Camera.FramePath) + Camera.FrameBack;
+					if (Past > 0) Camera.CamGoal -= Camera.FramePath * Past;
+				}
 				// (closing in, then keeping up - and in time for the landing, however gently it set off)
 				const float PaceMax = FMath::Lerp(PaceTo, FMath::Max(PaceTo, 3.f), float(Descent));
 				Camera.CamSpeed = FMath::Min(PaceMax, Camera.CamSpeed + float(Dt) * (Descent > 0.3 ? FMath::Max(PaceUp, 1.2f) : PaceUp));
@@ -1495,7 +1509,7 @@ void AOTGRound::Tick(float Dt)
 				if (RangeMode.Knock && RangeMode.Knock->Num()) Camera.CamGoal = RangeMode.Knock->ViewFrom;
 			}
 			// (once it's landed, the turn toward the pin, eased in over about a second: till then it's locked on the ball)
-			const double Want = bShowPin && bLanded ? 0.5 : 0.0;
+			const double Want = bShowPin && bLanded && Camera.PinFits() ? 0.5 : 0.0;
 			Camera.PinLean += (Want - Camera.PinLean) * (1.0 - FMath::Exp(-Dt * 3.0));
 			// (where it looks: worked out once the camera has moved this frame - after UpdateCamera, below.
 			// From where it was a frame ago, the turn toward the pin came out a little different each frame
@@ -1511,7 +1525,7 @@ void AOTGRound::Tick(float Dt)
 			else if (!Online.HoldFinish())
 			{
 				// (stopped where it landed: a little longer there, for the camera to get round to the pin)
-				const bool bTurning = Camera.bChasing && otg::prefs::CameraPin() && !bRange && !bMini && Camera.PinLean < 0.4;
+				const bool bTurning = Camera.bChasing && otg::prefs::CameraPin() && !bRange && !bMini && Camera.PinFits() && Camera.PinLean < 0.4;
 				FinishShot();
 				if (bTurning && Phase == EPhase::Resting && !Penalty.bOn && !PendingShot) PhaseTimer += 0.8;
 			}
@@ -1520,16 +1534,16 @@ void AOTGRound::Tick(float Dt)
 	else if (Phase == EPhase::Resting)
 	{
 		PhaseTimer -= Dt;
-		// (the turn to the pin goes on with the ball at rest: many stop where they land)
-		if (Camera.bChasing && !Camera.bBroadcast && !bRange && !bMini && !Replay.bOn && !Penalty.bOn && !RangeMode.Knock && BallMesh && otg::prefs::CameraPin())
+		if (Penalty.bOn && Penalty.LookIn > 0 && (Penalty.LookIn -= Dt) <= 0) LookAtPenalty(Penalty.Picked);
+		if (PhaseTimer <= 0) { if (bAutoPuttDue) AutoPutt(); else if (bRange || RangeMode.Game) RangeMode.NewBall(); else if (!Turns.RoundAfterShot()) NextShot(); }
+		// (the turn to the pin goes on with the ball at rest: many stop where they land. Not once the next shot's
+		// set up, just above: that has its own view)
+		else if (Camera.bChasing && !Camera.bBroadcast && !bRange && !bMini && !Replay.bOn && !Penalty.bOn && !RangeMode.Knock && BallMesh && otg::prefs::CameraPin() && Camera.PinFits())
 		{
 			FlightLookBall = BallMesh->GetComponentLocation();
-			Camera.TurnToPin(FlightLookBall, Dt);
 			Camera.PinLean += (0.5 - Camera.PinLean) * (1.0 - FMath::Exp(-Dt * 3.0));
 			bFlightLookDue = true;
 		}
-		if (Penalty.bOn && Penalty.LookIn > 0 && (Penalty.LookIn -= Dt) <= 0) LookAtPenalty(Penalty.Picked);
-		if (PhaseTimer <= 0) { if (bAutoPuttDue) AutoPutt(); else if (bRange || RangeMode.Game) RangeMode.NewBall(); else if (!Turns.RoundAfterShot()) NextShot(); }
 	}
 	else if (Phase == EPhase::Between)
 	{
@@ -1582,6 +1596,7 @@ void AOTGRound::Tick(float Dt)
 	const bool bFlyover = Flyover.bOn && Flyover.Tick(bHeld || bPaused ? 0.f : Dt);
 	if (!Camera.bFreeView && !bFlyover) Camera.UpdateCamera(Dt);
 	HoleVote.Tick(Dt);
+	if (Phase == EPhase::Ready) bFlightLookDue = false;   // (the next shot's set up: its view, not the last ball's)
 	if (bFlightLookDue && !Camera.bFreeView)
 	{
 		// (a full shot in flight: the look, from where the camera is now - see the flight above)
@@ -1609,11 +1624,14 @@ void AOTGRound::Tick(float Dt)
 			const double H = FVector(D.X, D.Y, 0).Size(), Hp = FVector(Tp.X, Tp.Y, 0).Size();
 			const double HalfV = Camera.HalfViewV();
 			const double Yaw = FMath::Acos(FMath::Clamp(FVector::DotProduct(FVector(D.X, D.Y, 0).GetSafeNormal(), FVector(Tp.X, Tp.Y, 0).GetSafeNormal()), -1.0, 1.0));
-			if (H > 1 && Hp > 1 && Yaw < FMath::DegreesToRadians(35.0))
+			if (H > 1 && Hp > 1 && Yaw < FMath::DegreesToRadians(38.0))
 			{
-				const double MaxPitch = FMath::Atan2(Tp.Z, Hp) + HalfV - FMath::DegreesToRadians(3.0);
-				if (FMath::Atan2(D.Z, H) > MaxPitch)
-					Look = Eye + FVector(D.X, D.Y, H * FMath::Tan(MaxPitch)).GetSafeNormal() * D.Size();
+				// (let go of bit by bit as the pin goes off to the side: all at once, the view jumped)
+				const double MaxPitch = FMath::Atan2(Tp.Z, Hp) + HalfV - FMath::DegreesToRadians(3.0) + UE_DOUBLE_HALF_PI * FMath::SmoothStep(FMath::DegreesToRadians(18.0), FMath::DegreesToRadians(38.0), Yaw);
+				// (nor so far down that the ball goes out of the top)
+				const double Highest = FMath::Max(MaxPitch, FMath::DegreesToRadians((B - Eye).Rotation().Pitch) - HalfV + FMath::DegreesToRadians(4.0));
+				if (FMath::Atan2(D.Z, H) > Highest)
+					Look = Eye + FVector(D.X, D.Y, H * FMath::Tan(FMath::Min(Highest, 1.5))).GetSafeNormal() * D.Size();
 			}
 		}
 		Look = Camera.bStand ? Camera.StandLook(B, Dt) : Camera.EaseLook(Look);
@@ -1636,7 +1654,7 @@ void AOTGRound::Tick(float Dt)
 		auto In = [&](const FVector& V) { return V.X > 0 ? FVector2D(V.Y / V.X / Tx, V.Z / V.X / Ty) : FVector2D(9, 9); };
 		const FVector2D Bi = In(L), Pi2 = In(Lp);
 		const bool bDown = Res.hasCarryPoint && AnimT >= Res.carryPoint.t;
-		UE_LOG(LogOTGRound, Display, TEXT("CamView t=%.2f %s ball %.2f %.2f pin %.2f %.2f frame %.2f dist %.0f"), AnimT, bDown ? TEXT("down") : TEXT("air"), Bi.X, Bi.Y, Pi2.X, Pi2.Y, Camera.FrameK, L.Size() / 100);
+		UE_LOG(LogOTGRound, Display, TEXT("CamView t=%.2f %s ball %.2f %.2f pin %.2f %.2f frame %.2f dist %.0f"), AnimT, bDown ? TEXT("down") : TEXT("air"), Bi.X, Bi.Y, Pi2.X, Pi2.Y, Camera.PinLean, L.Size() / 100);
 		UE_LOG(LogOTGRound, Display, TEXT("CamLog t=%.3f dt=%.4f ball %.3f %.3f deg cam %.0f %.0f %.0f side %.0f chasing %d"), AnimT, Dt,
 			FMath::RadiansToDegrees(FMath::Atan2(L.Y, L.X)), FMath::RadiansToDegrees(FMath::Atan2(L.Z, L.X)), Camera.CamPos.X, Camera.CamPos.Y, Camera.CamPos.Z, Camera.ChaseSide, Camera.bChasing ? 1 : 0);
 	}
