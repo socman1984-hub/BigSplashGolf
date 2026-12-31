@@ -18,7 +18,7 @@ Big Splash Golf is open source: you can use, study, change and share it. It has 
 * **The course helper and web version** (everything else) are under the **GNU GPL v3** (see
   [LICENSE](LICENSE)). Any version you share must stay open source under the same license.
 
-**Website:** https://bigsplashgolf.com/ · **Discord:** https://discord.gg/YNsyWkCayd
+**Website:** https://bigsplashgolf.com/ · **Discord:** https://discord.gg/YNsyWkCayd · **Facebook group:** https://www.facebook.com/groups/bigsplashgolf
 
 ## Download and play (Windows)
 
