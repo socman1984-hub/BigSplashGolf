@@ -69,7 +69,7 @@ namespace
 	}
 }
 
-void AOTGRound::OnShot(const FOTGShot& Shot)
+void AOTGRound::OnShot(const FOTGShot& Read)
 {
 	if (bPaused)
 	{
@@ -106,7 +106,7 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 	// from where it stops (rather than losing it)
 	if (Phase == EPhase::Flying || Phase == EPhase::Resting)
 	{
-		PendingShot = Shot;
+		PendingShot = Read;
 		if (Phase == EPhase::Flying) AnimT = 1e9;
 		else PhaseTimer = 0;
 		HudView.Toast(TEXT("New shot: skipping to where the last ball stopped"));
@@ -118,6 +118,10 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		return;
 	}
 	bMovingOnTee = bClearView = false;
+	// (hit with a foam ball: what a real one would have done, from here on)
+	LastBall = BallAdjust(Read);
+	const FOTGShot Shot = otg::practiceball::AsReal(Read, LastBall);
+	if (LastBall.Any()) UE_LOG(LogOTGRound, Display, TEXT("Ball you're hitting: %s (read as %s)"), *otg::practiceball::Says(LastBall), *OTGShotLine(Read));
 	LastShot = Shot;
 	// (the lie, and the club in hand: a long one loses more from a bad lie)
 	const otg::LieEffect Fx = otg::LieEffectFor(Lie, LieVla(ClubIndex(Club)));
@@ -133,6 +137,11 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 	Play.backSpin = Shot.BackSpin * Fx.spin * St.spin;
 	Play.sideSpin = (Shot.SideSpin + St.sideSpinRpm) * Fx.spin;
 	StanceNote = StanceLine(LastStance, St);
+	if (LastBall.Any() && !bBallSaid)
+	{
+		bBallSaid = true;
+		StanceNote += FString(StanceNote.IsEmpty() ? TEXT("") : TEXT("\n")) + TEXT("Played as a real ball: ") + otg::practiceball::Says(LastBall);
+	}
 	if (LastStance.uphillDeg != 0 || LastStance.aboveDeg != 0)
 		UE_LOG(LogOTGRound, Display, TEXT("Sloped lie: %+.1f uphill, ball %+.1f above the feet (%s-handed): launch %+.1f, direction %+.1f, spin x%.2f, side spin %+.0f"), LastStance.uphillDeg, LastStance.aboveDeg,
 			HitterLeftHanded() ? TEXT("left") : TEXT("right"), St.vlaDeg, St.hlaDeg, St.spin, St.sideSpinRpm);
@@ -269,16 +278,17 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	Commentary.ShotStruck();   // (where it will finish is known already: its lines made while it flies)
 }
 
-void AOTGRound::OnShotUpdate(const FOTGShot& Shot)
+void AOTGRound::OnShotUpdate(const FOTGShot& Read)
 {
 	// (the early result is still waiting to be played: play this one instead)
-	if (PendingShot && PendingShot->bEarly && PendingShot->ShotNumber == Shot.ShotNumber)
+	if (PendingShot && PendingShot->bEarly && PendingShot->ShotNumber == Read.ShotNumber)
 	{
-		PendingShot = Shot;
+		PendingShot = Read;
 		return;
 	}
 	// (the early result wasn't played - it came while the game wasn't ready, say): this one is the shot
-	if (!bHasRes || !LastShot.bEarly || LastShot.ShotNumber != Shot.ShotNumber) return OnShot(Shot);
+	if (!bHasRes || !LastShot.bEarly || LastShot.ShotNumber != Read.ShotNumber) return OnShot(Read);
+	const FOTGShot Shot = otg::practiceball::AsReal(Read, LastBall);   // (the same ball as its early result)
 	LastShot = Shot;
 	if (Phase != EPhase::Flying)
 	{

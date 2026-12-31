@@ -784,6 +784,14 @@ double AOTGRound::BoostFactor() const
 	return 1 + FMath::Clamp(Pct, 0.0, 25.0) / 100;
 }
 
+// The ball they're really hitting (Settings > Ball you're hitting). Online, what this computer announced and the
+// others accepted, as with club boost
+otg::practiceball::FAdjust AOTGRound::BallAdjust(const FOTGShot& Read) const
+{
+	if (Read.Source == TEXT("test") || bMini || Putting()) return otg::practiceball::FAdjust();
+	return Online.bOn ? Online.HitBall : otg::practiceball::Now();
+}
+
 void AOTGRound::Mulligan()
 {
 	if (bRange && Calib.Counting()) return Calib.TakeBack();

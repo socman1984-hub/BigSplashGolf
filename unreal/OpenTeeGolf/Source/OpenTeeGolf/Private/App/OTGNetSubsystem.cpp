@@ -40,6 +40,19 @@ namespace
 	constexpr double ModPatience = 45;   // (seconds with nothing from the host: the round goes on without their mods)
 	FCriticalSection ModFolders;         // (one task at a time in the folders for the hosts' mods)
 
+	// (what a player's foam ball adds: percent)
+	void WriteBall(const TSharedRef<FJsonObject>& O, const otg::practiceball::FAdjust& A)
+	{
+		O->SetNumberField(TEXT("ballSpeed"), A.SpeedPct);
+		O->SetNumberField(TEXT("ballSpin"), A.SpinPct);
+	}
+	otg::practiceball::FAdjust ReadBall(const TSharedPtr<FJsonObject>& O)
+	{
+		double Speed = 0, Spin = 0;
+		O->TryGetNumberField(TEXT("ballSpeed"), Speed);
+		O->TryGetNumberField(TEXT("ballSpin"), Spin);
+		return otg::practiceball::Safe(Speed, Spin);
+	}
 	FString GameVersion() { return GetDefault<UGeneralProjectSettings>()->ProjectVersion; }
 	ISocketSubsystem* Sockets() { return ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM); }
 
@@ -175,6 +188,7 @@ bool UOTGNetSubsystem::Host(const FOTGRoundSetup& InSetup, bool bInTogether, con
 	P.Id = LocalPlayerId; P.Name = Me.Name; P.Colour = Me.Colour; P.Handicap = Me.Handicap; P.bLeftHanded = Me.bLeftHanded; P.Tee = Me.Tee; P.ProfileId = Me.Id;
 	P.Course = TEXT("ready"); P.Progress = 1; P.bHost = true;
 	P.Boost = otg::prefs::ClubBoost();
+	P.Ball = otg::practiceball::Now();
 	PlayerList.Add(P);
 	bManifestReady = false;
 	Files.Reset();
@@ -347,6 +361,7 @@ void UOTGNetSubsystem::Connected(FSocket* S, const FString& Why)
 	Hello->SetBoolField(TEXT("left"), Me.bLeftHanded);
 	Hello->SetStringField(TEXT("tee"), Me.Tee);
 	Hello->SetNumberField(TEXT("boost"), otg::prefs::ClubBoost());
+	WriteBall(Hello, otg::practiceball::Now());
 	Send(Host, Hello);
 	StatusLine = TEXT("Connected: waiting for the host");
 	Changed();
@@ -704,8 +719,9 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 			double Boost = 0;
 			M->TryGetNumberField(TEXT("boost"), Boost);
 			Pl.Boost = FMath::IsFinite(Boost) ? float(FMath::Clamp(Boost, 0.0, 25.0)) : 0.f;
-			// (someone new with club boost: everyone else asked again)
-			if (Pl.Boost > 0) for (FOTGNetPlayer& X : PlayerList) X.bBoostOk = false;
+			Pl.Ball = ReadBall(M);
+			// (someone new with club boost or a foam ball: everyone else asked again)
+			if (Pl.Helped()) for (FOTGNetPlayer& X : PlayerList) X.bBoostOk = false;
 			// (a colour someone already has: the first nobody has, so every ball and tracer is told apart)
 			auto Taken = [&](const FLinearColor& C) { return PlayerList.ContainsByPredicate([&](const FOTGNetPlayer& X) { return X.Colour.Equals(C, 0.08f); }); };
 			if (Taken(Pl.Colour))
@@ -865,6 +881,7 @@ TSharedRef<FJsonObject> UOTGNetSubsystem::PlayersJson() const
 		O->SetBoolField(TEXT("on"), P.bConnected);
 		O->SetBoolField(TEXT("host"), P.bHost);
 		O->SetNumberField(TEXT("boost"), P.Boost);
+		WriteBall(O, P.Ball);
 		O->SetBoolField(TEXT("boostOk"), P.bBoostOk);
 		O->SetStringField(TEXT("team"), P.Team);
 		O->SetStringField(TEXT("mods"), P.Mods);
@@ -899,6 +916,7 @@ void UOTGNetSubsystem::ReadPlayers(const TSharedPtr<FJsonObject>& M)
 		double Boost = 0;
 		O->TryGetNumberField(TEXT("boost"), Boost);
 		P.Boost = float(Boost);
+		P.Ball = ReadBall(O);
 		O->TryGetBoolField(TEXT("boostOk"), P.bBoostOk);
 		double Got = 0;
 		O->TryGetStringField(TEXT("mods"), P.Mods);
@@ -995,16 +1013,24 @@ bool UOTGNetSubsystem::CanStart(FString& Why) const
 		N++;
 		if (P.Course != TEXT("ready")) { Why = FString::Printf(TEXT("Waiting for %s to get the course"), *P.Name); return false; }
 		if (P.Mods == TEXT("getting") || P.Mods == TEXT("choosing")) { Why = FString::Printf(TEXT("Waiting for %s to get your mods"), *P.Name); return false; }
-		const bool bOthersBoosted = PlayerList.ContainsByPredicate([&](const FOTGNetPlayer& X) { return X.bConnected && X.Id != P.Id && X.Boost > 0; });
-		if (bOthersBoosted && !P.bBoostOk) { Why = FString::Printf(TEXT("Waiting for %s to accept club boost"), *P.Name); return false; }
+		const bool bOthersBoosted = PlayerList.ContainsByPredicate([&](const FOTGNetPlayer& X) { return X.bConnected && X.Id != P.Id && X.Helped(); });
+		if (bOthersBoosted && !P.bBoostOk) { Why = FString::Printf(TEXT("Waiting for %s to accept the others' ball speed"), *P.Name); return false; }
 	}
 	if (N < 2) { Why = TEXT("Waiting for someone to join"); return false; }
 	return true;
 }
 
+FString FOTGNetPlayer::HelpLine() const
+{
+	TArray<FString> L;
+	if (Boost > 0) L.Add(FString::Printf(TEXT("club boost +%d%%"), FMath::RoundToInt(Boost)));
+	if (Ball.Any()) L.Add(TEXT("foam ball: ") + otg::practiceball::Says(Ball));
+	return FString::Join(L, TEXT("  ·  "));
+}
+
 TArray<FOTGNetPlayer> UOTGNetSubsystem::Boosted() const
 {
-	return PlayerList.FilterByPredicate([&](const FOTGNetPlayer& P) { return P.bConnected && P.Id != LocalPlayerId && P.Boost > 0; });
+	return PlayerList.FilterByPredicate([&](const FOTGNetPlayer& P) { return P.bConnected && P.Id != LocalPlayerId && P.Helped(); });
 }
 
 bool UOTGNetSubsystem::NeedsBoostChoice() const
@@ -1025,14 +1051,14 @@ void UOTGNetSubsystem::ChooseBoost(bool bAccept)
 		Changed();
 		return;
 	}
-	if (!IsHost()) return Leave(TEXT("You didn't accept club boost, so you've left the game."));
+	if (!IsHost()) return Leave(TEXT("You didn't accept the added ball speed, so you've left the game."));
 	// (the host turned it down: the boosted players are sent away)
 	for (TUniquePtr<FPeer>& P : Peers)
 	{
 		const FOTGNetPlayer* Pl = Player(P->Player);
-		if (!Pl || Pl->Boost <= 0) continue;
+		if (!Pl || !Pl->Helped()) continue;
 		TSharedRef<FJsonObject> R = Msg(TEXT("refuse"));
-		R->SetStringField(TEXT("why"), FString::Printf(TEXT("%s didn't accept club boost. Turn Club boost off in Settings to join their game."), *Me.Name));
+		R->SetStringField(TEXT("why"), FString::Printf(TEXT("%s didn't accept your added ball speed. In Settings, turn Club boost off and set Ball you're hitting to a real ball to join their game."), *Me.Name));
 		Send(*P, R);
 		P->bCloseWhenSent = true;
 		DropPeer(*P, TEXT("club boost turned down"));

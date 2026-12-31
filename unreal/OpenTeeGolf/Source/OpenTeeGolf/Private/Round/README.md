@@ -181,3 +181,7 @@ than the one before it. Wedges by their loft are codes of their own (L46 to L64)
 range, SOTGMainMenuCalibrate.cpp its card and a new player's offer. The caddie's bag starts from them, and
 `AOTGRound::CarryYdOf` is how far the player hits a club. Try it with -calibrate=PW,I7,DR -calibrateshots=3
 -calibratetest (test shots till it's over, photographed), and -calibrateoffer in the menu.
+
+A foam ball (Settings > Ball you're hitting, `otg::practiceball` in App/OTGPracticeBall.h) is turned into a real one
+in `AOTGRound::OnShot`, before anything else sees the shot, so the shot data, History and these distances are all a real
+ball's. `BallAdjust` leaves out putts and shots with the source "test". -ballhit=foam sets it for a test run.

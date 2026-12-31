@@ -8,6 +8,7 @@
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGMonitor.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGPracticeBall.h"
 #include "App/OTGQuality.h"
 #include "App/OTGVideoMemory.h"
 #include "App/OTGKeys.h"
@@ -384,6 +385,35 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 						[](const FString& V) { return V == TEXT("0") ? FString(TEXT("Off")) : FString::Printf(TEXT("+%s%% ball speed"), *V); },
 						[this](const FString& V) { otg::prefs::SetClubBoost(FCString::Atof(*V)); Rebuild(); }, 14)
 				]));
+			// the ball they really hit: a foam one's numbers turned into a real ball's (otg::practiceball)
+			{
+				using namespace otg::practiceball;
+				auto Locked = [bOnline](const TSharedRef<SWidget>& W) { return SetDrop(SNew(SBox).IsEnabled(!bOnline)[W]); };
+				C.Add(TEXT("Ball you're hitting"), bOnline
+						? FString(TEXT("Can't be changed while you're in an online game: leave it first."))
+						: FString(TEXT("Hitting foam balls at home? They leave the club much slower than a real ball. The game turns what your launch monitor reads into what a real ball would have done. Foam balls differ a lot, so if your distances look wrong, choose My own numbers. Putts are played as read: use a real ball for those. Online, the others are asked to accept it.")),
+					Locked(Dropdown({ TEXT("real"), TEXT("foam"), TEXT("own") }, Kind(),
+						[](const FString& V) { return V == TEXT("foam") ? FString::Printf(TEXT("Foam ball (%s)"), *Says(Safe(FoamSpeedPct, FoamSpinPct))) : V == TEXT("own") ? FString(TEXT("My own numbers")) : FString(TEXT("Real ball")); },
+						[this](const FString& V) {
+							// (their own numbers start from the foam ball's)
+							if (V == TEXT("own") && !Own().Any()) SetOwn(Safe(FoamSpeedPct, FoamSpinPct));
+							SetKind(V); Rebuild();
+						}, 14)));
+				if (Kind() == TEXT("own"))
+				{
+					TArray<FString> Speeds2, Spins;
+					for (int32 i = 0; i <= int32(MaxSpeedPct); i += 5) Speeds2.Add(FString::FromInt(i));
+					for (int32 i = int32(MinSpinPct); i <= int32(MaxSpinPct); i += 10) Spins.Add(FString::FromInt(i));
+					auto Pct = [](const FString& V) { const int32 N = FCString::Atoi(*V); return N ? FString::Printf(TEXT("%+d%%"), N) : FString(TEXT("As read")); };
+					const FString SpeedCur = FString::FromInt(FMath::RoundToInt(Own().SpeedPct)), SpinCur = FString::FromInt(FMath::RoundToInt(Own().SpinPct));
+					C.Add(TEXT("Ball speed to add"), TEXT("Hit the same club with your foam ball and with a real one. If the foam ball reads 80 mph and the real one 112, that's +40%."),
+						Locked(Dropdown(Speeds2, Speeds2.Contains(SpeedCur) ? SpeedCur : FString(TEXT("0")), Pct,
+							[this](const FString& V) { FAdjust A = Own(); A.SpeedPct = FCString::Atof(*V); SetOwn(A); Rebuild(); }, 14)));
+					C.Add(TEXT("Spin to add"), TEXT("The same for spin. Use a minus if your foam ball reads more spin than a real one."),
+						Locked(Dropdown(Spins, Spins.Contains(SpinCur) ? SpinCur : FString(TEXT("0")), Pct,
+							[this](const FString& V) { FAdjust A = Own(); A.SpinPct = FCString::Atof(*V); SetOwn(A); Rebuild(); }, 14)));
+				}
+			}
 			// a drop from a bad lie (the U key): the Rules' stroke, or none
 			C.Add(TEXT("Taking a drop"), TEXT("Stuck in the trees or a bush? Press the Take a drop key (U unless you changed it), or use the round's menu. The ball goes to the nearest spot with a clear shot, no nearer the hole. Not in online games yet."),
 				SetDrop(Dropdown({ TEXT("stroke"), TEXT("free") }, otg::prefs::FreeDrops() ? TEXT("free") : TEXT("stroke"),

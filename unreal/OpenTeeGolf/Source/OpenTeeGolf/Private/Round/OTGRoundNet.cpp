@@ -86,6 +86,7 @@ bool FOTGRoundNet::Begin(FOTGRoundSetup& Setup, TArray<FOTGGamePlayer>& Players)
 	bTogether = N->Together();
 	bHost = N->IsHost();
 	Boost = N->Player(N->LocalId()) ? N->Player(N->LocalId())->Boost : 0;
+	HitBall = N->Player(N->LocalId()) ? N->Player(N->LocalId())->Ball : otg::practiceball::FAdjust();
 	bAnyBoost = N->Players().ContainsByPredicate([](const FOTGNetPlayer& P) { return P.bConnected && P.Boost > 0; });
 	Players.Reset();
 	NetIds.Reset();

@@ -281,7 +281,7 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 			FString Name = P.Name;
 			if (P.bHost) Name += TEXT("  (host)");
 			if (P.Id == N->LocalId()) Name += TEXT("  (you)");
-			if (P.Boost > 0) Name += FString::Printf(TEXT("  ·  club boost +%d%%"), FMath::RoundToInt(P.Boost));
+			if (P.Helped()) Name += TEXT("  ·  ") + P.HelpLine();
 			Rows->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
 			[
 				SNew(SBorder).BorderImage(InsetBrush()).Padding(FMargin(14, 10))
@@ -615,15 +615,15 @@ TSharedRef<SWidget> SOTGMainMenu::BoostChoiceWindow()
 			SNew(SBox).WidthOverride(760)
 			[
 				Card(SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Club boost"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Added ball speed"), 11, Gold)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 					[
 						SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text_Lambda([this]() {
 							UOTGNetSubsystem* X = Net();
 							if (!X) return FText::GetEmpty();
 							TArray<FString> Who;
-							for (const FOTGNetPlayer& P : X->Boosted()) Who.Add(FString::Printf(TEXT("%s (+%d%% ball speed)"), *P.Name, FMath::RoundToInt(P.Boost)));
-							return FText::FromString(FString::Join(Who, TEXT(", ")) + (Who.Num() == 1 ? TEXT(" has club boost on") : TEXT(" have club boost on")));
+							for (const FOTGNetPlayer& P : X->Boosted()) Who.Add(FString::Printf(TEXT("%s (%s)"), *P.Name, *P.HelpLine()));
+							return FText::FromString(FString::Join(Who, TEXT(", ")) + (Who.Num() == 1 ? TEXT(" has help with their shots") : TEXT(" have help with their shots")));
 						})
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
@@ -632,8 +632,8 @@ TSharedRef<SWidget> SOTGMainMenu::BoostChoiceWindow()
 							UOTGNetSubsystem* X = Net();
 							const bool bHost = X && X->IsHost();
 							return FText::FromString(bHost
-								? FString(TEXT("Their shots get that much more ball speed (all but putts), so they hit every club farther. Accept to play with it, or turn it down: they're sent out of your game. The round is marked \"club boost on\" in History."))
-								: FString(TEXT("Their shots get that much more ball speed (all but putts), so they hit every club farther. Accept to play with it, or turn it down and leave the game. The round is marked \"club boost on\" in History.")));
+								? FString(TEXT("Club boost makes every club go farther. A foam ball comes off the club slower, so the game turns it into a real ball's shot. Putts aren't changed by either. Accept to play with it, or turn it down: they're sent out of your game. With club boost, the round is marked \"club boost on\" in History."))
+								: FString(TEXT("Club boost makes every club go farther. A foam ball comes off the club slower, so the game turns it into a real ball's shot. Putts aren't changed by either. Accept to play with it, or turn it down and leave the game. With club boost, the round is marked \"club boost on\" in History.")));
 						})
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)

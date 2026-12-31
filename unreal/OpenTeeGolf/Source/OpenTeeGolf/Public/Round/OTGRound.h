@@ -20,6 +20,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "LaunchMonitor/OTGLaunchMonitorTypes.h"
+#include "App/OTGPracticeBall.h"
 #include "Round/OTGPlayers.h"
 #include "Round/OTGWeather.h"
 #include "Round/OTGRange.h"
@@ -95,6 +96,7 @@ public:
 	void ToggleScorecard();
 	void Mulligan();
 	double Stimp() const;              // (the greens' speed played: the settings', or the course's - OTGRoundInput.cpp)
+	otg::practiceball::FAdjust BallAdjust(const FOTGShot& Read) const;   // (Settings > Ball you're hitting: none for a putt, or a shot no launch monitor sent)
 	double BoostFactor() const;        // (Settings > Club boost on this shot's ball speed: 1 when off, putting, or in the putt-putt)
 	void DropUnplayable();             // (an unplayable lie: +1 stroke - or none, otg::prefs::FreeDrops - and a drop with a shot from it - OTGRoundInput.cpp)
 	bool CanDrop() const { return !bRange && !bMini && !Replay.bWatch && !Online.bOn && Phase == EPhase::Ready && Lie != otg::Surface::Green && !CanMoveOnTee(); }
@@ -231,9 +233,9 @@ public:
 
 	// ---- the round's menu (OTGRoundMenu.cpp): the hole, settings, the launch monitor
 	void ShowMenu(int32 Tab = -1);     // (shown or built again on that tab: 0 the round, 1 settings, 2 the launch monitor; -1 the one it was on)
+	void ScrollMenu(float To);         // (testing: OTG.Round.MenuScroll)
 	void SkipHole();                   // (on to the next hole, this one left unscored - online: once everyone says yes)
 	void GoToHole(int32 Number);       // (that hole, 1 the first - online: once everyone says yes)
-	void ScrollMenu(float To);         // (testing: OTG.Round.MenuScroll)
 	void GoToHoleNow(int32 Index);     // (everyone's agreed: there now)
 	void FinishHole();                 // (this player's hole finished for them: the strokes it would likely take, and a penalty stroke)
 	int32 FinishScore(int32* ToHoleOut = nullptr) const;
@@ -551,6 +553,8 @@ private:
 	// from where the ball was onto the corrected path)
 	otg::ShotOptions LastOpts;
 	double LastFxSpeed = 1, LastFxSpin = 1, LastBoost = 1;
+	otg::practiceball::FAdjust LastBall;
+	bool bBallSaid = false;        // (the round's first shot with a foam ball says what it adds)
 	otg::StanceSlope LastStance;   // (the slope the last shot was struck from: OnShotUpdate plays it again)
 	otg::StanceSlope StanceShown;  // (the slope the line under the lie was last drawn for: Tick)
 	FString StanceNote;            // (what it did, in words, for the shot's toast: StartShot)

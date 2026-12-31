@@ -31,6 +31,7 @@
 
 #include "CoreMinimal.h"
 #include "Round/OTGCalibration.h"
+#include "App/OTGPracticeBall.h"
 #include "Round/OTGPlayers.h"
 #include "Round/OTGWeather.h"
 #include "Round/OTGRange.h"
@@ -630,6 +631,7 @@ struct FOTGRoundNet
 	bool bWaiting = false;                  // (everyone at once: holed out, the others still playing)
 	int32 ShotSeed = 0;
 	double Boost = 0;                       // (this computer's club boost, percent, as the others accepted it)
+	otg::practiceball::FAdjust HitBall;      // (what their practice ball adds, as the others accepted it)
 	bool bAnyBoost = false;                 // (anyone in the game has club boost on: the round is marked boosted)
 
 private:

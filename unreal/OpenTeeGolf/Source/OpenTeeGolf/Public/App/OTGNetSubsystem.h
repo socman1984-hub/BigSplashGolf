@@ -32,6 +32,7 @@
 #include "Containers/Ticker.h"
 #include "Async/Future.h"
 #include "Misc/SecureHash.h"
+#include "App/OTGPracticeBall.h"
 #include "Round/OTGPlayers.h"
 #include "App/OTGCourseSync.h"   // (Private/App: this module's own)
 #include "App/OTGModPack.h"
@@ -55,7 +56,10 @@ struct FOTGNetPlayer
 	bool bConnected = true;
 	bool bHost = false;
 	float Boost = 0;          // (their club boost, percent: 0 off)
-	bool bBoostOk = false;    // (they've accepted the others' club boost)
+	otg::practiceball::FAdjust Ball;   // (what the ball they're hitting adds to their shots: a foam one)
+	bool bBoostOk = false;    // (they've accepted the others' club boost and foam balls)
+	bool Helped() const { return Boost > 0 || Ball.Any(); }
+	FString HelpLine() const; // ("club boost +10%  ·  foam ball: +40% ball speed"; empty: neither)
 	FString Mods;             // (the host's mods: getting, choosing, has, some, without; empty: there are none)
 	float ModsProgress = 0;
 };
@@ -138,7 +142,7 @@ public:
 
 	// ---- club boost: someone else has it on and this computer hasn't accepted it yet
 	bool NeedsBoostChoice() const;
-	TArray<FOTGNetPlayer> Boosted() const;   // (the others in the game with club boost on)
+	TArray<FOTGNetPlayer> Boosted() const;   // (the others in the game with club boost on, or hitting a foam ball)
 	void ChooseBoost(bool bAccept);          // (turned down: a player leaves; the host sends the boosted players away)
 
 	// ---- a scramble's teams: everyone picks their own, and the host anyone's (before the round starts)
