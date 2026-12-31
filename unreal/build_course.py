@@ -2424,6 +2424,9 @@ return d*d*(3.-2.*d);
         lo = op(unreal.MaterialExpressionSubtract, const(0.5 - 0.25 / 6.0, -1000, 5600),
                 op(unreal.MaterialExpressionMultiply, patchy(patches, BANK_SOFT[0], BANK_SOFT[1], -1300, 5700),
                    op(unreal.MaterialExpressionMultiply, const(BANK_M / 6.0, -1150, 5750), wl("Bank_Width", -1250, 5780), -1100, 5750), -1000, 5700), -900, 5600)
+        # (never as far out as where the water's distance field ends, 3 m from the shore: it is 0 all over the
+        # course past there, and a sandy edge's width took this below it - veins of sand on every fairway and tee)
+        lo = op(unreal.MaterialExpressionMax, lo, const(0.02, -900, 5650), -850, 5620)
         bank = E(unreal.MaterialExpressionSmoothStep, -800, 5600)
         mel.connect_material_expressions(lo, "", bank, "Min")
         mel.connect_material_expressions(const(0.5, -900, 5700), "", bank, "Max")
