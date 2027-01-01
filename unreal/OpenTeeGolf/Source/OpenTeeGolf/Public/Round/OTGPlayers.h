@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "Physics/OTGBallPhysics.h"
+#include "Round/OTGGhost.h"
 #include "OTGPlayers.generated.h"
 
 USTRUCT()
@@ -90,6 +91,8 @@ struct FOTGRoundSetup
 	// Transient. Keep the selected history alive across the menu-to-course transition.
 	TSharedPtr<const struct FOTGHistoryRound> DrillRound;
 	TArray<int32> DrillShots;
+	// Session-only selection. An unfinished round snapshots it separately.
+	otg::ghost::FPick Opponent;
 };
 
 struct OPENTEEGOLF_API FOTGPlayers

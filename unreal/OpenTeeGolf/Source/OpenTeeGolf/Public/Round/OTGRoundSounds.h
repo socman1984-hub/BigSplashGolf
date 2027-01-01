@@ -25,6 +25,7 @@ struct FOTGRoundSounds
 	void Tick(float Dt);                                        // (the birds, and the clips that are over put away)
 	void Stop();                                                // (as the round ends)
 	void AddReferencedObjects(FReferenceCollector& Collector);
+	void CartNoise(const FVector& At, double Speed, bool Rattle=false, bool Cutout=false);
 	void Test();                                                // (OTG.Sound.Test: every one in turn)
 
 private:

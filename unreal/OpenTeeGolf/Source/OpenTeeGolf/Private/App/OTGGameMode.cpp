@@ -278,7 +278,7 @@ void AOTGPlayerController::SetupInputComponent()
 	// fly the camera: the round's keys wait, but for the few that work there too)
 	auto Bind = [this](const FKey& Key, TFunction<void(AOTGRound*)> Fn, bool bInFreeView = false) {
 		FInputKeyBinding B(FInputChord(Key), IE_Pressed);
-		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, Fn, bInFreeView]() { if (AOTGRound* R = Round(); R && !R->IsHeld() && (bInFreeView || !R->IsFreeView())) Fn(R); });
+		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, Fn, bInFreeView]() { if (AOTGRound* R = Round(); R && !R->IsHeld() && !R->IsDriving() && (bInFreeView || !R->IsFreeView())) Fn(R); });
 		InputComponent->KeyBindings.Add(B);
 	};
 	auto Action = [&](const TCHAR* Id, TFunction<void(AOTGRound*)> Fn) {
@@ -300,6 +300,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("swing"), [](AOTGRound* R) { R->SwingKey(); });
 	Action(TEXT("continue"), [](AOTGRound* R) { R->Continue(); });
 	Action(TEXT("scorecard"), [](AOTGRound* R) { R->ToggleScorecard(); });
+	Action(TEXT("ghost"), [](AOTGRound* R) { R->ToggleGhost(); });
 	Action(TEXT("mulligan"), [](AOTGRound* R) { R->Mulligan(); });
 	Action(TEXT("replay"), [](AOTGRound* R) { R->ReplayLast(); });
 	Action(TEXT("save_shot"), [](AOTGRound* R) { R->SaveLastShot(); });
@@ -326,6 +327,7 @@ void AOTGPlayerController::SetupInputComponent()
 	HeldAimRight = Held(TEXT("aim_right"));
 	HeldFast = Held(TEXT("aim_fast"));
 	HeldTalk = Held(TEXT("caddie_talk"));
+	HeldCart = Held(TEXT("cart"));
 	// a click on the ground aims there - or, with the course designer open on its trees, picks or
 	// adds a tree or rock there (in the free view too)
 	Bind(EKeys::LeftMouseButton, [this](AOTGRound* R) {
@@ -342,7 +344,7 @@ void AOTGPlayerController::SetupInputComponent()
 	auto Wheel = [this](const FKey& Key, int32 Dir) {
 		FInputKeyBinding B(FInputChord(Key), IE_Pressed);
 		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, Dir]() {
-			if (AOTGRound* R = Round(); R && !R->IsHeld()) R->DesignWheel(Dir, IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl));
+			if (AOTGRound* R = Round(); R && !R->IsHeld() && !R->IsDriving()) R->DesignWheel(Dir, IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl));
 		});
 		InputComponent->KeyBindings.Add(B);
 	};
@@ -350,7 +352,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Wheel(EKeys::MouseScrollDown, -1);
 	auto Undo = [this](const FKey& Key, bool bRedo) {
 		FInputKeyBinding B(FInputChord(Key, false, true, false, false), IE_Pressed);
-		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, bRedo]() { if (AOTGRound* R = Round(); R && !R->IsHeld()) R->DesignUndo(bRedo); });
+		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, bRedo]() { if (AOTGRound* R = Round(); R && !R->IsHeld() && !R->IsDriving()) R->DesignUndo(bRedo); });
 		InputComponent->KeyBindings.Add(B);
 	};
 	Undo(EKeys::Z, false);
@@ -467,6 +469,31 @@ void AOTGPlayerController::StickTest(float Dt)
 void AOTGPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
+	// Some input devices send a fresh press event every frame while held.
+	// Track the key across both modes so the entry press can't also exit.
+	bool CartDown = false, CartPressed = false;
+	for (const FKey& Key : HeldCart)
+	{
+		CartDown |= IsInputKeyDown(Key);
+		CartPressed |= WasInputKeyJustPressed(Key);
+	}
+	const bool Toggle = !bCartDown && CartPressed;
+	const bool Reset = !bResetDown && WasInputKeyJustPressed(EKeys::R);
+	const bool View = !bViewDown && WasInputKeyJustPressed(EKeys::V);
+	bCartDown = CartDown;
+	bResetDown = IsInputKeyDown(EKeys::R);
+	bViewDown = IsInputKeyDown(EKeys::V);
+	if (AOTGRound* R = Round(); R && !R->IsHeld())
+	{
+		if (R->IsDriving())
+		{
+			if (Toggle || WasInputKeyJustPressed(EKeys::Escape)) R->ToggleCart();
+			else if (Reset) R->CartControl(TEXT("reset"));
+			else if (View) R->CartControl(TEXT("camera"));
+			return;
+		}
+		if (Toggle && !R->IsFreeView()) { R->ToggleCart(); return; }
+	}
 	static const bool bStickTest = FParse::Param(FCommandLine::Get(), TEXT("sticktest"));
 	if (bStickTest) StickTest(Dt);
 	// (the gamepad or the keyboard and mouse: whichever was touched last, the bottom line tells its buttons)

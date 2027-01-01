@@ -117,6 +117,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") TSoftObjectPtr<UWorld> Level;
 	// A course loaded from its export folder at run time (not a pack): the folder
 	UPROPERTY() FString ExportDir;
+	// Optional public road centre lines from play.json, in course metres.
+	TSharedPtr<class FJsonObject> RoadNetwork;
 	// A course the game makes itself rather than reads ("minigolf": the putt-putt, AOTGMiniGolf)
 	UPROPERTY() FString Generated;
 	// How far either way the ground's slope is measured for the ball (otg::PlayCourse::normalSpan)

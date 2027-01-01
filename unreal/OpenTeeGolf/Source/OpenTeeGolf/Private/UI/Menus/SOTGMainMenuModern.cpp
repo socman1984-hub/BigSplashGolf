@@ -246,6 +246,12 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 	if (LengthM > 0) Stats += TEXT("     |     ") + FText::AsNumber(FMath::RoundToInt32(otg::units::DistanceValue(LengthM))).ToString() + TEXT(" ") + otg::units::DistanceWord();
 	if (!Setup.Tee.IsEmpty()) Stats += TEXT("     |     ") + Setup.Tee + TEXT(" tees");
 	const FString Problem = FOTGGame::Problem(Setup.Format,Setup.Picked,Setup.Teams);
+	// Quick play can switch course without passing through the setup panel.
+	if (PlayView != EPlayView::Setup && Setup.Opponent.Valid() && Setup.Opponent.Record->CourseId != Setup.CourseId)
+	{
+		Setup.Opponent.Record.Reset();
+		GhostChoice = TEXT("Off");
+	}
 	auto Location = Caps(Info.Location.IsEmpty() ? TEXT("Selected course") : Info.Location,Home ? 13 : 11,Lime);
 	Location->SetOverflowPolicy(ETextOverflowPolicy::Ellipsis);
 	const FString Switch = bCourseMap ? TEXT("Course view") : TEXT("Course map");
@@ -297,7 +303,7 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 	auto Add = [&](const TSharedRef<SWidget>& Widget) { Buttons->AddSlot().AutoWidth().Padding(0,0,14,0)[Widget]; };
 	Add(Action(TEXT("Set up round"),SetupRound,true));
 	auto Quick = Action(TEXT("Quick play"),[this]() { Start(); });
-	Quick->SetEnabled(Course && Problem.IsEmpty());
+	Quick->SetEnabled(Course && Problem.IsEmpty() && (GhostChoice == TEXT("Off") || Setup.Opponent.Valid()));
 	Quick->SetToolTipText(FText::FromString(Problem.IsEmpty()? TEXT("Start with the current round settings") : Problem));
 	Add(Quick);
 	Add(Action(Switch,Toggle));

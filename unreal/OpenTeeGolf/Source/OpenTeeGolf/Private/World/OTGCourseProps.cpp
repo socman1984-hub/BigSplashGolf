@@ -329,5 +329,7 @@ void FOTGCourseProps::BuildProps()
 	if (BuildingYards && !BuildingYards->Wings.IsEmpty()) BuildGrounds(*BuildingYards);
 	BuildingYards.Reset();
 	GardenSites.Empty();
-	SurroundingHeight = nullptr;
+	// Traffic, paint and later road edits need the same surveyed surface as
+	// the shoulder mesh outside the course's high-detail ground tiles.
+	if (!Course->MaskPixels.Contains(TEXT("road"))) SurroundingHeight = nullptr;
 }

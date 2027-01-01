@@ -643,6 +643,9 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)[Section(TEXT("Round"), RoundRows)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,16)[Card(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,10)[Text(TEXT("Ghost opponent"),16,Ink,"Bold")]
+				+ SVerticalBox::Slot().AutoHeight()[GhostPanel(Course)], FMargin(20,16))]
 			+ SVerticalBox::Slot().AutoHeight()[Section(TEXT("Conditions"), WeatherRows)]
 		]
 		+ SHorizontalBox::Slot().FillWidth(0.5f).Padding(8, 0, 0, 0)
@@ -696,7 +699,9 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		], FMargin(12));
 
 	// ---- what's set, and Start
-	const FString Problem = FOTGGame::Problem(Setup.Format, Setup.Picked, Setup.Teams);
+	const FString Problem = GhostChoice != TEXT("Off") && !Setup.Opponent.Valid()
+		? FString(TEXT("Choose an available ghost or turn Ghost opponent off."))
+		: FOTGGame::Problem(Setup.Format, Setup.Picked, Setup.Teams);
 	const bool bCanStart = Course && Problem.IsEmpty();
 	const int32 N = Course ? Course->Holes.Num() : 0;
 	const bool bNine = Setup.Holes == 9 && N > 9;
@@ -704,6 +709,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	FString Who = Setup.Picked.Num() == 0 ? FString(TEXT("On your own")) : Setup.Picked.Num() == 1 ? FString(TEXT("1 player")) : FString::Printf(TEXT("%d players"), Setup.Picked.Num());
 	FString Line2 = FString::Printf(TEXT("%s  ·  %s  ·  %s%s"), *F.Name, *Who, *WeatherName, Setup.bHandicaps ? TEXT("  ·  handicaps") : TEXT(""));
 	if (Setup.bAutoPutt) Line2 += TEXT("  ·  auto-putt");
+	if (Setup.Opponent.Valid()) Line2 += TEXT("  ·  Ghost / ") + Setup.Opponent.Title;
 	TSharedRef<SWidget> Action = Card(
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)

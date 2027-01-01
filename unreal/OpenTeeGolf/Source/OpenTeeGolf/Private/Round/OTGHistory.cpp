@@ -342,6 +342,9 @@ bool otg::history::Decode(const TArray<uint8>& Bytes, FOTGHistoryRound& Out)
 
 FString otg::history::Folder()
 {
+#if !UE_BUILD_SHIPPING
+	if (FString(FCommandLine::Get()).Contains(TEXT("-ghosttest="))) return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("GhostTest"));
+#endif
 	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("historytest")) || FParse::Param(FCommandLine::Get(), TEXT("secondscreentest")) || FString(FCommandLine::Get()).Contains(TEXT("historyautoplay="));
 	return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / (bTest ? TEXT("HistoryTest") : TEXT("History")));
 }

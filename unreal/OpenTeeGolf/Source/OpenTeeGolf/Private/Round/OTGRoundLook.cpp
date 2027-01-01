@@ -316,6 +316,7 @@ void AOTGRound::SetupWeather()
 	}
 	WindRel.Reset();
 	for (int32 i = 0; i < Data->Holes.Num(); i++) WindRel.Add(Setup_.WindDir == TEXT("rand") ? FMath::FRand() * 360 : FCString::Atod(*Setup_.WindDir));
+	if (Ghost.Active() && Ghost.Pick.Options.bWeather) Mode = TEXT("calm"); // StartHole applies the recording, without a later live update.
 	if (Mode == TEXT("custom")) Weather = FOTGWeather::Custom(Setup_.WindMph);
 	else Weather = FOTGWeather::Preset(Mode);
 	if (Mode == TEXT("live"))

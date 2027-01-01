@@ -12,6 +12,9 @@
 #include "UI/OTGUnits.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "UI/Menus/OTGMenuTheme.h"
+#include "UI/Menus/OTGGhostOptions.h"
+#include "Round/OTGCartTracks.h"
+#include "Round/OTGCartDamage.h"
 #include "UI/Designer/SOTGCourseDesigner.h"
 #include "Dom/JsonObject.h"
 #include "Widgets/Layout/SBox.h"
@@ -84,6 +87,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 			];
 			// ---- this hole
 			Section(TEXT("This hole"));
+			if (!bMini && !Online.bOn) Btn(NeedsReplacementCart() ? TEXT("Call replacement cart") : TEXT("Drive golf cart"), Closed([](AOTGRound& R) { R.ToggleCart(); }), Phase == EPhase::Ready);
 			if (!bMini) Btn(otg::keys::Get(TEXT("flyover")).Num() ? FString::Printf(TEXT("Watch the hole's flyover (%s)"), *otg::keys::Names(TEXT("flyover"))) : FString(TEXT("Watch the hole's flyover")), Closed([](AOTGRound& R) { R.WatchFlyover(); }), Phase == EPhase::Ready);
 			if (CanMoveOnTee()) Btn(TEXT("Move the ball on the tee"), Closed([](AOTGRound& R) { R.TeeMoveKey(); }));
 			else if (CanDrop()) Btn(otg::prefs::FreeDrops() ? TEXT("Take a drop (no penalty)") : TEXT("Take a drop (+1 stroke)"), Closed([](AOTGRound& R) { R.DropUnplayable(); }));
@@ -158,7 +162,18 @@ void AOTGRound::ShowMenu(int32 Tab)
 	}
 	else if (MenuTab == 1)
 	{
-		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Text(TEXT("Changes take effect at once. The keys are changed from the main menu: Settings, then Key bindings."), 13, Soft)];
+		Note(TEXT("Changes apply immediately. Change key bindings in the main menu under Settings."));
+		if (Ghost.Active())
+		{
+			Section(TEXT("Ghost opponent"));
+			Note(Ghost.Pick.Title + TEXT("  ·  ") + Ghost.Pick.Record->WhenText(true));
+			Body->AddSlot().AutoHeight()[otg::ghost::Controls(Ghost.Pick.Options, [Self,Again]()
+			{
+				if (Self.IsValid()) Self->Ghost.Changed();
+				Again();
+			}, false)];
+			Btn(TEXT("Remove ghost for this round"), [Self,Again]() { if (Self.IsValid()) Self->Ghost.Disable(); Again(); });
+		}
 		Section(TEXT("Holes"));
 		Row(TEXT("Start of each hole"), Dropdown({ TEXT("flyover"), TEXT("overview"), TEXT("none") }, otg::prefs::HoleIntro(),
 			[](const FString& V) {
@@ -212,6 +227,19 @@ void AOTGRound::ShowMenu(int32 Tab)
 		Row(TEXT("Ball in long grass"), Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
 			[Again](const FString& M) { otg::prefs::SetBallMarker(M); Again(); }, 14));
+		if (!bRange && !bMini && !Online.bOn)
+		{
+			using namespace otg::cart;
+			const EMode Mode=DamageMode();
+			Row(TEXT("Golf cart damage"), Dropdown({ TEXT("Realistic"), TEXT("Cosmetic"), TEXT("Off") },
+				Mode==EMode::Off ? TEXT("Off") : Mode==EMode::Cosmetic ? TEXT("Cosmetic") : TEXT("Realistic"),
+				[](const FString& V){ return V; }, [Again](const FString& V){
+					SetDamageMode(V==TEXT("Off") ? EMode::Off : V==TEXT("Cosmetic") ? EMode::Cosmetic : EMode::Realistic);
+					Again();
+				},14));
+			Row(TEXT("Golf cart tire tracks"), Check(TEXT("Leave and show tracks"), FOTGCartTracks::Enabled(),
+				[Again](bool b) { FOTGCartTracks::SetEnabled(b); Again(); }, 14));
+		}
 		Row(TEXT("Trees in the way"), Check(TEXT("See through them"), otg::prefs::SeeThrough(), [Again](bool b) { otg::prefs::SetSeeThrough(b); Again(); }, 14));
 		// (on a putt it changes at once)
 		Row(TEXT("Slopes on putts"), Dropdown({ TEXT("grid"), TEXT("heat"), TEXT("off") }, otg::prefs::PuttSlopes(), [](const FString& V) { return otg::prefs::PuttSlopesLabel(V); },

@@ -5413,6 +5413,46 @@ def mod_tree_materials():
         unreal.EditorAssetLibrary.save_loaded_asset(mat)
 
 
+def cart_track_material():
+    """Local tyre coverage from the round's reusable 6.4 m decal tiles."""
+    mat = new_material("M_CartTracks")
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    def expr(cls, x, y):
+        return mel.create_material_expression(mat, cls, x, y)
+
+    def code(text, kind, name, source, x, y):
+        node = expr(unreal.MaterialExpressionCustom, x, y)
+        node.set_editor_property("code", text)
+        node.set_editor_property("output_type", kind)
+        arg = unreal.CustomInput()
+        arg.set_editor_property("input_name", name)
+        node.set_editor_property("inputs", [arg])
+        mel.connect_material_expressions(source, "", node, name)
+        return node
+
+    out = unreal.CustomMaterialOutputType
+    pos = expr(unreal.MaterialExpressionWorldPosition, -1500, 0)
+    uv = code("return frac(P.xy / 640.0);", out.CMOT_FLOAT2, "P", pos, -1250, 0)
+    tex = expr(unreal.MaterialExpressionTextureSampleParameter2D, -970, 0)
+    tex.set_editor_property("parameter_name", "Tracks")
+    tex.set_editor_property("texture", unreal.load_asset("/Engine/EngineResources/DefaultTexture"))
+    mel.connect_material_expressions(uv, "", tex, "UVs")
+    # Preserve terrain texture, normals and wetness. R is grass compression,
+    # G the dark trough in the sand, B the sunlit lip of displaced sand.
+    colour = code("""
+float3 turf = lerp(float3(.008,.016,.003),float3(.014,.007,.002),smoothstep(.27,.68,T.r));
+float3 sand = lerp(float3(.042,.030,.014),float3(.46,.38,.225),T.b/max(.001,T.g+T.b));
+return lerp(turf,sand,saturate((T.g+T.b)*40.));
+""", out.CMOT_FLOAT3, "T", tex, -440, 0)
+    opacity = code("return min(.74,max(T.r,T.g+T.b));", out.CMOT_FLOAT1, "T", tex, -440, 250)
+    mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    log("Cart tire decal saved")
+
+
 def tee_materials():
     """Shared tee furniture, a dimpled urethane cover and local turf decals."""
     mp = unreal.MaterialProperty
@@ -7665,6 +7705,9 @@ def build_runtime_assets():
     """Game-assets mode: everything an exported course is built from at run time."""
     import time
     t0 = time.time()
+    if os.environ.get("OTG_ONLY") == "carttracks":
+        cart_track_material()
+        return
     if os.environ.get("OTG_ONLY") == "canopy":
         # A targeted rebuild can reuse the existing packed texture.
         masks = CONTENT + "/Textures/T_Default_masks"
@@ -7807,6 +7850,7 @@ def build_runtime_assets():
     step("Surf material", surf_material)
     step("Root bark", root_bark_material)
     step("Tee surfaces", tee_materials)
+    step("Cart tracks", cart_track_material)
     step("Models out of mods", mod_model_materials)
     for kind in ("path", "path_gravel", "building", "car", "bridge", "marsh"):
         step("Prop material " + kind, lambda kind=kind: prop_material(kind))

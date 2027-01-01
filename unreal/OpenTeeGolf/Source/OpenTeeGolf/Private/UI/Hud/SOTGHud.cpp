@@ -1456,7 +1456,7 @@ void SOTGHud::SetStandings(const FString& Title, const TArray<FOTGStanding>& Row
 {
 	// (rebuilt only when something changed)
 	FString Key = Title + Summary;
-	for (const FOTGStanding& R : Rows) Key += R.Name + R.Value + R.Sub;
+	for (const FOTGStanding& R : Rows) Key += R.Name + R.Value + R.Sub + R.Colour.ToString();
 	if (Key == StandKey) return;
 	StandKey = Key;
 	// (the course screen's and the second screen's alike)
@@ -1676,6 +1676,30 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 			if (bNines) Cell(TotCol, Row, T(bLast && Totals[k] > 0 ? FString::FromInt(Totals[k]) : FString(), CardInk, true), PaperShade, SubW);
 			Row++;
 		}
+		if (Card.GhostLead.Num() && Card.Sides.Num() == 2)
+		{
+			Cell(0,Row,T(TEXT("Difference"),CardInk,true,12),PaperShade,LabelW);
+			auto Diff = [&](int32 Col, int32 D, float Width, bool bPlayed)
+			{
+				const FString S = !bPlayed ? FString() : D ? FString::Printf(TEXT("%+d"),D) : FString(TEXT("E"));
+				Cell(Col,Row,T(S,D < 0 ? Band : D > 0 ? Under : CardSoft,true,13),PaperShade,Width);
+			};
+			int32 Sub = 0, Count = 0;
+			for (int32 I=Start; I<End; ++I)
+			{
+				const auto& A = Card.Sides[0].Scores;
+				const auto& B = Card.Sides[1].Scores;
+				const bool bPlayed = A.IsValidIndex(I) && B.IsValidIndex(I) && A[I]>0 && B[I]>0;
+				const int32 D = bPlayed ? A[I]-B[I] : 0;
+				Sub += D;
+				if (bPlayed) ++Count;
+				Diff(1+I-Start,D,HoleW,bPlayed);
+			}
+			Filler(Row);
+			Diff(SubCol,Sub,SubW,Count>0);
+			if (bNines) Diff(TotCol,Totals[0]-Totals[1],SubW,bLast);
+			++Row;
+		}
 		// (a gap between the nines)
 		if (!bLast) { Grid->AddSlot(0, Row)[SNew(SBox).HeightOverride(10)]; Row++; }
 	}
@@ -1706,6 +1730,28 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 			];
 		if (!Card.Summary.IsEmpty()) Foot->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4, 0, 0)[Text(Card.Summary, 15, Gold, "Bold")];
 	}
+	if (!Card.GhostStats.IsEmpty())
+	{
+		Foot->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,4)[Text(Card.GhostStats,13,BandText)];
+		auto Chart = SNew(SHorizontalBox);
+		Chart->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,10,0)[Text(TEXT("Lead by hole"),12,BandText)];
+		int32 Range = 1;
+		for (int32 D : Card.GhostLead) Range = FMath::Max(Range,FMath::Abs(D));
+		for (int32 D : Card.GhostLead)
+		{
+			const float H = 23.f*FMath::Abs(D)/Range;
+			auto Bar = [&](float Height, FLinearColor Colour)
+			{
+				return SNew(SBox).WidthOverride(18).HeightOverride(Height)[SNew(SImage).Image(White).ColorAndOpacity(Colour)];
+			};
+			Chart->AddSlot().AutoWidth().Padding(1,0)[SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(23).VAlign(VAlign_Bottom)[Bar(D>0 ? H : 0,FLinearColor(.4f,1,.5f))]]
+				+ SVerticalBox::Slot().AutoHeight()[Bar(1,BandText)]
+				+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(23).VAlign(VAlign_Top)[Bar(D<0 ? H : 0,FLinearColor(1,.4f,.26f))]]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(FString::FromInt(D),10,BandText)]];
+		}
+		Foot->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,4)[Chart];
+	}
 	if (Card.Actions.Num())
 	{
 		auto Actions = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 6)).HAlign(HAlign_Center);
@@ -1731,7 +1777,7 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 	Foot->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 6, 0, 0)[Text(Card.bFinal ? TEXT("Enter: back to the menu") : Card.SecondsLeft ? TEXT("Enter: next hole now") : TEXT("Tab: close"), 12, Soft)];
 
 	const FString Heading = Card.bFinal ? Card.Course + TEXT("  ·  Round complete") : Card.Course;
-	CardSlot->SetContent(
+	CardSlot->SetContent(SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)[
 		SNew(SVerticalBox)
 		// the green band, the club's name on it
 		+ SVerticalBox::Slot().AutoHeight()
@@ -1751,7 +1797,7 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SBorder).BorderImage(White).BorderBackgroundColor(Band).Padding(FMargin(24, 10))[Foot]
-		]);
+		]]);
 	// (the checkbox takes the mouse; the rest of the card lets clicks through)
 	CardSlot->SetVisibility(EVisibility::SelfHitTestInvisible);
 }

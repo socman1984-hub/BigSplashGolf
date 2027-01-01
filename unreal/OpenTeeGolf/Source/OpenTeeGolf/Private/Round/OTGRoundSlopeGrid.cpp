@@ -58,7 +58,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 void FOTGRoundSlopeGrid::UpdateSlopeGrid(float Dt)
 {
 	if (const FString S = Wanted(); S != Show) { Show = S; GridFor = FVector::ZeroVector; }
-	if (Show == TEXT("off") || Round->bRange || Round->Phase != AOTGRound::EPhase::Ready) { HideSlopeGrid(); return; }
+	if (Show == TEXT("off") || Round->IsDriving() || Round->bRange || Round->Phase != AOTGRound::EPhase::Ready) { HideSlopeGrid(); return; }
 	const otg::V3 P = Round->Pin();
 	const bool bHeat = Show != TEXT("grid") && HeatMat;
 	if (bHeat)

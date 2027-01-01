@@ -115,6 +115,9 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs CastCmd(TEXT("OTG.Round.CastTest"), TEXT("(testing) what a ball meets flying at the flagstick and at the nearest trunk; or with x z x z [height]: along that line, course metres"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { TArray<double> L; for (const FString& S : A) L.Add(FCString::Atod(*S)); if (AOTGRound* R = RoundIn(W)) R->CastTest(L); }));
 	FAutoConsoleCommandWithWorldAndArgs PanelCmd(TEXT("OTG.Round.ShotPanel"), TEXT("The test shot panel (the T key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotPanel(); }));
 	FAutoConsoleCommandWithWorldAndArgs ShotDataCmd(TEXT("OTG.Round.ShotData"), TEXT("Which shot numbers show, and where (the I key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotSettings(); }));
+	FAutoConsoleCommandWithWorldAndArgs CartCmd(TEXT("OTG.Round.Cart"), TEXT("E, or cart test input: forward, reverse, left, right, brake, reset, camera, coast, replace"), FCmd::CreateLambda([](const TArray<FString>& Args, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) { if (Args.IsEmpty()) R->ToggleCart(); else R->CartControl(Args[0]); }
+	}));
 	FAutoConsoleCommandWithWorldAndArgs FreeCmd(TEXT("OTG.Round.FreeView"), TEXT("The free view (the F key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleFreeView(); }));
 	FAutoConsoleCommandWithWorldAndArgs OverheadCmd(TEXT("OTG.Round.Overhead"), TEXT("The overhead view (the Ground tab's tick box): OTG.Round.Overhead [1|0]"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) R->SetOverhead(A.Num() ? A[0] != TEXT("0") : !R->IsOverhead());

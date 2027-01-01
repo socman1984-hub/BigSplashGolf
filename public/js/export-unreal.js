@@ -55,6 +55,7 @@ import { hash } from './treeplace.js';
 import { tuftGeometry } from './grass.js';
 import { pointInPoly } from './course.js';
 import { deriveLayers } from './derive-layers.js';
+import { roadNetwork } from './roads.js';
 import { MIN_HW } from './streams.js';
 import { bayCorners } from './parking.js';
 
@@ -572,6 +573,8 @@ async function exportCourse({ course, scene, id, solids, status, withModels, loa
     altitudeM: course.altitudeM || 0, defaultStimp: course.defaultStimp || 10,
     // (the course editor's mowing: the Unreal game's stripes off where it's "none")
     mowing: course.mowing || null,
+    // The asphalt mask includes car parks and loses travel direction and lanes.
+    roadNetwork: roadNetwork(course.roads),
     // (each surface's colours: "photo", the aerial photo's own; "game", the game's palette - the Unreal ground material's PhotoColour_<k>)
     colours: { fairway: course.surface?.fairway === 'photo' ? 'photo' : 'game', green: course.surface?.green === 'photo' ? 'photo' : 'game', rough: course.surface?.rough === 'photo' ? 'photo' : 'game' },
     bounds: { minX, maxX, minZ, maxZ },

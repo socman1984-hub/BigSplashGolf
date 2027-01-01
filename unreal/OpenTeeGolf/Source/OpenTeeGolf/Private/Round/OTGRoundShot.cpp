@@ -71,6 +71,7 @@ namespace
 
 void AOTGRound::OnShot(const FOTGShot& Read)
 {
+	if (IsDriving()) return;
 	if (bPaused)
 	{
 		HudView.Toast(TEXT("Paused: the shot wasn't played"));
@@ -89,6 +90,7 @@ void AOTGRound::OnShot(const FOTGShot& Read)
 		return;
 	}
 	Replay.Stop();
+	if (Ghost.Waiting()) { HudView.Toast(TEXT("Ghost playing. Skip its shot before swinging.")); return; }
 	// (a scramble's team choosing which ball to play: a stray swing mustn't choose for them)
 	if (Penalty.bOn && Penalty.bTeam)
 	{
@@ -246,6 +248,7 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	Strokes++;
 	Phase = EPhase::Flying;
 	AnimT = 0;
+	if (Ghost.Active()) Ghost.Strike();
 	WaterFx.NewFlight();
 	bCarryShown = false;
 	Camera.ShotFrom = World(Ball);
@@ -280,6 +283,7 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 
 void AOTGRound::OnShotUpdate(const FOTGShot& Read)
 {
+	if (IsDriving()) return;
 	// (the early result is still waiting to be played: play this one instead)
 	if (PendingShot && PendingShot->bEarly && PendingShot->ShotNumber == Read.ShotNumber)
 	{
@@ -595,6 +599,8 @@ void AOTGRound::NextShot()
 	TellLaunchMonitor(true);
 	if (PendingShot)
 	{
+		// Preserve a monitor reading queued during the preceding flight.
+		while (Ghost.Waiting()) Ghost.Finish();
 		const FOTGShot S = *PendingShot;
 		PendingShot.Reset();
 		OnShot(S);
@@ -758,6 +764,7 @@ void AOTGRound::EveryoneIn(const FString& Title, FString Small)
 {
 	Turns.Game->EndHole();
 	Phase = EPhase::Holed;
+	if (Ghost.Active() && !Ghost.Waiting()) Small += TEXT("\n") + Ghost.News();
 	if (!Turns.Game->Single())
 	{
 		const FString News = Turns.Game->HoleNews(HoleIndex);
@@ -981,6 +988,6 @@ void AOTGRound::NextHole()
 	HudView.ShowScorecard(true);
 	TellLaunchMonitor(false);
 	UE_LOG(LogOTGRound, Display, TEXT("Round complete"));
-	if (!Online.bOn && !bMini && History.Rec.Shots.Num() && otg::prefs::CameraGet(TEXT("Coverage")) == TEXT("full"))
+	if (!Online.bOn && !bMini && !Ghost.Active() && History.Rec.Shots.Num() && otg::prefs::CameraGet(TEXT("Coverage")) == TEXT("full"))
 		WatchHighlights();
 }

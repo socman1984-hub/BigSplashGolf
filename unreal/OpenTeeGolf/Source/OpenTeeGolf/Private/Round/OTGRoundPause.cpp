@@ -372,6 +372,13 @@ TSharedRef<SWidget> AOTGRound::PauseHome()
 		Act->SetContentPadding(FMargin(14,6));
 		ActionHeader->AddSlot().AutoWidth().Padding(20,0,0,0)[Act];
 	}
+	if (!bMini && !bRange && !Replay.bWatch && !Online.bOn)
+	{
+		auto Drive = Action(NeedsReplacementCart() ? TEXT("Call replacement cart") : TEXT("Drive golf cart"),PauseAction(this,[](AOTGRound& R){ R.ToggleCart(); },true),false,13);
+		Drive->SetContentPadding(FMargin(14,6));
+		Drive->SetEnabled(Phase == EPhase::Ready && !Ghost.Waiting());
+		ActionHeader->AddSlot().AutoWidth().Padding(20,0,0,0)[Drive];
+	}
 	if (!bMini && otg::addons::On(TEXT("editor")) && !Online.bOn)
 	{
 		auto Edit = Action(TEXT("Edit flyover"),PauseAction(this,[](AOTGRound& R){ R.EditFlyover(); },true),false,13);

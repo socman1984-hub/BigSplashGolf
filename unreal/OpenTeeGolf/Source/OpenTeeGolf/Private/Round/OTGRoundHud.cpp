@@ -320,6 +320,17 @@ void FOTGRoundHud::UpdateMap()
 		for (int32 i = 0; i < Round->Turns.Game->Sides.Num(); i++)
 			if (i != Round->Turns.SideIdx && !Round->Turns.Game->Sides[i].bHoled) S.Others.Emplace(FVector2D(Round->Turns.Game->Sides[i].Ball.x, Round->Turns.Game->Sides[i].Ball.z), Round->Turns.Game->Sides[i].Colour);
 	}
+	const auto& Ghost = Round->Ghost;
+	if (Ghost.Visible() && Ghost.Pick.Options.bMap)
+	{
+		if (Ghost.HasMarker()) S.Others.Emplace(FVector2D(Ghost.At.X,Ghost.At.Z), Ghost.Pick.Options.Ink());
+		if (Ghost.Pick.Options.bMarkers)
+			for (int32 I=0; I<Ghost.Played-1; ++I)
+			{
+				const auto& X = Ghost.Pick.Record->Shots[Ghost.Shots[I]];
+				if (X.End == EOTGShotEnd::Rest) S.Others.Emplace(FVector2D(X.Rest.X,X.Rest.Z), Ghost.Pick.Options.Ink() * .6f);
+			}
+	}
 	for (const TSharedPtr<SOTGMinimap>& M : Round->Hud->Minimaps()) M->SetState(S);   // (the second screen's too)
 }
 
@@ -567,6 +578,7 @@ void FOTGRoundHud::UpdateHudInfo()
 	}
 	if (Round->bMini)
 		Round->Hud->SetMiniScore(*Round->Turns.Game, Round->Turns.SideIdx, Round->HoleIndex, Round->Strokes, Round->MaxStrokes());
+	else if (Round->Ghost.Active()) Round->Ghost.Standings();
 	else if (!Round->Turns.Game->Single())
 	{
 		FString Summary;
@@ -711,5 +723,6 @@ void FOTGRoundHud::ShowScorecard(bool bShow)
 			});
 		}
 	}
+	if (Round->Ghost.Active()) Round->Ghost.Card(Card);
 	Round->Hud->ShowScorecard(Card);
 }

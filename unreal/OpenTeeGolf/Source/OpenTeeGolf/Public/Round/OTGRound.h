@@ -27,6 +27,7 @@
 #include "Physics/OTGPlayCourse.h"
 #include "Round/OTGRoundParts.h"
 #include "Round/OTGRoundKeep.h"
+#include "Round/OTGRoundGhost.h"
 #include "Round/OTGRoundSounds.h"
 #include "Round/OTGHistory.h"
 #include "OTGRound.generated.h"
@@ -95,6 +96,11 @@ public:
 	void Continue();                   // skip the flight / the next hole / back to the menu
 	void ToggleScorecard();
 	void Mulligan();
+	void ToggleGhost();
+	bool IsDriving() const { return Cart.IsValid(); }
+	void ToggleCart();
+	bool NeedsReplacementCart() const;
+	void CartControl(const FString& Command);
 	double Stimp() const;              // (the greens' speed played: the settings', or the course's - OTGRoundInput.cpp)
 	otg::practiceball::FAdjust BallAdjust(const FOTGShot& Read) const;   // (Settings > Ball you're hitting: none for a putt, or a shot no launch monitor sent)
 	double BoostFactor() const;        // (Settings > Club boost on this shot's ball speed: 1 when off, putting, or in the putt-putt)
@@ -303,6 +309,7 @@ private:
 	friend struct FOTGRoundNet;
 	friend struct FOTGRoundReplay;
 	friend struct FOTGRoundHistory;
+	friend struct FOTGRoundGhost;
 	friend struct FOTGRoundKeep;
 	friend struct FOTGRoundCaddie;
 	friend struct FOTGRoundFlyover;
@@ -353,6 +360,13 @@ private:
 	FOTGRoundCoach Coach;          // (the swing coach on the range: OTGRoundCoach.cpp)
 	FOTGRoundNet Online;
 	FOTGRoundReplay Replay;
+	FOTGRoundGhost Ghost;
+	friend struct FOTGCartDrive;
+	TSharedPtr<struct FOTGCartFleet> Fleet;
+	TSharedPtr<struct FOTGCartDrive> Cart;
+	TSharedPtr<struct FOTGCartTracks> CartTracks;
+	void DriveCart(float Dt);
+	void LeaveCart(bool bRestore);
 	FOTGRoundHistory History;   // (the round kept to look back at: OTGHistory.h)
 	FOTGRoundKeep Keep;         // (the round kept to carry on with later: OTGRoundKeep.h)
 

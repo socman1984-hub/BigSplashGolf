@@ -163,6 +163,19 @@ void FOTGCourseGround::PlanGroundTiles()
 				}
 			TileKeep[ty * Count + tx] = bNear;
 		}
+	// A public road can leave the playable area. Keep the asphalt under
+	// the cars and stop lines, without extending the 130 m golf buffer
+	// around every street. Distant photo terrain has no road layer.
+	if (const auto* Road=Course->MaskPixels.Find(TEXT("road"));
+		Road && Road->W>0 && Road->H>0 && Road->Channels==1 && Road->Pixels.Num()>=Road->W*Road->H)
+	{
+		for (int32 Y=0; Y<Road->H; ++Y) for (int32 X=0; X<Road->W; ++X)
+		{
+			if (Road->Pixels[Y*Road->W+X]<128) continue;
+			const int32 T=TileOf((X+.5)*Course->LandCm/Road->W,(Y+.5)*Course->LandCm/Road->H);
+			if (T!=INDEX_NONE) TileKeep[T]=Has[T]=true;
+		}
+	}
 	// (and where the land round it can't follow the real heights - a mountainside - drawn from them in
 	// its material instead: OTGCourseFarLand.cpp, FSceneryTiles)
 	Course->FarLand.PlanSceneryTiles(Has);

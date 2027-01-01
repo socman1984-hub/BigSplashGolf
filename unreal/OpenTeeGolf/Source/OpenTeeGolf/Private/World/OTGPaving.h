@@ -51,7 +51,7 @@ namespace otg::paving
 		TArray<TPair<V2,V2>> Walks;
 		TArray<TPair<FIntPoint,FIntPoint>> WalkIndices;   // (each one's in Trim's mesh and in Surface's)
 		int32 Curbs=0,Shoulders=0,Paint=0,Repairs=0,Drives=0;
-		const Colour Concrete{.22f,.211f,.188f}, Gravel{.123f,.103f,.078f};
+		const Colour Concrete{.22f,.211f,.188f}, Gravel{.087f,.079f,.065f};
 		FPlan(const FOTGCourseProps& In,const UOTGCourseData& D,const FOTGCourseGround& G,
 			const TMap<FString,FPicture>& M,double Size,FGlbMesh& Details,FGlbMesh& Paved)
 			: Props(In),Data(D),Terrain(G),Land(Size),Trim{Details,In},Surface{Paved,In},
@@ -283,7 +283,7 @@ namespace otg::paving
 				Trim.Face(Pt(C,.174),Pt(C,-.045),Pt(D,-.045),Pt(D,.174),Concrete*.74f);
 				++Curbs;
 			}
-			auto Width=[&](V2 X){return .44+.24*Photo(X)+.31*FMath::PerlinNoise2D(X/3.7);};
+			auto Width=[&](V2 X){return .36+.18*Photo(X)+.16*FMath::PerlinNoise2D(X/5.2);};
 			const double Start=Kerb ? .18 : -.045;
 			const V2 C=A+U*Width(A),D=B+V*Width(B);
 			const float Wear=.85f+.21f*FMath::PerlinNoise2D(P/.86);
@@ -308,12 +308,18 @@ namespace otg::paving
 			for (const auto& Foot : Props.HouseFeet) Region(Foot.Box.GetCenter(),2);
 			// Include mapped roads near the playable landscape without a
 			// building footprint (older exports may omit buildings).
+			TSet<FIntPoint> Outer;
 			for (int32 I=0; I<Road->Pixels.Num(); ++I)
 			{
 				if (Road->Pixels[I]<128) continue;
 				const V2 P((I%Road->W+.5)*DX,(I/Road->W+.5)*DY);
 				if (!Far(P)) Region(P,0);
+				else if (Props.SurroundingHeight) Outer.Add(Tile(P,32.));
 			}
+			// Continue public roads across the outer survey, after lots and
+			// playable districts have had first use of the geometry budget.
+			const int32 Detailed = Districts.Num();
+			Districts.Append(Outer);
 			// A fractional gap between adjacent traced parking rows can
 			// leave a chain of tiny holes. Bridge only narrow gaps surrounded
 			// by pavement, within the parking area and away from play.
@@ -327,27 +333,33 @@ namespace otg::paving
 					if (Asphalt(P-D)>157. && Asphalt(P+D)>157.) return 6.;
 				return Value;
 			};
-			int32 Cells=0;
+			int32 Cells=0, DistrictIndex=0;
 			for (const FIntPoint& K : Districts)
 			{
 				const int32 X0=FMath::Max(0,FMath::CeilToInt(K.X*32./DX-.5)),X1=FMath::Min(Road->W-1,FMath::CeilToInt((K.X+1)*32./DX-.5));
 				const int32 Y0=FMath::Max(0,FMath::CeilToInt(K.Y*32./DY-.5)),Y1=FMath::Min(Road->H-1,FMath::CeilToInt((K.Y+1)*32./DY-.5));
-				for (int32 Y=Y0;Y<Y1;++Y) for (int32 X=X0;X<X1;++X)
+				// Outer roads need metre-scale geometry. Clamp the last quad to
+				// its district so the coarser mesh still meets detailed tiles.
+				const int32 Step = DistrictIndex++ >= Detailed && FMath::Max(DX,DY)<.7 ? 2 : 1;
+				for (int32 Y=Y0;Y<Y1;Y+=Step) for (int32 X=X0;X<X1;X+=Step)
 				{
 					const int32 Index=Y*Road->W+X;
 					const uint8* Row=&Road->Pixels[Index];
-					if (Row[0]<96 && Row[1]<96 && Row[Road->W]<96 && Row[Road->W+1]<96) continue;
-					const double Z[4]={Field(X,Y),Field(X,Y+1),Field(X+1,Y+1),Field(X+1,Y)};
+					const int32 Nx=FMath::Min(X+Step,X1), Ny=FMath::Min(Y+Step,Y1);
+					const int32 Col=Nx-X, Down=(Ny-Y)*Road->W;
+					if (Row[0]<96 && Row[Col]<96 && Row[Down]<96 && Row[Down+Col]<96) continue;
+					const double Z[4]={Field(X,Y),Field(X,Ny),Field(Nx,Ny),Field(Nx,Y)};
 					if (Z[0]<0 && Z[1]<0 && Z[2]<0 && Z[3]<0) continue;
-					const V2 P((X+1)*DX,(Y+1)*DY);
+					const V2 P((X+Nx+1)*DX*.5,(Y+Ny+1)*DY*.5);
 					if (!Clear(P)) continue;
 					const bool Overlay=Far(P);
-					if (++Cells>90000) return;
-					if (Overlay && Surface.Mesh.Indices.Num()>330000) continue;
+					if (++Cells>170000) return;
+					if (Overlay && Surface.Mesh.Indices.Num()>540000) continue;
 					const bool Detail=Trim.Mesh.Indices.Num()<380000;
 					if (!Overlay && !Detail) continue;
 					const V2 A((X+.5)*DX,(Y+.5)*DY);
-					const V2 Pos[4]={A,A+V2(0,DY),A+V2(DX,DY),A+V2(DX,0)};
+					const V2 B((Nx+.5)*DX,(Ny+.5)*DY);
+					const V2 Pos[4]={A,V2(A.X,B.Y),B,V2(B.X,A.Y)};
 					// Clip to the half-value contour, never stair-step the border.
 					auto Part=[&](int32 I,int32 J,int32 M)
 					{

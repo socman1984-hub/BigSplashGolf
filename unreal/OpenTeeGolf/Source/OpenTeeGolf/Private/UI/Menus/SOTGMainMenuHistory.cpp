@@ -992,6 +992,9 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 		V->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Who];
 	}
 
+	if (otg::ghost::Complete(R,P))
+		V->AddSlot().AutoHeight().Padding(0,0,0,12)[Button(TEXT("Play against this round"), [this,RP,P,Path](){ Challenge(RP,P,Path); },14,true)];
+
 	// A selected shot, or up to three shots that cost this player the most strokes.
 	auto Practice = [this, RP](TArray<int32> Picks) {
 		if (!otg::drills::Open(Courses(), RP, MoveTemp(Picks)))

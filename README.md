@@ -62,6 +62,50 @@ that doesn't update itself.
 Your courses are kept in `Documents\Big Splash Golf\Courses\`. (If you first played before version 0.47.0, they
 stay where they were, in `Documents\OpenTeeGolf\Courses\`.)
 
+### Explore by golf cart
+
+In the development build, press **E** when you're ready to hit in an offline round or
+on-course practice. You can also choose **Drive golf cart** from the pause menu.
+**W/S** drive and reverse, **A/D** steer, and **Space** brakes. The arrow keys work too.
+Press **V** for the driver's seat or chase view, hold the right mouse button to look around,
+and press **R** to reset the cart. **E** or **Esc** returns you to the same shot.
+Launch monitor shots are ignored while driving.
+
+**Settings → Golf cart damage** defaults to **Realistic**. Impacts with solid
+objects and vehicles add up for the round. The cart shows its condition after
+the first hit. Hard knocks can pull the steering off centre, flatten a tire
+and eventually cut power. Resetting or leaving the cart keeps its condition.
+
+At 0%, press **R** to call a replacement at the ball, or **Esc** to keep playing.
+The disabled cart stays on the course. You can also call a replacement later
+with **E** or from the pause menu. **Cosmetic** keeps visible damage with normal
+handling. **Off** hides wear and stops new damage. Both keep collisions active.
+
+The cart leaves light tracks in grass and tread grooves in sand. Wet grass, sharp
+turns at speed and hard braking leave stronger marks. Tracks last until the round
+ends and don't change how the ball rolls. In **Settings**, switch **Golf cart tire
+tracks** off to hide existing marks and stop making new ones. Switching it back on
+restores the earlier marks. The game remembers your preference.
+
+Traffic follows public roads and sufficiently wide roads from the course designer.
+Cars stop at marked junctions, take turns and give the cart priority. Contact
+with traffic or parked vehicles stops the cart. Back away or use **R** to reset.
+Older exports use the shape of the asphalt to estimate the route. Re-export for the
+mapped lane counts and one-way directions.
+
+### Play against a ghost
+
+In the development build, set up solo stroke play and open **Ghost opponent**. Choose
+**Previous round**, **Personal best** or **Choose round**. You can also open a completed
+stroke play round in **History** and select **Play against this round**. Your player, course,
+tees, pins and set of holes need to match. Personal best uses gross strokes and leaves out
+test shots, mulligans, pickups and boosted rounds.
+
+The ghost hits alongside you by default. Choose **Taking turns** to tee off first and then
+play whoever is farther from the hole. **Enter** skips a ghost shot. **J** shows or hides
+the ghost. **Esc → Settings** lets you change playback, turn on **Score only** or remove
+the ghost. **Tab** compares the holes you've both finished.
+
 ## Launch monitors
 
 Pick yours in the game's **Launch monitor** panel.

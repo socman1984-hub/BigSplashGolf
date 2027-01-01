@@ -137,7 +137,7 @@ void AOTGRuntimeCourse::BuildStructures(bool bAll)
 		Changed += D.Box;
 		Made++;
 	}
-	if (bRoads) PaintPlacedRoads();
+	if (bRoads) { PaintPlacedRoads(); BuildTraffic(); }
 	if (Turf.Grass.IsValid() && Changed.bIsValid)
 	{
 		TArray<TArray<FVector2D>> Off;

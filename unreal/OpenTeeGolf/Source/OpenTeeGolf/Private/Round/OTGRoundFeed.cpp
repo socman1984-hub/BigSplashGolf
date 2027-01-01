@@ -77,7 +77,7 @@ namespace
 
 void FOTGRoundFeed::Watch(const AOTGRound* R, TArray<FString>& Events)
 {
-	const bool bPlays = R && R->Data && !R->IsHeld() && !R->Replay.bWatch;
+	const bool bPlays = R && R->Data && !R->IsHeld() && !R->IsDriving() && !R->Replay.bWatch;
 	const FOTGGame* G = bPlays && !R->bRange ? R->Turns.Game.Get() : nullptr;
 	if (R != Seen.Get() || Seen.IsStale())
 	{
@@ -219,7 +219,7 @@ void FOTGRoundFeed::WatchPlay(const AOTGRound* R, TArray<FString>& Events)
 		Events.Add(FFeedObj().Str(TEXT("type"), TEXT("holeStart")).Num(TEXT("hole"), Now.Number).Num(TEXT("par"), Now.Par).Num(TEXT("index"), Now.Index)
 			.Num(TEXT("lengthYd"), Dist(R->TeeOf(Now, R->TeeName), R->Pin()) * M_TO_YD).Done());
 	}
-	if (R->Phase == AOTGRound::EPhase::Ready && G->Sides.IsValidIndex(R->Turns.SideIdx))
+	if (R->Phase == AOTGRound::EPhase::Ready && !R->Ghost.Waiting() && G->Sides.IsValidIndex(R->Turns.SideIdx))
 	{
 		const int32 S = R->Turns.SideIdx, P = G->Hitter(G->Sides[S]);
 		const FString T = FString::Printf(TEXT("%d|%d|%d|%d|%d"), HoleAt, S, P, R->Strokes, Shot);
@@ -244,7 +244,7 @@ FString FOTGRoundFeed::State(AOTGRound* R)
 	if (!R || !R->Data) return O.Str(TEXT("screen"), TEXT("menu")).Done();
 	if (R->IsHeld()) return O.Str(TEXT("screen"), TEXT("loading")).Done();
 	if (R->Replay.bWatch) return O.Str(TEXT("screen"), TEXT("replay")).Done();
-	const bool bGame = R->RangeMode.Game.IsSet(), bReady = R->Phase == AOTGRound::EPhase::Ready && !R->bPaused && !R->Replay.bOn;
+	const bool bGame = R->RangeMode.Game.IsSet(), bReady = R->Phase == AOTGRound::EPhase::Ready && !R->IsDriving() && !R->Ghost.Waiting() && !R->bPaused && !R->Replay.bOn;
 	O.Str(TEXT("screen"), bGame ? TEXT("rangeGame") : R->bRange ? TEXT("range") : R->bMini ? TEXT("puttPutt") : R->bPractice ? TEXT("practice") : TEXT("round"));
 	static const TCHAR* Phases[] = { TEXT("ready"), TEXT("flying"), TEXT("stopped"), TEXT("between"), TEXT("holeDone"), TEXT("roundDone") };
 	O.Str(TEXT("phase"), R->Replay.bOn ? TEXT("replay") : Phases[int32(R->Phase)]);
@@ -401,7 +401,7 @@ void FOTGRoundConnector::Watch(const AOTGRound* R, TArray<FString>& Results)
 		Seen = R;
 	}
 	// (a replay flies the ball as a shot does: see FOTGRoundFeed)
-	if (!R || !R->Data || R->IsHeld() || R->Replay.bWatch || R->Replay.bOn) return;
+	if (!R || !R->Data || R->IsHeld() || R->IsDriving() || R->Replay.bWatch || R->Replay.bOn) return;
 	const FOTGGame* G = !R->bRange && !R->RangeMode.Game.IsSet() && R->Data->Holes.IsValidIndex(R->HoleIndex) ? R->Turns.Game.Get() : nullptr;
 	const bool bNow = R->Phase == AOTGRound::EPhase::Flying;
 	if (bNow && !bFlying)
@@ -439,5 +439,5 @@ void FOTGRoundConnector::Watch(const AOTGRound* R, TArray<FString>& Results)
 
 bool FOTGRoundConnector::Ready(const AOTGRound* R)
 {
-	return R && R->Data && !R->IsHeld() && !R->Replay.bWatch && !R->Replay.bOn && R->Phase == AOTGRound::EPhase::Ready && R->Online.MayHit();
+	return R && R->Data && !R->IsHeld() && !R->IsDriving() && !R->Replay.bWatch && !R->Replay.bOn && R->Phase == AOTGRound::EPhase::Ready && !R->Ghost.Waiting() && R->Online.MayHit();
 }

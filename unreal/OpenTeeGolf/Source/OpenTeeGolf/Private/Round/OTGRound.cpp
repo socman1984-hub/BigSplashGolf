@@ -9,6 +9,7 @@
 #include "Round/OTGRoundTee.h"
 #include "UI/Menus/OTGMenuTheme.h"
 #include "Round/OTGRoundCamera.h"
+#include "Round/OTGCartTracks.h"
 #include "Round/OTGKnockdown.h"
 #include "Round/OTGRangeTargets.h"
 #include "Tracer/OTGShotTracerComponent.h"
@@ -77,7 +78,7 @@ static TAutoConsoleVariable<float> CVarChipYards(TEXT("OTG.Camera.ChipYards"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Sounds.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Calib.Round = Online.Round = Replay.Round = History.Round = Keep.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
+	Ghost.Round = Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Sounds.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Calib.Round = Online.Round = Replay.Round = History.Round = Keep.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -197,6 +198,13 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 {
 	Data = InData;
 	Setup_ = InSetup;
+#if !UE_BUILD_SHIPPING
+	// A local, single-hole playback check. Use only with the isolated test history.
+	FString GhostTest;
+	const bool bGhostTest = FParse::Value(FCommandLine::Get(),TEXT("ghosttest="),GhostTest) &&
+		FString(FCommandLine::Get()).Contains(TEXT("-historyautoplay=0"));
+	if (bGhostTest) { Setup_.Picked.Reset(); Setup_.Format = TEXT("stroke"); }
+#endif
 	if (FParse::Param(FCommandLine::Get(), TEXT("autoputt"))) Setup_.bAutoPutt = true;   // (testing: auto-putt whatever the menu has)
 	// (testing, -puttcircles=6,20: auto-putt with two circles, that many feet)
 	if (FString Two, A, B; FParse::Value(FCommandLine::Get(), TEXT("puttcircles="), Two, false) && Two.Split(TEXT(","), &A, &B))
@@ -390,6 +398,9 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	SlopeGrid.GridDots->SetMaterial(0, Mat(nullptr, FLinearColor(1.f, 1.f, 1.f)));
 	if (UMaterialInterface* Heat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/M_GreenHeat.M_GreenHeat")))
 		SlopeGrid.HeatMat = UMaterialInstanceDynamic::Create(Heat, this);
+	// Warm the decal with the other round materials. Texture tiles are
+	// allocated only when the player leaves a track.
+	if (!bRange && !bMini && !Online.bOn) CartTracks=MakeShared<FOTGCartTracks>();
 	TracerMesh->SetMaterial(0, TracerMat);
 	TracerMesh->RibbonMaterial = TracerMat;
 
@@ -398,6 +409,11 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	Camera.Cam = GetWorld()->SpawnActor<AOTGRoundCamera>();
 	Camera.Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
 	Camera.Cam->GetCameraComponent()->SetFieldOfView(60);
+	// Keep passing cars and the ball sharp at the simulator's frame rate.
+	// Preserve motion vectors for temporal AA, but skip the shutter streak.
+	auto& Lens=Camera.Cam->GetCameraComponent()->PostProcessSettings;
+	Lens.bOverride_MotionBlurAmount=true;
+	Lens.MotionBlurAmount=0.f;
 	if (PC) PC->SetViewTarget(Camera.Cam);
 
 	// The HUD
@@ -710,11 +726,51 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		}
 	}
 	Online.AfterSetup();
+	if (!bOnline && !bResuming && !bPractice && !bRange && !bMini && Turns.Game->Single() &&
+		otg::ghost::Matches(Setup_.Opponent, Setup_, *Data, Players[0].Tee))
+		Ghost.Pick = Setup_.Opponent;
 	Scene.ApplyLook();
 	SetupWeather();
 	UE_LOG(LogOTGRound, Display, TEXT("Round on %s: %d holes, %d trunks and buildings to hit; %s, %d side(s), %s tees, %s pins"), *Data->CourseName, Data->Holes.Num(), int32(Collider.Count()),
 		*Turns.Game->F.Name, Turns.Game->Sides.Num(), *TeeName, *PinName);
 #if !UE_BUILD_SHIPPING
+	if (bGhostTest && !bOnline && !bPractice && !bRange && !bMini && Data->Holes.IsValidIndex(First))
+	{
+		LastHole = First+1;
+		const auto& H = Data->Holes[First];
+		const auto T = TeeOf(H,TeeName);
+		auto Rec = MakeShared<FOTGHistoryRound>();
+		Rec->CourseId = Data->CourseId; Rec->Tee = TeeName; Rec->Pin = PinName;
+		Rec->Format = TEXT("stroke"); Rec->HolesPlanned = 1; Rec->bFinished = true;
+		Rec->Start = Rec->End = FDateTime::Now()-FTimespan::FromDays(1);
+		Rec->Players.AddDefaulted_GetRef().Name = TEXT("You");
+		auto& HoleRec = Rec->Holes.AddDefaulted_GetRef();
+		HoleRec.Number = H.Number; HoleRec.Par = H.Par;
+		HoleRec.Scores.AddDefaulted_GetRef().Strokes = H.Par;
+		HoleRec.Pin = FVector3f(H.Pins.Contains(PinName) ? H.Pins[PinName] : H.GreenCenter);
+		HoleRec.Tee = FVector3f(T.x,T.y,T.z);
+		const auto D = HoleRec.Pin-HoleRec.Tee;
+		auto From = HoleRec.Tee;
+		for (int32 I=0; I<2; ++I)
+		{
+			auto& Shot = Rec->Shots.AddDefaulted_GetRef();
+			Shot.Start = From;
+			Shot.Rest = I ? HoleRec.Pin : From + D*.59f + FVector3f(-D.Z,0,D.X)*.03f;
+			Shot.FromPin = (From-HoleRec.Pin).Size();
+			Shot.ToPin = (Shot.Rest-HoleRec.Pin).Size();
+			Shot.Total = Shot.Carry = (From-Shot.Rest).Size();
+			Shot.Stroke = I+1;
+			for (int32 J=0; J<=20; ++J)
+			{
+				const float U = J/20.f;
+				Shot.Times.Add(6*U);
+				Shot.Points.Add(FMath::Lerp(From,Shot.Rest,U) + FVector3f(0,100*U*(1-U),0));
+			}
+			From = Shot.Rest;
+		}
+		Ghost.Pick.Record = Rec; Ghost.Pick.Player = 0; Ghost.Pick.Title = TEXT("Previous round");
+		if (GhostTest == TEXT("turns")) Ghost.Pick.Options.Mode = otg::ghost::EMode::Turns;
+	}
 	// -practice -drilltest: a synthetic recorded drive, no files or profile changes.
 	if (bPractice && FParse::Param(FCommandLine::Get(), TEXT("drilltest")))
 	{
@@ -755,6 +811,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 
 void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 {
+	LeaveCart(false);
 	if (PuttingCup->IsVisible())
 		if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetCupOpening(FVector::ZeroVector, 0);
 	History.Save();   // (a round left part way: the holes finished kept)
@@ -1048,6 +1105,7 @@ void AOTGRound::StartHole(int32 Index)
 	Turns.LoadSide(Online.bTogether ? Online.LocalSide : Turns.Game->Next([this](const otg::V3& B) { return PinDist(B); }, Turns.SideIdx));
 	Online.OnStartHole();
 	History.OnHoleStart();
+	if (Ghost.Active()) Ghost.StartHole();
 	PendingShot.Reset();
 	bHasRes = false;
 	Phase = EPhase::Ready;
@@ -1209,6 +1267,7 @@ void AOTGRound::SetClub(const FString& Code)
 
 void AOTGRound::TellLaunchMonitor(bool bTurn)
 {
+	if (Ghost.Waiting()) bTurn = false;
 	if (!Data) return;
 	if (UOTGLaunchMonitorSubsystem* LM = GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>())
 	{
@@ -1251,7 +1310,7 @@ void AOTGRound::Tick(float Dt)
 	// the aim: a yardage stick standing on the spot - white, its top yellow - sized by how far it is
 	// from the camera so it reads the same on screen near or far (true size it'd vanish at 250 m)
 	{
-		const bool bShow = AimMesh && AimMesh->GetVisibleFlag();
+		const bool bShow = !IsDriving() && AimMesh && AimMesh->GetVisibleFlag();
 		AimStick->SetVisibility(bShow);
 		AimStickTop->SetVisibility(bShow);
 		PuttAimLine->SetVisibility(bShow && OnGreen() && PuttAimLine->GetInstanceCount() > 0);
@@ -1271,6 +1330,7 @@ void AOTGRound::Tick(float Dt)
 	Super::Tick(Dt);
 	if (!Data) return;
 	Keep.Tick();
+	if (CartTracks && Camera.Cam) CartTracks->Update(*this,Camera.Cam->GetActorLocation());
 	if (!bHeld) RoundTime += Dt;   // (the test commands' clock: from when the round is shown)
 	HudView.UpdatePinTag();
 	HudView.UpdateTargetTags();
@@ -1288,7 +1348,7 @@ void AOTGRound::Tick(float Dt)
 	// see the ball and where you're aiming - only from view: the ball still meets them; back as the ball's hit)
 	if (AOTGRuntimeCourse* SeeRC = CourseOf(GetWorld()))
 	{
-		if (Phase == EPhase::Ready && !Camera.bFreeView && !Flyover.bOn && !OnGreen() && !bMini && (bClearView || otg::prefs::SeeThrough()))
+		if (Phase == EPhase::Ready && !IsDriving() && !Camera.bFreeView && !Flyover.bOn && !OnGreen() && !bMini && (bClearView || otg::prefs::SeeThrough()))
 		{
 			const FVector Bw = World(Ball);
 			const FVector Dir(FMath::Sin(Heading), -FMath::Cos(Heading), 0);
@@ -1310,6 +1370,14 @@ void AOTGRound::Tick(float Dt)
 		const double F = 1.0 - (RoundTime - TracerLandedAt) / TracerFadeS;
 		TracerMesh->SetFade(float(FMath::Max(F, 0.0)), Camera.CamPos);
 		if (F <= 0) TracerLandedAt = -1;
+	}
+	if (IsDriving())
+	{
+		DriveCart(Dt);
+		Sounds.Tick(Dt);
+		Flag.UpdateFlag(Dt);
+		RainFx.UpdateRain(Dt);
+		return;
 	}
 	if (bPaused) {} // (everything waits)
 	else if (Phase == EPhase::Flying)
@@ -1564,7 +1632,7 @@ void AOTGRound::Tick(float Dt)
 		}   // (practice: holed - another go)
 		else if (PhaseTimer <= 0) Turns.BeginTurn(Turns.NextSide, false);
 	}
-	else if (Phase == EPhase::Holed)
+	else if (Phase == EPhase::Holed && !Ghost.Waiting())
 	{
 		PhaseTimer -= Dt;
 		if (bScorecardAuto && PhaseTimer <= 0)
@@ -1667,8 +1735,9 @@ void AOTGRound::Tick(float Dt)
 		RangeMode.RangeProps->SetWind(Mps > 0.05 ? FVector(-FMath::Sin(F), FMath::Cos(F), 0) : FVector(1, 0, 0), Mps / 0.44704 / 16.0);
 	}
 	HudView.UpdateMap();
-	if (!DrillShot() && !Online.FollowsWeather()) Changing.UpdateChanging(Dt);   // (online: the host's weather, as it changes)
+	if (!DrillShot() && !Online.FollowsWeather() && !(Ghost.Active() && Ghost.Pick.Options.bWeather)) Changing.UpdateChanging(Dt);   // (online: the host's weather, as it changes)
 	Online.Tick(Dt);
+	if (Ghost.Active()) Ghost.Tick(Dt);
 	RainFx.UpdateRain(Dt);
 	RainFx.UpdateWet(Dt);
 	Scene.UpdateStorm(Dt);

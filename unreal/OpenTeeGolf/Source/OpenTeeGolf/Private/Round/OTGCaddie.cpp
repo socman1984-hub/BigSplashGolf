@@ -43,7 +43,7 @@ namespace
 			const FOTGHistoryShot& S = R.Shots[i];
 			if (S.Player != P || !CadUsable(S)) continue;
 			TArray<FCadShot>& A = Out.FindOrAdd(S.Club);
-			if (A.Num() < CadLook) A.Add(FCadShot{ S.BallMph, S.Vla, S.Hla, S.BackSpin, S.SideSpin, S.Source == TEXT("test"), &S, R.Start });
+			if (A.Num() < CadLook) A.Add(FCadShot{ S.BallMph, S.Vla, S.Hla, S.BackSpin, S.SideSpin, (S.Source == TEXT("test") || S.Source == TEXT("swing")), &S, R.Start });
 		}
 	}
 
@@ -352,7 +352,7 @@ otg::caddie::FForm otg::caddie::FormOf(const FOTGHistoryRound& Live, const FStri
 	for (int32 i = Live.Shots.Num() - 1; i >= 0 && F.Shots < CadFormShots; i--)
 	{
 		const FOTGHistoryShot& S = Live.Shots[i];
-		if (S.Player != P || !CadUsable(S) || (Bag.bRealOnly && S.Source == TEXT("test"))) continue;
+		if (S.Player != P || !CadUsable(S) || (Bag.bRealOnly && (S.Source == TEXT("test") || S.Source == TEXT("swing")))) continue;
 		const FClub* C = Bag.Find(S.Club);
 		if (!C || C->Mph <= 0) continue;
 		// (a full swing, struck well enough to say something: a part swing or a mishit says nothing of today's pace)

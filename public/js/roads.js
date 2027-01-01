@@ -135,6 +135,16 @@ export function smoothLine(pts, tolerance = 0.6) {
   return line;
 }
 
+// Unreal's traffic follows points in travel order. Leave the source points in
+// map order so editor removal keys stay valid, including for oneway=-1.
+export function roadNetwork(source) {
+  return {
+    yellowCentre: !!source?.yellowCentre,
+    roads: (source?.roads || []).map(({ kind, width, lanes, oneway, reverse, pts }) =>
+      ({ kind, width, lanes, oneway, pts: reverse ? pts.slice().reverse() : pts })),
+  };
+}
+
 // A road's key: its first, middle and last points to the metre, so one taken out in the course editor
 // stays out when the map's downloaded again (SOTGCourseEditor.cpp makes the same one)
 export const roadKey = (r) => [r.pts[0], r.pts[r.pts.length >> 1], r.pts[r.pts.length - 1]].map(([x, z]) => `${Math.round(x)},${Math.round(z)}`).join(';');

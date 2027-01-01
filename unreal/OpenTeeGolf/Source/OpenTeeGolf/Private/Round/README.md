@@ -25,6 +25,8 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundNet` | `OTGRoundNet.cpp` | An online game's other players: their shots flown here (taking turns: on the round's own ball; everyone at once: their own balls and tracers), where they finished, the hole gate, the host's weather. |
 | `FOTGRoundReplay` | `OTGRoundReplay.cpp` | Shots watched again: the last (V) or any of this round's or the course's saved ones (the H list), paused, slowed, saved (K); online, shown to everyone - asked first, played only if all say yes, the asker controlling it and the others kept in step (`rp_*` messages); and shots watched from the menu (`bWatch`): one of the course's saved shots, or of a round's in History, with Back and Next through the rest, the H list and saving; each on its own hole, pin and weather (`SetScene`). |
 | `FOTGRoundHistory` | `OTGHistoryRecord.cpp` | The round kept to look back at: every shot, each player's hole (putts, penalties, fairway, green), written to `Saved/History` (`.otground`, about 12 KB a round; `OTGHistory.h`) after every hole and when the round is left. The menu's History tab reads them. |
+| `FOTGCartDrive` | Offline exploration from a ready ball. `OTGCartMotion.h` integrates movement and `OTGCartDrive.cpp` fits the wheels to the terrain and owns the cameras and dashboard. `World/OTGTraffic.cpp` handles ambient cars and public road markings separately. |
+| `FOTGRoundGhost` | An opponent from History in solo stroke play. `OTGGhost.cpp` selects qualifying rounds and samples recorded flights. `OTGRoundGhost.cpp` handles playback, turn order and visuals. `OTGGhostScore.cpp` compares completed holes and snapshots the opponent in the unfinished round. |
 | `FOTGRoundKeep` | `OTGRoundKeep.cpp` | The unfinished round: written to `unfinished.json` in the History folder after every shot and as it's left, and carried on with from the Play page (`OTG.Menu.Resume`) - scores, balls, whose turn, weather and History's record. One at a time; not online, the range, practice or the putt-putt. |
 | `FOTGRoundFlyover` | `OTGRoundFlyover.cpp` | The flyover at the start of each hole: an automatic path from tee to green over the ground, or the course's own (views placed in the designer's Flyover tab, saved to the course's `flyover.json`; a course pack's in `Saved/Flyovers/<id>.json`). Enter skips it. |
 | `FOTGRoundHoleVote` | `OTGRoundMenu.cpp` | Online: skipping or going to another hole asked of everyone (`hv_*` messages), done only once all say yes. |
@@ -49,6 +51,25 @@ hole, the ball dropped anywhere, every shot from that spot or on from where it f
 | `OTGRangeTargets.h` | Balloon pop's balloons, the hoops and the boats on their pond: targets met in the ball's flight (they don't change it), checked each frame of it. |
 | `OTGKnockdown.h` | Knock-down's structures (a city block among them): physics blocks asleep till the ball hits one, handed to the ball's collider as prisms before each shot. |
 | `OTGMiniGolf.h` and `OTGMiniGolf*.cpp` | The putt-putt: nine holes it makes itself (the layout in `OTGMiniGolfLayout.h`). |
+
+## Ghost rounds
+
+Play > Round setup > Ghost opponent offers Previous round, Personal best and Choose round.
+History also opens the setup for a specific completed stroke play round. Matching uses the profile
+(or the anonymous You), course ID, effective tees, pin day and exact set of holes. Gross personal
+bests exclude pickups, mulligans, boosts and test shots. Older records grouped swing meter and
+stick shots with test input. Those records can still be played as previous or chosen rounds.
+
+Simultaneous pairs physical swings, excluding penalty strokes and automatic putts. Taking turns
+gives the player the first drive, then compares distance to the hole at the next recorded start
+(including drops). Enter skips a ghost shot. Score only hides the animation. J toggles visibility.
+Esc > Settings changes playback, speed, appearance and comparisons. The original hole score always
+stands. Shot paths are in course metres, with seconds relative to the strike. Only the human player
+is in the live game and History. The ghost's optional weather samples the first shot of each hole.
+
+Run the Unreal automation test `OpenTeeGolf.Round.Ghost`. For an isolated one-hole development check,
+use `-course=<id> -historyautoplay=0 -ghosttest=together -onlinebackup=off` or `-ghosttest=turns`.
+These fixtures play two recorded swings and keep their files under Saved/GhostTest.
 
 ## Practice from History
 

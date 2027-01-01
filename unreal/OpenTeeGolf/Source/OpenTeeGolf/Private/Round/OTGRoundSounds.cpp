@@ -225,6 +225,31 @@ void FOTGRoundSounds::Play(const otg::sound::Clip& Clip, const FVector& At, floa
 	if (Sound) Playing.Add({ Wave, Sound, FPlatformTime::Seconds() + double(Clip.size()) / otg::sound::Rate + 0.4 });
 }
 
+void FOTGRoundSounds::CartNoise(const FVector& At,double Speed,bool Rattle,bool Cutout)
+{
+	if (Quiet()) return;
+	// A damped chassis thud, a much shorter bracket rattle, or the
+	// contactor clicking as the motor winds down.
+	FRandomStream Noise(FMath::Rand());
+	const double Strength=FMath::Clamp(FMath::Abs(Speed)/7.,.12,1.);
+	const double Duration=Cutout ? .48 : Rattle ? .14 : .42;
+	otg::sound::Clip Samples(int32(otg::sound::Rate*Duration));
+	double Low=0.;
+	for (int32 I=0; I<int32(Samples.size()); ++I)
+	{
+		const double T=double(I)/otg::sound::Rate;
+		const double N=Noise.FRand()*2.-1.;
+		Low+=.22*(N-Low);
+		const double Strike=FMath::Exp(-92.*T)*(.45*N+.35*FMath::Sin(5010.*T));
+		double Wave;
+		if (Cutout) Wave=Strike+.31*FMath::Sin(T*(1280.-950.*T))*FMath::Exp(-7.*T);
+		else if (Rattle) Wave=Strike+.35*FMath::Sin(3080.*T)*FMath::Exp(-47.*T);
+		else Wave=Strike+.5*FMath::Sin(T*(605.-410.*T))*FMath::Exp(-17.*T)+1.2*Low*FMath::Exp(-11.*T);
+		Samples[I]=float(Wave*FMath::Min(1.,(Duration-T)*200.));
+	}
+	Play(Samples,At,float(Cutout ? .23 : Strength*(Rattle ? .12 : .82)));
+}
+
 void FOTGRoundSounds::Tick(float Dt)
 {
 	otg::sound::LoadRecordings();

@@ -384,6 +384,10 @@ private:
 	EPage EditBack = EPage::Play;   // (the page the editor was opened from, and goes back to)
 	TArray<FOTGCourseInfo> CourseList;
 	FOTGRoundSetup Setup;
+	FString GhostChoice = TEXT("Off"), GhostFile;
+	bool bGhostPreview = false;
+	TSharedRef<SWidget> GhostPanel(UOTGCourseData* Course);
+	void Challenge(TSharedPtr<const FOTGHistoryRound> Rec, int32 P, const FString& Path);
 	TArray<FOTGPlayerProfile> Profiles, Draft;
 	// each course's aerial photo: its row's thumbnail, the picked course's header, and the backdrop
 	enum class EPhoto : uint8 { Thumb, Header, Backdrop };

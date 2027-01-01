@@ -21,6 +21,8 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("test_shot"), TEXT("Quick test shot"), { EKeys::SpaceBar } },
 		{ TEXT("swing"), TEXT("Swing meter (no launch monitor)"), { EKeys::X } },
 		{ TEXT("continue"), TEXT("Skip / continue"), { EKeys::Enter } },
+		{ TEXT("cart"), TEXT("Drive golf cart / return to ball"), { EKeys::E } },
+		{ TEXT("ghost"), TEXT("Show or hide ghost"), { EKeys::J } },
 		{ TEXT("scorecard"), TEXT("Scorecard"), { EKeys::Tab } },
 		{ TEXT("mulligan"), TEXT("Mulligan"), { EKeys::BackSpace } },
 		{ TEXT("replay"), TEXT("Replay the last shot"), { EKeys::V } },
@@ -214,7 +216,7 @@ namespace
 FString otg::keys::HudLine()
 {
 	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("continue"), TEXT("skip / continue") },
-		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("tee_move"), TEXT("move on the tee") }, { TEXT("clear_view"), TEXT("clear view") }, { TEXT("flyover"), TEXT("flyover") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") }, { TEXT("slope_grid"), TEXT("green slopes") },
+		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("tee_move"), TEXT("move on the tee") }, { TEXT("clear_view"), TEXT("clear view") }, { TEXT("flyover"), TEXT("flyover") }, { TEXT("cart"), TEXT("drive cart") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") }, { TEXT("slope_grid"), TEXT("green slopes") },
 		{ TEXT("weather"), TEXT("weather") }, { TEXT("designer"), TEXT("designer") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } },
 		TEXT("Click the ground or the map to aim     ") + StickHelp() + AimAndClubs(TEXT("fine aim")));
 }

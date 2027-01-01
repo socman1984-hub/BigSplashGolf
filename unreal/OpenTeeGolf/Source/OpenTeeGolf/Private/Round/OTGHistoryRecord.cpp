@@ -182,6 +182,8 @@ void FOTGRoundHistory::OnShot()
 	ClubNum(L.Club.Loft, OTGShotData::Loft, S.Loft); ClubNum(L.Club.SmashFactor, OTGShotData::Smash, S.Smash);
 	S.bClubData = (S.Has & OTGShotData::Club) != 0;
 	S.Source = L.Source;
+	// Keep interactive swings distinct from quick tests without changing monitor processing.
+	if (L.Source == TEXT("test") && (L.Device == TEXT("swing meter") || L.Device == TEXT("stick swing"))) S.Source = TEXT("swing");
 	const auto& O = R->LastOpts;
 	S.bConditions = true;
 	S.WindMps = O.windMps; S.WindFrom = O.windFromDeg; S.TempC = O.tempC;
@@ -216,7 +218,7 @@ void FOTGRoundHistory::OnHoleOut(int32 Side, int32 Total, bool bPicked)
 		FOTGHistoryScore& Sc = H.Scores[M];
 		Sc = FOTGHistoryScore();
 		Sc.Strokes = int8(FMath::Clamp(Total, 0, 127));
-		Sc.bPicked = bPicked;
+		Sc.bPicked = bPicked || Round->bFinishingHole;
 		Sc.bShared = bShared;
 		if (G.Sides[Side].Mulligans.IsValidIndex(CurHoleIndex)) Sc.Mulligans = uint8(FMath::Clamp(G.Sides[Side].Mulligans[CurHoleIndex], 0, 15));
 		if (bShared || !Mine.Num()) continue;

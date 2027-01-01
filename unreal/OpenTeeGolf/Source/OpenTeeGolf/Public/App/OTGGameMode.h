@@ -48,6 +48,8 @@ private:
 	TArray<FKey> HeldUp, HeldDown, HeldAimLeft, HeldAimRight, HeldFast;   // (the held keys, as the player has them: OTGKeys.h)
 	TArray<FKey> HeldTalk;       // (the caddie listens while one is down)
 	bool bTalkDown = false;
+	TArray<FKey> HeldCart;
+	bool bCartDown = false, bViewDown = false, bResetDown = false;
 	// The gamepad (its add-on: OTGAddOns.h): the sticks as they are, without the engine's dead zone
 	bool bPad = false;
 	double PadAxis(const FKey& Key) const;

@@ -98,6 +98,7 @@ void AOTGRound::ChangeClub(int32 Step)
 
 void AOTGRound::TestShot()
 {
+	if (IsDriving()) return;
 	// A strike as a launch monitor would send it: the club's typical one, or for a wedge (or a putt)
 	// one sized to the distance, a little off line (only on the player's turn: it's made for their
 	// club and distance)
@@ -105,7 +106,7 @@ void AOTGRound::TestShot()
 	if (FString Why; Replay.BlocksShots(&Why)) { HudView.Toast(Why, 2.f); return; }
 	Replay.Stop();   // (a replay playing: put away for the shot)
 	if (bRange && Phase == EPhase::Resting && !bPaused) RangeMode.NewBall();   // (the range: a new ball, and hit it)
-	if (Phase != EPhase::Ready || bPaused || !Online.MayHit())
+	if (Phase != EPhase::Ready || bPaused || Ghost.Waiting() || !Online.MayHit())
 	{
 		HudView.Toast(TEXT("Test shot: wait for your turn"), 1.5f);
 		return;
@@ -147,10 +148,11 @@ namespace
 
 bool AOTGRound::MaySwing(bool bSay)
 {
+	if (IsDriving()) return false;
 	// (as a test shot: only on the player's own turn, with nothing else on the screen)
 	if (Replay.bWatch) return false;
 	if (FString Why; Replay.BlocksShots(&Why)) { if (bSay) HudView.Toast(Why, 2.f); return false; }
-	if ((Phase == EPhase::Ready || (bRange && Phase == EPhase::Resting)) && !bPaused && Online.MayHit()) return true;
+	if ((Phase == EPhase::Ready || (bRange && Phase == EPhase::Resting)) && !bPaused && !Ghost.Waiting() && Online.MayHit()) return true;
 	if (bSay) HudView.Toast(TEXT("Swing: wait for your turn"), 1.5f);
 	return false;
 }
@@ -195,7 +197,7 @@ void AOTGRound::SwingKey()
 
 void AOTGRound::StrikeSwing(double P, double Miss, double Kept, const TCHAR* Source)
 {
-	if (Phase != EPhase::Ready || bPaused || !Online.MayHit()) return;
+	if (Phase != EPhase::Ready || bPaused || Ghost.Waiting() || !Online.MayHit()) return;
 	if (P > 1) Miss *= 1 + (P - 1) * 10;   // (an overswing: twice as wild at the top)
 	FOTGBallData B;
 	if (Club == TEXT("PT"))
@@ -282,6 +284,7 @@ void AOTGRound::Continue()
 {
 	// (a replay playing: on to where it stops - someone else's shown to everyone: theirs to say)
 	if (Replay.bOn) { Replay.Skip(); return; }
+	if (Ghost.Waiting()) { Ghost.Finish(); return; }
 	if (Replay.IsFollowing()) return;
 	if (Replay.Share == FOTGRoundReplay::EShare::Leading) { Replay.BackToRound(); return; }
 	// (a replay's bar up: watching a saved shot, again; after the last shot's replay, closed)
@@ -813,6 +816,7 @@ void AOTGRound::Mulligan()
 	Undo.Reset();
 	if (Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx))
 		if (TArray<int32>& M = Turns.Game->Sides[Turns.SideIdx].Mulligans; M.IsValidIndex(HoleIndex)) M[HoleIndex]++;   // (the scorecard says so)
+	if (Ghost.Active()) Ghost.Undo();
 	History.OnMulligan();   // (the shot taken back: not in the round's history either)
 	ClearTracer();
 	PlaceBall(Ball);

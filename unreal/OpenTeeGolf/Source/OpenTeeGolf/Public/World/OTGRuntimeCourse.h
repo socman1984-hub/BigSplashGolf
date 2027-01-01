@@ -279,6 +279,10 @@ private:
 	void BuildBridges();
 	// (the player's buildings, fences, roads and tracks: those whose look changed since they were drawn - all: every one)
 	void BuildStructures(bool bAll = false);
+	friend struct FOTGCartDrive;
+	TSharedPtr<struct FOTGTraffic> Traffic;
+	void BuildTraffic();
+	void MoveTraffic(float Dt);
 	void DrawPlacedLine(const struct FOTGPlacedLine& L, TArray<UActorComponent*>& Out);
 	void PaintPlacedRoads();
 	UStaticMesh* PanelMesh(const FString& Name);   // (a stretch of picket or chain-link fence, and their posts, made once)

@@ -132,7 +132,7 @@ void FOTGRoundKeep::Tick()
 {
 	const AOTGRound& R = *Round;
 	if (R.bHeld || R.Replay.bOn || R.Phase == AOTGRound::EPhase::Flying || !Wanted()) return;
-	const FString Now = FString::Printf(TEXT("%d %d %d %d %d %d"), int32(R.Phase), R.HoleIndex, R.Turns.SideIdx, R.Strokes, R.History.Rec.Shots.Num(), int32(R.Penalty.bOn));
+	const FString Now = FString::Printf(TEXT("%d %d %d %d %d %d %d"), int32(R.Phase), R.HoleIndex, R.Turns.SideIdx, R.Strokes, R.History.Rec.Shots.Num(), int32(R.Penalty.bOn), R.Ghost.Active() ? R.Ghost.Played : -1);
 	if (Now == Stamp) return;
 	Stamp = Now;
 	Save();
@@ -193,6 +193,7 @@ void FOTGRoundKeep::Save()
 
 	// the play
 	TSharedRef<FJsonObject> S = MakeShared<FJsonObject>();
+	R.Ghost.Save(S);
 	S->SetNumberField(TEXT("phase"), int32(R.Phase));
 	S->SetNumberField(TEXT("hole"), R.HoleIndex);
 	S->SetArrayField(TEXT("started"), KeepNums(R.HolesStarted));
@@ -400,6 +401,7 @@ bool FOTGRoundKeep::RestorePlay()
 	if (Sides.Num() != G.Sides.Num()) return false;
 	const int32 Hole = KeepInt(S, TEXT("hole"));
 
+	R.Ghost.Load(S);
 	// the scores so far, the honour, the holes started, and History's record of it all
 	for (int32 i = 0; i < Sides.Num(); i++)
 	{
@@ -542,6 +544,7 @@ bool FOTGRoundKeep::RestorePlay()
 			R.ShowPenaltyChoice(KeepString(S, TEXT("penaltyTitle")));
 		}
 	}
+	R.Ghost.Restore(S);
 	R.Camera.AddressView(true);
 	R.HudView.UpdateHudInfo();
 	R.TellLaunchMonitor(Phase == EPhase::Ready);

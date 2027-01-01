@@ -177,6 +177,18 @@ Springs bunker and pond to check the blades, distant ground and damp banks.
 * `OTGCourseFarLand.cpp` samples the photo around ordinary building
   footprints on any course. The landmark hotel and clubhouse models
   keep their own footprint checks.
+* `OTGTraffic.cpp` reads `play.json` roadNetwork or estimates continuous
+  road segments from the asphalt layer of older courses. It rebuilds
+  after designer road edits. Only usable stretches of at least 75 m get
+  traffic. `OTGTrafficFlow.cpp` assigns a shared queue to each detected
+  intersection and checks oriented footprints for moving and parked vehicles.
+  Traffic watches the cart's projected path and leaves a gap in a queue.
+  These checks don't affect the ball. Set `OTG.Traffic 0` to hide moving cars
+  or `OTG.Traffic.Left 1` before loading to switch driving sides.
+  The round stores wheel strokes in `OTGCartTracks.cpp` and projects nearby
+  tiles using `M_CartTracks` (regenerate with `OTG_ONLY=carttracks`).
+  New exports preserve one-way travel order and lane count. The cart uses
+  the golf cart body, wheel and four hubs from `BigSplashCars/Drive`.
 * `OTGAmenities.cpp` starts at each hole's back tee and prefers sites near
   paths. Tee signs show hole and par. Posts are red at 100 yards, cream at
   150 and blue at 200, measured horizontally to the green centre. Steep

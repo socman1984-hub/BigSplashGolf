@@ -48,6 +48,8 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 	TSharedPtr<FJsonObject> Play;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Play) || !Play.IsValid()) return Fail(TEXT("play.json doesn't read"));
 
+	const TSharedPtr<FJsonObject>* Network = nullptr;
+	RoadNetwork = Play->TryGetObjectField(TEXT("roadNetwork"), Network) ? *Network : TSharedPtr<FJsonObject>();
 	TreeDesign = FOTGTreeDesign::Load(Dir);
 	Structures = StructuresSaved = FOTGStructures::Load(Dir);   // (before the bridges: it takes over the fences they used to have)
 	Bridges = FOTGBridgeDesign::Load(Dir);

@@ -5,12 +5,13 @@
 #   UnrealEditor-Cmd OpenTeeGolf.uproject -ExecutePythonScript=<this file, copied to a path without spaces> -unattended -nullrhi
 # <that folder>/drive: the same car in pieces (--drive), for one that moves: SM_BS_<Body>Body, ...Wheel (its pivot is the
 # axle: roll it about X; the right side's is the same one turned half round) and ...HubFL, FR, RL, RR (the brakes: steer, don't
-# roll). Into /Drive, which isn't cooked until something uses it.
+# roll). Into /Drive, cooked for the drivable cart.
 # The golf cart (build_cart.py, the same options) is one more of them: OTGAmenities.cpp parks it by the tees.
 # A new car: its <Body>_0..4.fbx in the folder, and a line in OTGCars.cpp (Models).
 import os, glob, unreal
 
-FROM = os.environ["OTG_CARS"]
+DAMAGE_ONLY = os.environ.get("OTG_ONLY") == "cartdamage"
+FROM = "" if DAMAGE_ONLY else os.environ["OTG_CARS"]
 ROOT, MATS, MESHES = "/Game/BigSplashCars", "/Game/BigSplashCars/Materials", "/Game/BigSplashCars/Meshes"
 SCREEN = [1.0, .32, .13, .055, .022]       # each version's size on screen
 EAL, MEL, MP = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary, unreal.MaterialProperty
@@ -70,9 +71,9 @@ VC, UV, D1, D3 = (unreal.MaterialExpressionVertexColor, unreal.MaterialExpressio
                   unreal.MaterialExpressionPerInstanceCustomData, unreal.MaterialExpressionPerInstanceCustomData3Vector)
 
 
-def body():
+def body(cart=False):
     # colour from the vertices, except the paint: each car's own (OTGCars.cpp's five numbers a car)
-    m = material("M_BS_Car")
+    m = material("M_BS_DamagedCar" if cart else "M_BS_Car")
     c = custom(m, """
 float paint = saturate(1.0 - abs(Kind.x - 1.0)), rim = saturate(1.0 - abs(Kind.x - 2.0));
 float3 own = pow(max(Col, 0.0), 2.2);
@@ -93,9 +94,9 @@ return base;""", {
                   (c, "Glow", MP.MP_EMISSIVE_COLOR))
 
 
-def glass():
+def glass(cart=False):
     # windows and lamp glass: the tint and how dark from the vertices, more mirror-like at a slant
-    m = material("M_BS_Glass")
+    m = material("M_BS_DamagedGlass" if cart else "M_BS_Glass")
     m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
     v = node(m, VC, -900, 0)
@@ -106,13 +107,14 @@ def glass():
     return finish(m, (c, "return", MP.MP_BASE_COLOR), (c, "Opacity", MP.MP_OPACITY), (r, "", MP.MP_ROUGHNESS))
 
 
-def badge():
+def badge(cart=False):
     t = unreal.AssetImportTask()
     for k, v in dict(filename=os.path.join(FROM, "logo.png"), destination_path=MATS, destination_name="T_BS_Logo",
                      automated=True, replace_existing=True, save=True).items():
         t.set_editor_property(k, v)
-    TOOLS.import_asset_tasks([t])
-    m = material("M_BS_Badge")
+    if not cart:
+        TOOLS.import_asset_tasks([t])
+    m = material("M_BS_DamagedBadge" if cart else "M_BS_Badge")
     s = node(m, unreal.MaterialExpressionTextureSample, -500, 0, texture=unreal.load_asset(MATS + "/T_BS_Logo"))
     r = node(m, unreal.MaterialExpressionConstant, -500, 300, r=.16)
     return finish(m, (s, "RGB", MP.MP_BASE_COLOR), (r, "", MP.MP_ROUGHNESS))
@@ -137,25 +139,107 @@ def bring(file, name, folder):
     return m
 
 
-unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
-OF = {"M_BS_Car": body(), "M_BS_Glass": glass(), "M_BS_Badge": badge()}
-for first in sorted(glob.glob(os.path.join(FROM, "*_0.fbx")) + glob.glob(os.path.join(FROM, "drive", "*_0.fbx"))):
-    folder = ROOT + "/Drive" if os.path.basename(os.path.dirname(first)) == "drive" else MESHES
-    name = "SM_BS_" + os.path.basename(first)[:-6]
-    if EAL.does_asset_exist(folder + "/" + name):
-        EAL.delete_asset(folder + "/" + name)
-    m = bring(first, name, folder)
-    lods = [f for f in (first[:-5] + "%d.fbx" % i for i in range(1, len(SCREEN))) if os.path.exists(f)]
-    for i, f in enumerate(lods, 1):
-        s = bring(f, "%s_%d" % (name, i), "/Game/Developers/CarParts")
-        assert SES.set_lod_from_static_mesh(m, i, s, 0, True) == i
-    for i, slot in enumerate(m.get_editor_property("static_materials")):
-        m.set_material(i, OF[str(slot.get_editor_property("imported_material_slot_name"))])
-    SES.set_lod_screen_sizes(m, SCREEN[:len(lods) + 1])
-    EAL.save_loaded_asset(m)
-    b = m.get_bounding_box()
-    unreal.log("[cars] %s: %d slots, %s triangles, %d uvs, from %s to %s" % (
-        name, len(m.get_editor_property("static_materials")), [m.get_num_triangles(i) for i in range(m.get_num_lods())],
-        SES.get_num_uv_channels(m, 0), b.min, b.max))
-EAL.delete_directory("/Game/Developers/CarParts")
-unreal.log("[cars] done")
+# The drivable cart alone gets these variants. Per-instance floats 5..10
+# carry nose, tail, left, right, total wear and loose-panel motion.
+def cart_wear(m, kind):
+    pos = node(m, unreal.MaterialExpressionPreSkinnedPosition, -1540, 800)
+    corners = node(m, D3, -1470, 970, data_index=5, const_default_value=unreal.LinearColor(0,0,0,0))
+    state = node(m, D3, -1470, 1120, data_index=8, const_default_value=unreal.LinearColor(0,0,0,0))
+    inputs = {"LocalCm": (pos, ""), "Hits": (corners, ""), "Wear": (state, "")}
+    # Body mesh axes in centimetres. +Y is forward, +X driver's left.
+    bend = custom(m, """
+float3 p = LocalCm;
+float endHit = lerp(Hits.y,Hits.x,step(0,p.y));
+float flank = lerp(Wear.x,Hits.z,step(0,p.x));
+float shell = 1-smoothstep(58,90,p.z);
+float bumper = smoothstep(80,124,abs(p.y))*shell;
+float crumple = endHit*bumper*(.67+.33*cos(p.x*.09+p.z*.16));
+float rack = smoothstep(82,176,p.z)*smoothstep(.39,1,Wear.y);
+float panel = smoothstep(39,60,abs(p.x))*shell;
+float3 delta;
+delta.x = -sign(p.x)*flank*panel*6 + rack*(Hits.z-Wear.x)*6;
+delta.y = -sign(p.y)*crumple*13 + rack*(Hits.y-Hits.x)*8;
+delta.z = -crumple*4 - rack*(4+3*p.x/60) + Wear.z*(bumper+panel);
+return delta;
+""", inputs, F3)
+    to_world = node(m, unreal.MaterialExpressionTransform, -180, 770,
+                    transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE,
+                    transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    assert MEL.connect_material_expressions(bend, "", to_world, "")
+    assert MEL.connect_material_property(to_world, "", MP.MP_WORLD_POSITION_OFFSET)
+    if kind == "Badge":
+        return
+    local = node(m, unreal.MaterialExpressionVertexInterpolator, -1200, 650)
+    assert MEL.connect_material_expressions(pos, "", local, "")
+    inputs["LocalCm"] = (local, "")
+    old = MEL.get_material_property_input_node(m, MP.MP_BASE_COLOR)
+    inputs["Original"] = (old, "return")
+    if kind == "Glass":
+        inputs["Alpha"] = (old, "Opacity")
+        cracked = custom(m, """
+// Two impact stars at opposite edges, with fine branching fractures.
+float fracture=0;
+for(int k=0;k<2;++k){
+    float2 v=LocalCm.xz-(k==0 ? float2(27,118) : float2(-29,148));
+    float r=length(v), a=atan2(v.y,v.x)+k;
+    float rays=abs(sin(4*a+.34*sin(7*a)+.045*sin(1.7*r)+.14*sin(.32*r)))*r;
+    float web=abs(frac((r+.7*sin(6*a)+.3*sin(11*a))/3.6)-.5)*3.6;
+    float span=saturate((Wear.y-.19-k*.39)*2.2)*(14+11*pow(abs(cos(3*a)),4));
+    float fissure=1-smoothstep(.07,.35,min(rays,web+step(8,r)));
+    fracture=max(fracture,fissure*saturate(span-r));
+}
+fracture*=step(85,LocalCm.z)*step(0,LocalCm.y);
+Opacity=saturate(Alpha+fracture*.7);
+return lerp(Original,float3(.74,.84,.87),fracture*.95);
+""", inputs, F3, [("Opacity", F1)])
+        assert MEL.connect_material_property(cracked, "return", MP.MP_BASE_COLOR)
+        assert MEL.connect_material_property(cracked, "Opacity", MP.MP_OPACITY)
+    else:
+        scraped = custom(m, """
+float3 p=LocalCm;
+float endMask=smoothstep(80,113,abs(p.y));
+float sideMask=smoothstep(43,57,abs(p.x));
+float hit=max(endMask*lerp(Hits.y,Hits.x,step(0,p.y)),sideMask*lerp(Wear.x,Hits.z,step(0,p.x)));
+float u=lerp(p.y,p.x,endMask);
+float h=p.z-.085*u+.4*sin(u*.23)+.06*sin(u*4.);
+float scuff=1-smoothstep(.06,.39,abs(sin(h*3.9)+.25*sin(h*11.)));
+float mask=saturate((hit*58+5-abs(u+13*sin(floor(h)*1.62)))*.24);
+mask*=saturate(1-abs(h-41)/18)*saturate(hit*8);
+return lerp(Original,float3(.42,.37,.31),mask*(.16+.78*scuff));
+""", inputs, F3)
+        assert MEL.connect_material_property(scraped, "", MP.MP_BASE_COLOR)
+
+
+def cart_materials():
+    for kind, make in (("Car",body), ("Glass",glass), ("Badge",badge)):
+        m = make(True)
+        cart_wear(m,kind)
+        MEL.recompile_material(m)
+        EAL.save_loaded_asset(m)
+        unreal.log("[cart] Saved " + m.get_name())
+
+
+if not DAMAGE_ONLY:
+    unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
+    OF = {"M_BS_Car": body(), "M_BS_Glass": glass(), "M_BS_Badge": badge()}
+    for first in sorted(glob.glob(os.path.join(FROM, "*_0.fbx")) + glob.glob(os.path.join(FROM, "drive", "*_0.fbx"))):
+        folder = ROOT + "/Drive" if os.path.basename(os.path.dirname(first)) == "drive" else MESHES
+        name = "SM_BS_" + os.path.basename(first)[:-6]
+        if EAL.does_asset_exist(folder + "/" + name):
+            EAL.delete_asset(folder + "/" + name)
+        m = bring(first, name, folder)
+        lods = [f for f in (first[:-5] + "%d.fbx" % i for i in range(1, len(SCREEN))) if os.path.exists(f)]
+        for i, f in enumerate(lods, 1):
+            s = bring(f, "%s_%d" % (name, i), "/Game/Developers/CarParts")
+            assert SES.set_lod_from_static_mesh(m, i, s, 0, True) == i
+        for i, slot in enumerate(m.get_editor_property("static_materials")):
+            m.set_material(i, OF[str(slot.get_editor_property("imported_material_slot_name"))])
+        SES.set_lod_screen_sizes(m, SCREEN[:len(lods) + 1])
+        EAL.save_loaded_asset(m)
+        b = m.get_bounding_box()
+        unreal.log("[cars] %s: %d slots, %s triangles, %d uvs, from %s to %s" % (
+            name, len(m.get_editor_property("static_materials")), [m.get_num_triangles(i) for i in range(m.get_num_lods())],
+            SES.get_num_uv_channels(m, 0), b.min, b.max))
+    EAL.delete_directory("/Game/Developers/CarParts")
+    unreal.log("[cars] done")
+cart_materials()
