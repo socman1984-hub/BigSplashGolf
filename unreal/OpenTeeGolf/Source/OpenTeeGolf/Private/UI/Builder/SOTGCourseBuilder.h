@@ -22,6 +22,7 @@
 #include "UI/Builder/SOTGWorldMap.h"
 
 class SBox;
+class SVerticalBox;
 class STextBlock;
 class SEditableTextBox;
 class UOTGHelperSubsystem;
@@ -71,6 +72,27 @@ private:
 	bool bSurvey = false;          // (Claude to compare the course with photos once it's built: offered when it's done)
 	TMap<FString, TSharedPtr<class SOTGClaudeStart>> Starts;   // (by course: kept as the page is made again)
 	void ClaudeLine(const TSharedRef<SVerticalBox>& Into, const FString& CourseId, const FString& Name);
+	// a course the map has no holes for, mapped by Claude from its aerial photo and looked at here before it's
+	// built from that (SOTGCourseBuilderMapping.cpp; the helper's lib/mapping.js)
+	struct FMapping
+	{
+		FString State, Picture, Error, Summary;   // (State: none, open, ready or built)
+		bool bPreparing = false;
+		int32 Greens = 0, Tees = 0, Fairways = 0, Bunkers = 0, Card = 0;
+		struct FHole { int32 Number = 0, Par = 0, Yards = 0, Card = 0; FString Why; };
+		TArray<FHole> Holes;
+		TStrongObjectPtr<UTexture2D> Tex;
+		TSharedPtr<FSlateBrush> Brush;
+		bool Ready() const { return (State == TEXT("ready") || State == TEXT("built")) && Holes.Num() > 0; }
+	} Mapping;
+	int32 MappingSerial = 0;
+	double MappingAt = 0;          // (when to ask how it stands again)
+	bool bMappingAsk = false;      // (starting over: asked about first)
+	TSharedPtr<class SOTGClaudeStart> MapStart;
+	void MappingCall(const TCHAR* Verb, const TCHAR* What = TEXT(""), const TSharedPtr<FJsonObject>& Body = nullptr);
+	void OpenMapping();
+	void MappingBox(const TSharedRef<SVerticalBox>& V);
+	void ShowMapping();            // (its picture, as big as the page)
 	bool bAreaChanged = false;     // (the player moved or resized the box)
 	FString FarKm = TEXT("40");    // (km the distant land reaches: 10, 20, 40)
 	FString LayerBefore;

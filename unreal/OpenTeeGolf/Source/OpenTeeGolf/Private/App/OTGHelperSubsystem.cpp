@@ -553,7 +553,7 @@ void UOTGHelperSubsystem::Enqueue(TSharedRef<FJsonObject> B)
 	});
 }
 
-void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours, const FString& Area, int32 FarKm, bool bSurvey)
+void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours, const FString& Area, int32 FarKm, bool bSurvey, bool bMapped)
 {
 	const TSharedRef<FJsonObject> A = MakeShared<FJsonObject>();
 	A->SetStringField(TEXT("osmType"), OsmType);
@@ -571,6 +571,7 @@ void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FStri
 		A->SetObjectField(TEXT("area"), R);
 	}
 	if (FarKm > 0) A->SetNumberField(TEXT("farKm"), FarKm);
+	if (bMapped) A->SetBoolField(TEXT("mapped"), true);   // (from the map Claude made of it: lib/mapping.js)
 	const TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
 	B->SetStringField(TEXT("kind"), TEXT("build"));
 	B->SetStringField(TEXT("name"), Name);
@@ -809,6 +810,8 @@ FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& Cours
 		return FString::Printf(TEXT("Build what I said yes to on %s in Big Splash Golf, in Blender. Start with the model_next tool and follow what it says, one thing at a time. I approve each finished model in the game before it stands on the course. Blender is open. If you don't have both the Big Splash Golf and the Blender tools, stop and tell me."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
 	if (What == 7)
 		return FString::Printf(TEXT("Do what's on my wish list for %s in Big Splash Golf. Start with get_wish_list: it has the wishes and what the survey left for me. I want all of them that can be done. Find each place on the aerial photo and in the photos it names. Put buildings, fences, walls, roads, bridges and outlines on the course with edit_course, mode suggest, so I can approve them. For what has to be modelled, use suggest_models with player_asked true, then build each with model_next if you have the Blender tools; if you don't, tell me what is left and that Build with Claude in the course editor does it. Take what you've done off the list with tick_wishes. At the end tell me what to do next, step by step."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
+	if (What == 8)
+		return FString::Printf(TEXT("Map %s in Big Splash Golf from its aerial photo: it has no holes on the map. Start with the map_course tool and follow what it says. Find its scorecard on the web, mark the greens, tees, fairways and bunkers you can see, and work out which hole is which. Nothing is built until I've looked at it in the game and said yes. If some of it is marked already, go on from there, and ask me what I want changed if it's finished. If you don't have the Big Splash Golf tools, stop and tell me."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
 	FString Node, Script, Courses;
 	if (!AssistantProgram(Node, Script, Courses)) return FString();
 	// (the game's own folders too: Documents may be on OneDrive, or the courses moved, and the program can't tell)

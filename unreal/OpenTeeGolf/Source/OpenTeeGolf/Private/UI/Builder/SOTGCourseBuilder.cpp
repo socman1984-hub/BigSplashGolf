@@ -29,6 +29,8 @@
 
 using namespace otg::ui;
 
+#include "UI/SOTGClaudeStart.h"
+#include "UI/OTGScrollKeep.h"
 #include "UI/Builder/SOTGBuilderShared.h"
 
 // ------------------------------------------------------------------ the builder
@@ -236,6 +238,8 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 {
 	// the world's courses: asked for a page at a time while the helper gathers them
 	if (!bWorldDone && !bWorldAsking && FPlatformTime::Seconds() >= NextWorld) LoadWorld();
+	// (Claude at work on the course picked, in its own window: how far it has got)
+	if (MappingAt > 0 && FPlatformTime::Seconds() >= MappingAt) MappingCall(TEXT("GET"));
 	// (the test: one step at a time)
 	if (TestStep > 0 && FPlatformTime::Seconds() >= TestAt)
 	{
@@ -256,7 +260,7 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 		else if (TestStep == 3 && !bChecking && !bPhotosLoading)
 		{
 			Shot(TEXT("builder_picked"));
-			TestStep = FParse::Param(FCommandLine::Get(), TEXT("buildertestarea")) && Checked.IsValid() ? 30 : bTestBuild ? 4 : 9;
+			TestStep = FParse::Param(FCommandLine::Get(), TEXT("buildertestmap")) ? 50 : FParse::Param(FCommandLine::Get(), TEXT("buildertestarea")) && Checked.IsValid() ? 30 : bTestBuild ? 4 : 9;
 			TestAt = FPlatformTime::Seconds() + 3;
 		}
 		// (the box: shown, then half as big again each way and looked at, as a drag would)
@@ -302,6 +306,25 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 			TestStep = 44; TestAt = FPlatformTime::Seconds() + 4;
 		}
 		else if (TestStep == 44 && !bTerrainBusy) { UE_LOG(LogTemp, Display, TEXT("terraintest: %d files left %s"), TerrainFiles.Num(), *TerrainStatus); Shot(TEXT("builder_terrain_after")); TestStep = 9; TestAt = FPlatformTime::Seconds() + 2; }
+		// (-buildertestmap: "Map it with Claude" pressed, or the finished map looked at, two holes swapped and swapped back)
+		else if (TestStep == 50)
+		{
+			if (Mapping.Ready()) { ShowMapping(); TestStep = 52; }
+			else { if (MapStart.IsValid()) MapStart->Press(); TestStep = 51; }
+			TestAt = FPlatformTime::Seconds() + 4;
+		}
+		else if (TestStep == 51) { Shot(TEXT("builder_mapping")); TestStep = bTestBuild ? 4 : 9; TestAt = FPlatformTime::Seconds() + 3; }
+		else if (TestStep == 52) { Shot(TEXT("builder_map_big")); TestStep = 53; TestAt = FPlatformTime::Seconds() + 1; }
+		else if (TestStep == 53 || TestStep == 55)
+		{
+			if (TestStep == 53) { AskWhat.Empty(); MakeAsk(); }
+			const TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
+			B->SetNumberField(TEXT("a"), 1); B->SetNumberField(TEXT("b"), 2);
+			MappingCall(TEXT("POST"), TEXT("/swap"), B);
+			TestStep++; TestAt = FPlatformTime::Seconds() + 4;
+		}
+		else if (TestStep == 54) { if (Mapping.Holes.Num()) UE_LOG(LogTemp, Display, TEXT("buildertest: swapped, hole 1 is %d yards"), Mapping.Holes[0].Yards); TArray<float> To = otg::ui::Scrolls(Lower); if (To.Num()) To.Last() = 560; otg::ui::ScrollTo(Lower, To); TestStep = 55; TestAt = FPlatformTime::Seconds() + 1; Shot(TEXT("builder_map_swapped")); }
+		else if (TestStep == 56) { if (Mapping.Holes.Num()) UE_LOG(LogTemp, Display, TEXT("buildertest: back, hole 1 is %d yards"), Mapping.Holes[0].Yards); Shot(TEXT("builder_map_back")); TestStep = bTestBuild ? 4 : 9; TestAt = FPlatformTime::Seconds() + 3; }
 		else if (TestStep == 9) { TestStep = 0; Quit(); }
 	}
 	// other players' versions: the list here, or one on its way got further
@@ -490,6 +513,11 @@ void SOTGCourseBuilder::Pick(int32 I, bool bFly)
 	Status.Empty();
 	FOTGMapCourse& M = Courses[I];
 	NameDraft = M.Name;
+	// (one Claude is mapping, or has: how it stands)
+	Mapping = FMapping();
+	MapStart.Reset();
+	bMappingAsk = false;
+	MappingCall(TEXT("GET"));
 	// (whether the player's own terrain reaches it)
 	if (TerrainFiles.Num()) LoadTerrain();
 	if (bFly) Map->FlyTo(M.Lat, M.Lon, 15);
@@ -582,7 +610,7 @@ void SOTGCourseBuilder::StartBuild()
 	const FOTGMapCourse& M = Courses[Picked];
 	const FString Name = NameDraft.TrimStartAndEnd();
 	const FString Area = bChoosing && bAreaChanged && Map->HasArea() ? Map->GetArea().Param() : FString();
-	H->Build(M.OsmType, M.OsmId, Name.IsEmpty() ? M.Name : Name, M.Location, Group, false, Area, bChoosing ? FCString::Atoi(*FarKm) : 0, bSurvey);
+	H->Build(M.OsmType, M.OsmId, Name.IsEmpty() ? M.Name : Name, M.Location, Group, false, Area, bChoosing ? FCString::Atoi(*FarKm) : 0, bSurvey, Mapping.Ready());
 	bSurvey = false;
 	// (built as it was looked at: the card keeps what's mapped in the box)
 	bAreaChanged = false;

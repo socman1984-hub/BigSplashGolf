@@ -290,7 +290,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 					.Text(FText::FromString(TEXT("To trace from the aerial photo: ") + FString::Join(Bits, TEXT(", "))))];
 		}
 		const FString Q = Checked->GetStringField(TEXT("quality"));
-		for (const TSharedPtr<FJsonValue>& Note : Checked->GetArrayField(TEXT("notes")))
+		if (!Mapping.Ready()) for (const TSharedPtr<FJsonValue>& Note : Checked->GetArrayField(TEXT("notes")))
 			V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Q == TEXT("good") ? Green : Q == TEXT("partial") ? Gold : Warn).WrapTextAt(400).Text(FText::FromString(Note->AsString()))];
 		// (a club with more than one set of holes: which to build)
 		const TArray<TSharedPtr<FJsonValue>>& Groups = Checked->GetArrayField(TEXT("groups"));
@@ -311,6 +311,8 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 			}
 			V->AddSlot().AutoHeight()[Dropdown(Names, Group, [Labels](const FString& K) { const FString* L = Labels.Find(K); return L ? *L : K; }, [this](const FString& K) { Group = K; Rebuild(); }, 12)];
 		}
+		// (no holes on the map: Claude can map it from the photo)
+		MappingBox(V);
 		V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Its name in the game"), 12, Soft)];
 		V->AddSlot().AutoHeight()[SAssignNew(NameBox, SEditableTextBox).Text(FText::FromString(NameDraft)).Font(Font(14))
 			.OnTextChanged_Lambda([this](const FText& T) { NameDraft = T.ToString(); bNameBad = NameBad(&NameOwner); })];
@@ -346,7 +348,8 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		else if (!bChoosing)
 		{
 			auto Build = [this]() { if (OwnArea.IsValid()) OpenArea(); else StartBuild(); };
-			Go->AddSlot().AutoWidth()[otg::menu::Modern() ? otg::menu::Action(TEXT("Build this course"), Build, true, 15) : Button(TEXT("Build this course"), Build, 15, true)];
+			const TCHAR* Say = Mapping.Ready() ? TEXT("Build it from this map") : TEXT("Build this course");
+			Go->AddSlot().AutoWidth()[otg::menu::Modern() ? otg::menu::Action(Say, Build, true, 15) : Button(Say, Build, 15, true)];
 		}
 		else
 		{

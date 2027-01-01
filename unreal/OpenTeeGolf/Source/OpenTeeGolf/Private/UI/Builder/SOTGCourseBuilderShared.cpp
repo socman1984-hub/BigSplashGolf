@@ -297,6 +297,7 @@ void SOTGCourseBuilder::MakeAsk()
 {
 	if (!Over.IsValid()) return;
 	if (AskWhat.IsEmpty()) { Over->SetContent(SNullWidget::NullWidget); Over->SetVisibility(EVisibility::Collapsed); return; }
+	if (AskWhat == TEXT("map")) { ShowMapping(); return; }
 	constexpr float Wide = 590;
 	auto Close = [this]() { AskWhat.Empty(); MakeAsk(); };
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);

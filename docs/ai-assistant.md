@@ -74,6 +74,7 @@ photo you found.
 | `edit_course` | Trees and stands of trees (species, size, height), the kind and height of trees that stand already, trees taken out, car parks (drawn, reshaped or taken out), tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), buildings (new ones put up, and any that stands there changed, resized, turned, moved or taken out), fences, stone walls, roads, footbridges, the walls along a pond, the outlines of greens, fairways, bunkers, tees and ponds, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). It can also put up your own 3D models and take them down (below). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
 | `model_next`, `offer_model` | Take the next thing you said yes to having modelled, and put the finished model forward with a picture of it (see below) |
 | `suggest_models` | Put anything the game has no version of (a turf fan, a sign, a windmill, a dead tree) forward to model in Blender, without a survey |
+| `map_course`, `view_map_photo`, `mark_shapes`, `set_scorecard`, `order_holes`, `finish_mapping` | Map a course that has no holes on the map, from its aerial photo, before it is built (see below) |
 | `survey_course`, `record_survey` | Go round the whole course against photos of the real one, a hole at a time, and put forward what differs (see below) |
 | `mark_spot` | Marks where the assistant thinks something goes, before it is built. The game shows you a little map of the spot, where you say it is right or move it; the assistant reads your answer in `get_course` |
 | `list_changes`, `undo_changes` | Every `edit_course` call is a change set, kept with each of its changes; any can be taken back, with those after it |
@@ -127,6 +128,24 @@ call (`mode: "suggest"`), for instance when you ask it to "suggest, don't change
 
 Applying and taking back change the saved course, so the editor asks you to save your own unsaved
 changes first, then loads the course again.
+
+## Map a course that has no holes on the map
+
+The game builds courses from OpenStreetMap. Some have only their boundary there: no tees, fairways or greens, and no
+lines for the holes. Claude can map one from the aerial photo. You need the Claude app, and it uses your own Claude plan.
+
+1. In the Course builder, find the course and press **See what's mapped there**.
+2. If it has no holes, the card says **No holes on the map**. Press **Map it with Claude**, and allow the game's tools
+   when Claude asks. It can take half an hour or more. What it has marked is kept if it stops.
+3. Claude looks for the scorecard on the web. If there is none, it asks you for yours. It marks the greens, tees,
+   fairways and bunkers it can see, and the game moves each outline onto the mown edge. The card's pars and yardages
+   then settle which hole is which.
+4. Back on the course's card in the game, look at the map. Every hole shows its length beside the scorecard's, and the
+   ones to check are marked. To swap two holes, pick the other number. If an outline is wrong, tell Claude.
+5. Press **Build it from this map**. Nothing is built before that.
+
+Trees can hide a tee or the edge of a fairway, and then it is a guess. After the course is built, you can move outlines
+in the course editor. Updating the course keeps the map.
 
 ## Survey a whole course against photos
 
@@ -225,5 +244,5 @@ files: read what it asks to do before you allow it, and save your other Blender 
   course editor and press Save. The editor says so when the assistant has changed a course since
   it was last put in the game; that Save rebuilds the whole course, which takes some minutes.
 
-For developers: `lib/coursemcp.js` (tools and protocol), `lib/coursesurvey.js` (the survey), `lib/coursemodel.js` (what is built from it), `lib/coursebuild.js` (buildings, fences, bridges and outlines), `lib/coursetrees.js` and `lib/courselots.js` (the trees and car parks it changes), `mcp-stdio.js`, `test/coursemcp-test.js`.
+For developers: `lib/coursemcp.js` (tools and protocol), `lib/coursesurvey.js` (the survey), `lib/coursemodel.js` (what is built from it), `lib/coursebuild.js` (buildings, fences, bridges and outlines), `lib/coursetrees.js` and `lib/courselots.js` (the trees and car parks it changes), `lib/mapping.js` (a course mapped from its photo), `lib/photoedge.js` (outlines moved onto the edge that shows), `lib/holeorder.js` (the holes put in order by the scorecard), `lib/courselayout.js` (the map as the builder takes it), `mcp-stdio.js`, `test/coursemcp-test.js`.
 Protocol revisions 2024-11-05 to 2025-11-25.

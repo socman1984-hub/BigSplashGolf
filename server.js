@@ -23,7 +23,8 @@ import { TREE_SPECIES, TREE_MIXES } from './public/js/treeplace.js';
 import { BUILDING_TYPES, REMOVED } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
-import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
+import { checkCourse, buildCourse, loadOsm, BUILT_DIR } from './lib/builder.js';
+import { mapKey, openMap, mapState, prepareMap, swapHoles, dropMap, layoutOf, mapBuilt } from './lib/mapping.js';
 import { blockedName, renameText, suggestNames } from './lib/blockednames.js';
 import { isOwnTerrain, unpackHeights, gridTerrain } from './lib/sharedheights.js';
 import { findAgain } from './lib/photoshapes.js';
@@ -849,7 +850,11 @@ async function lostTidy(f, sat, geo) {
 
 // Build a course (the endpoint, and the game's queue): { courseId, needsReview }
 async function runBuild(b, log) {
-  const r = await withForeground(() => buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: b.name || null, location: b.location || '', area: b.area || null, farKm: b.farKm || null }, log));
+  // (mapped: laid out from the map the player's AI assistant made of it, lib/mapping.js)
+  const mapped = b.mapped ? mapKey(b.osmType, b.osmId) : null;
+  const layout = mapped ? layoutOf(BUILT_DIR, mapped) : null;
+  const r = await withForeground(() => buildCourse({ osmType: b.osmType, osmId: b.osmId, group: layout ? null : b.group ?? null, name: b.name || null, location: b.location || '', area: b.area || null, farKm: b.farKm || null, layout }, log));
+  if (mapped) mapBuilt(BUILT_DIR, mapped);
   // (grass colours chosen in the builder)
   if (b.surface === 'photo') { const cd0 = readCourseData(r.dataFile); cd0.Surface = 'photo'; fs.writeFileSync(r.dataFile, JSON.stringify(cd0, null, 1)); }
   ensurePhoto(path.dirname(r.dataFile), photoInfo(r.dataFile), { log: (m) => console.log(`[photo] ${m}`) });
@@ -956,6 +961,26 @@ const httpServer = http.createServer(async (req, res) => {
       return json(res, (await ensureCard(id)) || { file: null });
     }
     if (p === '/api/helper/cancel' && req.method === 'POST') { cancelExport(); return json(res, jobState()); }
+    // (a course mapped by the player's AI assistant: lib/mapping.js. GET how it stands; POST opens it, { fresh } from
+    // nothing; POST .../swap { a, b }; DELETE forgets it)
+    if (p === '/api/helper/mapping' || p === '/api/helper/mapping/swap') {
+      const key = mapKey(url.searchParams.get('type') || '', url.searchParams.get('id') || '');
+      if (!key) return json(res, { error: 'No such course' }, 404);
+      if (req.method === 'DELETE') dropMap(BUILT_DIR, key);
+      else if (req.method === 'POST') {
+        const b = await readBody(req).catch(() => ({}));
+        if (p.endsWith('/swap')) { if (!swapHoles(BUILT_DIR, key, +b.a, +b.b)) return json(res, { error: 'Those holes can\'t be swapped' }, 400);
+          // (built before, and its photo thrown away: got again, for the picture)
+          if (!mapState(BUILT_DIR, key).photo) prepareMap(BUILT_DIR, key, { load: loadOsm }).catch((err) => console.log(`[mapping] ${key}: ${err.message}`)); }
+        else {
+          const a = b.area && ['minlat', 'minlon', 'maxlat', 'maxlon'].every((k) => Number.isFinite(b.area[k])) ? b.area : null;
+          openMap(BUILT_DIR, { osmType: url.searchParams.get('type'), osmId: url.searchParams.get('id'), name: String(b.name || '').slice(0, 120), location: String(b.location || '').slice(0, 120), area: a, fresh: b.fresh === true });
+          // (its photo meanwhile: there by the time the assistant asks for it)
+          prepareMap(BUILT_DIR, key, { load: loadOsm }).catch((err) => console.log(`[mapping] ${key}: ${err.message}`));
+        }
+      }
+      return json(res, mapState(BUILT_DIR, key));
+    }
     // (the queue: courses built and put in the game in the background - lib/queue.js)
     if (p === '/api/helper/queue' && req.method === 'GET') return json(res, queueState());
     if (p === '/api/helper/queue' && req.method === 'POST') {

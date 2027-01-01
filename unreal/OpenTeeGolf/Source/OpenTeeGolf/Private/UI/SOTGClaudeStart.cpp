@@ -26,6 +26,7 @@ void SOTGClaudeStart::Construct(const FArguments& Args)
 	Width = Args._Width;
 	bModels = Args._Models;
 	bWishes = Args._Wishes;
+	bMapping = Args._Mapping;
 	ChildSlot[SAssignNew(Body, SBox)];
 	Draw();
 }
@@ -41,6 +42,7 @@ void SOTGClaudeStart::SetGoing(bool b) { if (bGoing != b) { bGoing = b; Draw(); 
 void SOTGClaudeStart::Press()
 {
 	if (bAsking) return;
+	if (OnPress) OnPress();
 	Step = EStep::Asking;
 	bCopied = false;
 	// (Blender has to say itself what's set up in it: a few seconds)
@@ -159,7 +161,7 @@ void SOTGClaudeStart::Draw()
 	};
 	TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 6));
 	auto Add = [&](const TCHAR* L, TFunction<void()> Do, bool bMain = false) { Row->AddSlot()[Button(L, MoveTemp(Do), 12, bMain)]; };
-	const TCHAR* Start = bModels ? TEXT("Build with Claude") : bWishes ? TEXT("Do these with Claude") : bGoing ? TEXT("Go on with Claude") : TEXT("Start with Claude");
+	const TCHAR* Start = bModels ? TEXT("Build with Claude") : bWishes ? TEXT("Do these with Claude") : bGoing ? TEXT("Go on with Claude") : bMapping ? TEXT("Map it with Claude") : TEXT("Start with Claude");
 	const FString Exit = TEXT("Closing its window isn't enough: right-click Claude's icon by the clock and choose Exit.");
 	switch (Step)
 	{
@@ -227,6 +229,7 @@ void SOTGClaudeStart::Draw()
 			Say(TEXT("If Claude says it has no Blender tools, install its Blender connector first."));
 			Add(TEXT("Claude's guide to it"), []() { FPlatformProcess::LaunchURL(TEXT("https://claude.com/resources/tutorials/using-the-blender-connector-in-claude"), nullptr, nullptr); });
 		}
+		else if (bMapping) Say(TEXT("It asks before it uses the game's tools: allow them. It can take half an hour or more, and uses your Claude plan. What it has marked is kept if it stops. You can play meanwhile: the finished map comes here for you to look at."));
 		else Say(TEXT("It asks before it uses the game's tools: allow them. What it finds waits for your yes in the course editor, on the AI assistant tab. You can play meanwhile."));
 		if (bWishes) Say(TEXT("Some of them it models in Blender. Open Blender and leave it open, and install Claude's Blender connector if you haven't."));
 		Add(TEXT("Open it again"), [this]() { Press(); });

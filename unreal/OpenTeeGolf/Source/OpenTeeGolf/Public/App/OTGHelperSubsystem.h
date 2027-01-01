@@ -100,7 +100,7 @@ public:
 	// background, two builds and one export at a time, and carries on next time if the game closes)
 	// Build a course (Name, Location, Group optional), then put it in the game
 	// (Area as Check's; FarKm: how far the distant land reaches, 0 the most)
-	void Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours = false, const FString& Area = FString(), int32 FarKm = 0, bool bSurvey = false);
+	void Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours = false, const FString& Area = FString(), int32 FarKm = 0, bool bSurvey = false, bool bMapped = false);
 	// Update a built course from OpenStreetMap (kept: the editor's trees, grass and looks)
 	void Update(const FString& CourseId);
 	// Export a built course to the game's courses folder (about 5-15 minutes)
