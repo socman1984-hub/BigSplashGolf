@@ -334,7 +334,7 @@ function shotsPanel(R, p, at, gained, moved) {
       if (!isPutt(s)) list.push(['Carry', units.distance(s.carry)], ['Total', units.distance(s.total)], ['Height', units.height(s.apex)], ['Offline', units.side(s.offline)]);
       if (gained.has(s)) list.push(['Strokes gained', signed(gained.get(s))]);
       for (const [k, name, f] of MONITOR_COLUMNS) if (shotSent(s, k) && (!isPutt(s) || k === 'ballSpeed')) list.push([name, f(s[k])]);
-      if (s.sent & SENT.lmCarry && !isPutt(s)) list.push(['Monitor’s carry', units.distance(s.lmCarry / 1.09361)]);
+      if (s.sent & SENT.lmCarry && !isPutt(s)) list.push(['Raw carry', units.distance(s.lmCarry / 1.09361)]);
       facts.replaceChildren(h('h4', {}, `Shot ${s.stroke}: ${isPutt(s) ? 'putt' : clubName(s.club)}`), h('dl', {}, list.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))));
     };
     const step = d => { at += d; moved(at); draw(); };

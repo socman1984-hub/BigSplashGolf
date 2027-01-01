@@ -395,7 +395,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		{ TEXT("Ball speed"), otg::units::Speed(L.Mph, 1) }, { TEXT("Launch"), FString::Printf(TEXT("%.1f°"), L.Launch) }, { TEXT("Apex"), otg::units::Height(L.ApexFt / FtPerM) },
 		{ TEXT("Spin"), L.EarlySpin >= 0 ? Whole(L.EarlySpin) + TEXT(" first\n") + Whole(L.Spin) + TEXT(" final") : Whole(L.Spin) + TEXT(" rpm") }, { TEXT("Spin axis"), Side(L.Axis, TEXT("°"), 1) }, { TEXT("Direction"), Side(L.Direction, TEXT("°"), 1) },
 	};
-	if (L.LmCarryYd >= 0) Cells.Add({ TEXT("Monitor's carry"), Yd(L.LmCarryYd) });
+	if (L.LmCarryYd >= 0) Cells.Add({ TEXT("Raw carry"), Yd(L.LmCarryYd) });
 	const int32 First = Game ? 0 : 3; // The driving range already shows the first three above.
 	for (int32 i = First; i < Cells.Num(); i++)
 	{
