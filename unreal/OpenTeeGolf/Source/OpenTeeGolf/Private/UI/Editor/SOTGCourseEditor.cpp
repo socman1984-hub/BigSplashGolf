@@ -454,6 +454,7 @@ void SOTGCourseEditor::Quick(bool bThenClose)
 	UOTGCourseSubsystem* C = G ? G->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
 	auto Close = [this, bThenClose]() { if (bThenClose && OnClose) OnClose(bExported); };
 	if (!C || bQuicking) { Close(); return; }
+	bAssistFailed = false;
 	const FString Dir = FPaths::Combine(C->CoursesFolder(), Id);
 	// (not in the game yet: the full export, the first time - no quick update without it)
 	if (!FPaths::FileExists(FPaths::Combine(Dir, TEXT("play.json")))) { LoadFullNeeds(); QueueFull(FullNeeds); Changed(); Close(); return; }
@@ -494,7 +495,7 @@ void SOTGCourseEditor::Quick(bool bThenClose)
 				if (Needs.Num()) Self->Status = FString::Printf(TEXT("Most of it in the game (%.1f s). Rebuilding the course for %s in the background: %s."),
 					R.Seconds, *FString::Join(Needs, TEXT(", ")), *Self->FullTime());
 			}
-			else Self->Status = TEXT("Saved, but the game couldn't be updated: ") + R.Message;
+			else { Self->Status = TEXT("Saved, but the game couldn't be updated: ") + R.Message; Self->bAssistFailed = true; }
 			Self->Changed();
 			if (bThenClose && Self->OnClose) Self->OnClose(Self->bExported);
 		});
@@ -527,6 +528,8 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 							const int32 Took = J.Seconds > 0 ? J.Seconds : J.EndedAt > J.StartedAt && J.StartedAt > 0 ? FMath::RoundToInt(J.EndedAt - J.StartedAt) : 0;
 							if (Took > 30 && !FullSecondsFile().IsEmpty()) FFileHelper::SaveStringToFile(FString::FromInt(Took), *FullSecondsFile());
 						}
+						bAssistFailed = !bExported;
+						Changed();
 						Status = bExported ? FString(TEXT("All of it in the game: play it from the menu")) : TEXT("Rebuilding the course for the game didn't work: ") + J.Message + TEXT(". Save tries again.");
 					}
 					if (Top.IsValid()) Top->SetContent(TopBar());
@@ -668,6 +671,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			AssistDecide(All, true);
 			TestAt = FPlatformTime::Seconds() + 6;
 		}
+		else if (TestStep == 1 && bApplyTested && !bApplyShot) { bApplyShot = true; Shot(TEXT("assist_applied")); TestAt = FPlatformTime::Seconds() + 2; }   // (what to do now: Save)
 		else if (TestStep == 1 && bApplyTested)
 		{
 			const int32 Edited = Design.Trees.Num();
@@ -894,6 +898,12 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 				TestShotFrac = TestShotFrac < 0.5f ? 0.6f : 1.f;
 			}
 			TestAt = FPlatformTime::Seconds() + (bProgress ? 0.05 : 1);
+		}
+		// (-editortestassistapply: the rebuild photographed, waited for, and what the tab says after it)
+		else if (TestStep == 4 && bApplyTested)
+		{
+			if (bExporting) { Shot(TEXT("assist_rebuild")); TestAt = FPlatformTime::Seconds() + 3; }
+			else { UE_LOG(LogTemp, Display, TEXT("editortest: %s"), *Status); Shot(TEXT("assist_done")); TestStep = 5; TestAt = FPlatformTime::Seconds() + 2; }
 		}
 		else if (TestStep == 4 && FParse::Param(FCommandLine::Get(), TEXT("editortestprogress"))) { UE_LOG(LogTemp, Display, TEXT("editortest: %s"), *Status); Shot(TEXT("editor_progress_done")); TestStep = 5; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 5) { TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); }

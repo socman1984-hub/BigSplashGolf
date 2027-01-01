@@ -75,6 +75,10 @@ void AOTGRuntimeCourse::BuildBridges()
 		if (C) { Parts.Remove(C); C->DestroyComponent(); }
 	BridgeMeshes.Reset();
 	BuildWaterWalls();   // (their look is the bridge design's too)
+	// (ends that stand on the ground: as it is now, shaped round the walls)
+	if (Data)
+		for (FOTGBridge& B : Data->Bridges.Bridges)
+			if (B.bOnGround) { B.AY = Data->GroundAt(B.AX, B.AZ) + 0.03; B.BY = Data->GroundAt(B.BX, B.BZ) + 0.03; }   // (as SOTGBridgeDesigner EndLiftM)
 	// (the grass kept off them - their ends sit on the ground: OTGGrass.h)
 	if (Data && Turf.Grass.IsValid()) Turf.Grass->SetBridges(Data->Bridges);
 	if (!Data) return;

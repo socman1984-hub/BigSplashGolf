@@ -71,12 +71,13 @@ photo you found.
 | `view_course_area` | A north-up picture of a hole or any part: the aerial photo, or what the simulator has built there |
 | `list_reference_photos`, `view_reference_photo` | The photos of the real course kept for it |
 | `find_reference_photos`, `add_reference_photo`, `place_reference_photo` | Bring photos in from Wikimedia Commons, the course's website or any web address, and say where one was taken |
-| `edit_course` | Trees and stands of trees (species, size, height), the kind and height of trees that stand already, trees taken out, car parks (drawn, reshaped or taken out), tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). It can also put up your own 3D models and take them down (below). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
+| `edit_course` | Trees and stands of trees (species, size, height), the kind and height of trees that stand already, trees taken out, car parks (drawn, reshaped or taken out), tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), buildings (new ones put up, and any that stands there changed, resized, turned, moved or taken out), fences, stone walls, roads, footbridges, the walls along a pond, the outlines of greens, fairways, bunkers, tees and ponds, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). It can also put up your own 3D models and take them down (below). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
 | `model_next`, `offer_model` | Take the next thing you said yes to having modelled, and put the finished model forward with a picture of it (see below) |
+| `suggest_models` | Put anything the game has no version of (a turf fan, a sign, a windmill, a dead tree) forward to model in Blender, without a survey |
 | `survey_course`, `record_survey` | Go round the whole course against photos of the real one, a hole at a time, and put forward what differs (see below) |
 | `mark_spot` | Marks where the assistant thinks something goes, before it is built. The game shows you a little map of the spot, where you say it is right or move it; the assistant reads your answer in `get_course` |
 | `list_changes`, `undo_changes` | Every `edit_course` call is a change set, kept with each of its changes; any can be taken back, with those after it |
-| `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the Big Splash Golf Discord. In the game it's on the course editor's AI assistant tab, Wish list for the developers, with Copy for Discord |
+| `log_cannot_build`, `get_wish_list`, `tick_wishes` | What photos show that none of these tools can do, written out to paste into the Big Splash Golf Discord, and taken off once it's done. In the game it's on the course editor's AI assistant tab, Wish list, with Do these with Claude and Copy for Discord |
 | `put_course_in_game`, `game_export_status` | Write the course out for the Unreal game (over the address only, not the stdio program) |
 
 **Your own models.** `get_course` lists the buildings and objects in your mods folder ([make a mod](modding.md))
@@ -142,11 +143,16 @@ With another assistant, press **Copy a request to survey it** and paste it there
 The assistant looks for photos of the real course on the web, goes round every hole and the
 clubhouse, and lists what differs. Nothing on the course changes until you say so:
 
-* **Waiting for you** has each tree, car park, building or rock it would change, with the reason, how sure it is
+* **Waiting for you** has each tree, building, fence, bridge, car park, rock or outline it would change, with the reason, how sure it is
   and the photo it saw it in. Apply or skip them one at a time, all at once, or only the ones it's sure of.
 * **Trees** are checked for their kind and height too, as far as the photos show them. Where a tree stands and
   is the wrong kind, the assistant changes it where it stands. The course has to be in the game first. Making a
   tree shorter or taller goes from 0.4 to 2.5 times what it was.
+* **Buildings** that are missing are put up, and one that is the wrong kind, size or way round is changed. They are the
+  game's own houses, barns, shelters and so on, so they match a real one in outline, size, storeys and style, not in
+  every detail. Fences, walls, drives and footbridges go up the same way.
+* **Greens, fairways, bunkers, tees and ponds** are drawn again where the aerial photo clearly shows another edge. The
+  height and slopes of the ground stay as they are.
 * **Car parks** are compared with the aerial photo one by one: a missing one is drawn, one with the wrong shape
   is put right, and one that isn't there is taken out. Once you apply it, press Save: the game then builds the
   course again in the background, with painted bays and parked cars. Gravel and grass car parks get no bays.
@@ -155,18 +161,35 @@ clubhouse, and lists what differs. Nothing on the course changes until you say s
   columns, let grass and shrubs grow on them, and put rock or sand at their foot: all of them, or one
   stretch. The height of the cliffs and where they run still come from the survey of the ground. The course
   has to be in the game first; load it again to see them.
-* **To model in Blender** has up to 3 buildings, 6 rock formations (a rock in the sea, a reef, a cliff) and
-  3 kinds of tree the game hasn't got, that are worth a model of their own, with what it had to guess. Yes puts one on the list to build: see
+* **To model in Blender** has up to 3 buildings, 6 rock formations (a rock in the sea, a reef, a cliff),
+  6 other things (a turf fan, a sign, a windmill) and 3 kinds of tree the game hasn't got, dead ones too, that are worth a model of their own, with what it had to guess. Yes puts one on the list to build: see
   [Build what you said yes to](#build-what-you-said-yes-to).
 * **Survey against photos** says how far it got, which holes had no photo, and what it can't change itself,
-  such as the shape of a green.
+  such as a slope.
+
+## After you've chosen
+
+**What to do now**, at the top of the AI assistant tab, always shows the next step:
+
+1. **Choose what you want.** Apply or Skip what waits.
+2. **Save.** What you applied is on the course in the editor, but not in the game yet. Save puts it in.
+3. **Wait.** Small changes take a few seconds. Car parks, outlines and trees taken out need the course built again,
+   which takes some minutes in the background. You can close the editor or play another course meanwhile.
+4. **Play it.** The box says when the changes are in the game. Under **What it changed**, Remove takes one out again.
+
+## The wish list
+
+**Wish list**, below the survey on the same tab, has what the assistant saw and couldn't put on the course. Lists from earlier
+surveys have things it can do now, such as fences and bridges. **Do these with Claude** opens the Claude app with the
+request typed in. What it can build waits for your yes like everything else, what needs a model is made in Blender,
+and it takes off the list what it has done.
 
 A survey cut short goes on where it stopped: ask your assistant to go on with it. A tree on the list is
 placed from the aerial photo, which can be a few metres out, so use Show to check it on the map.
 
 ## Build what you said yes to
 
-After a survey, **Building in Blender** on the AI assistant tab lists the buildings, rocks and kinds of tree you said yes to.
+After a survey, **Building in Blender** on the AI assistant tab lists the buildings, rocks, trees and other things you said yes to.
 
 1. Press **Build with Claude**. The game looks for Claude and Blender. If something isn't set up, it says
    what it would change and asks first.
@@ -202,5 +225,5 @@ files: read what it asks to do before you allow it, and save your other Blender 
   course editor and press Save. The editor says so when the assistant has changed a course since
   it was last put in the game; that Save rebuilds the whole course, which takes some minutes.
 
-For developers: `lib/coursemcp.js` (tools and protocol), `lib/coursesurvey.js` (the survey), `lib/coursemodel.js` (what is built from it), `lib/coursetrees.js` and `lib/courselots.js` (the trees and car parks it changes), `mcp-stdio.js`, `test/coursemcp-test.js`.
+For developers: `lib/coursemcp.js` (tools and protocol), `lib/coursesurvey.js` (the survey), `lib/coursemodel.js` (what is built from it), `lib/coursebuild.js` (buildings, fences, bridges and outlines), `lib/coursetrees.js` and `lib/courselots.js` (the trees and car parks it changes), `mcp-stdio.js`, `test/coursemcp-test.js`.
 Protocol revisions 2024-11-05 to 2025-11-25.

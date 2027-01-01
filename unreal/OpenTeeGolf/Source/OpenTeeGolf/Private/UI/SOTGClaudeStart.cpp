@@ -25,6 +25,7 @@ void SOTGClaudeStart::Construct(const FArguments& Args)
 	Course = Args._Course;
 	Width = Args._Width;
 	bModels = Args._Models;
+	bWishes = Args._Wishes;
 	ChildSlot[SAssignNew(Body, SBox)];
 	Draw();
 }
@@ -158,7 +159,7 @@ void SOTGClaudeStart::Draw()
 	};
 	TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 6));
 	auto Add = [&](const TCHAR* L, TFunction<void()> Do, bool bMain = false) { Row->AddSlot()[Button(L, MoveTemp(Do), 12, bMain)]; };
-	const TCHAR* Start = bModels ? TEXT("Build with Claude") : bGoing ? TEXT("Go on with Claude") : TEXT("Start with Claude");
+	const TCHAR* Start = bModels ? TEXT("Build with Claude") : bWishes ? TEXT("Do these with Claude") : bGoing ? TEXT("Go on with Claude") : TEXT("Start with Claude");
 	const FString Exit = TEXT("Closing its window isn't enough: right-click Claude's icon by the clock and choose Exit.");
 	switch (Step)
 	{
@@ -227,6 +228,7 @@ void SOTGClaudeStart::Draw()
 			Add(TEXT("Claude's guide to it"), []() { FPlatformProcess::LaunchURL(TEXT("https://claude.com/resources/tutorials/using-the-blender-connector-in-claude"), nullptr, nullptr); });
 		}
 		else Say(TEXT("It asks before it uses the game's tools: allow them. What it finds waits for your yes in the course editor, on the AI assistant tab. You can play meanwhile."));
+		if (bWishes) Say(TEXT("Some of them it models in Blender. Open Blender and leave it open, and install Claude's Blender connector if you haven't."));
 		Add(TEXT("Open it again"), [this]() { Press(); });
 		Add(TEXT("Copy the request"), [this]() { Copy(); });
 		break;

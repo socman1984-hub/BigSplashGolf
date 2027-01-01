@@ -16,10 +16,11 @@ class UOTGHelperSubsystem;
 class SOTGClaudeStart : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SOTGClaudeStart) : _Width(400.f), _Models(false) {}
+	SLATE_BEGIN_ARGS(SOTGClaudeStart) : _Width(400.f), _Models(false), _Wishes(false) {}
 		SLATE_ARGUMENT(FString, Course)   // (its name, as the assistant is told it)
 		SLATE_ARGUMENT(float, Width)
 		SLATE_ARGUMENT(bool, Models)
+		SLATE_ARGUMENT(bool, Wishes)      // (the request to do what's on the wish list)
 	SLATE_END_ARGS()
 	void Construct(const FArguments& Args);
 	// (a survey under way: the button says it goes on with it)
@@ -31,7 +32,7 @@ public:
 private:
 	enum class EStep : uint8 { Idle, Asking, NoClaude, NoBlender, OpenBlender, Offer, Connecting, Connected, Opened, Failed };
 	void Ask(const TCHAR* What, bool bFresh = false);
-	int32 Request() const { return bModels ? 6 : 5; }
+	int32 Request() const { return bModels ? 6 : bWishes ? 7 : 5; }
 	void Answer(const TSharedPtr<FJsonObject>& O);
 	void Open();
 	void Copy();
@@ -40,7 +41,7 @@ private:
 	EStep Step = EStep::Idle;
 	FString Course, Said;
 	float Width = 400.f;
-	bool bModels = false, bNeedClaude = false, bNeedAddon = false, bNeedOnline = false;   // (still to set up)
+	bool bModels = false, bWishes = false, bNeedClaude = false, bNeedAddon = false, bNeedOnline = false;   // (still to set up)
 	bool bGoing = false, bCopied = false, bAsking = false, bTimer = false;
 	TSharedPtr<SBox> Body;
 };

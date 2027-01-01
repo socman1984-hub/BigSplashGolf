@@ -221,6 +221,11 @@ public:
 	int32 WishCount = 0;
 	TArray<FString> WishParts;
 	FString WishNote;
+	// What the player does next with the assistant's changes: the box at the top of the tab, from the first
+	// one waiting until the course with them in it is ready to play (bAssistReady) and they've said OK
+	TSharedPtr<SWidget> AssistNow(int32 NWait, int32 NModel);
+	bool bAssistReady = false, bAssistFailed = false;
+	TSharedPtr<class SOTGClaudeStart> AssistWishes;  // ("Do these with Claude": the wish list)
 	TSharedPtr<class SOTGClaudeStart> AssistModels;  // ("Build with Claude": the same)
 	TSharedPtr<class SOTGClaudeStart> AssistStart;   // ("Start with Claude": kept as the panel is made again)
 	FString AssistCopied;                  // (what the last Copy button on the tab put on the clipboard: said under the buttons)
@@ -421,7 +426,7 @@ private:
 	int32 TestStep = 0;
 	double TestAt = 0;
 	float TestShotFrac = 0.25f;   // (-editortestprogress: the quick update run as it is, shots as its bar passes 25% and 60%, and when it's done)
-	bool bForestTested = false, bExtraTested = false, bDialogTested = false, bReviewTested = false, bPondTested = false, bApplyTested = false;
+	bool bForestTested = false, bExtraTested = false, bDialogTested = false, bReviewTested = false, bPondTested = false, bApplyTested = false, bApplyShot = false;
 	int32 OobTest = 0;   // (-editortestoob: the step it's at)
 	int32 NextTest = 0;
 	// (-editortestalign[=X,Z]: the map there, Auto-align, Undo, Auto-align again, Find car parks, a screenshot of each, saved;

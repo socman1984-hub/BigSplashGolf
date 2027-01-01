@@ -20,6 +20,9 @@ struct FOTGBridge
 	double AY = 0, BY = 0;
 	bool bArch = false;             // (flat: straight from end to end; arched: rising Rise in the middle)
 	bool bRails = true;
+	// (its ends stand on the ground, as high as that turns out to be: one the player's AI assistant put up,
+	// lib/coursebuild.js - the runtime course sets AY and BY when it draws it)
+	bool bOnGround = false;
 	FString Look = TEXT("wood");    // wood, stone, white, japanese (the Fab stone arch: always arched, with its parapets)
 	float Width = 2.6f;             // m (the deck's)
 	float Rise = 1.2f;              // m (an arch's, over the straight line between the ends)

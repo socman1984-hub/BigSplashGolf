@@ -111,6 +111,8 @@ FString SOTGCourseEditor::AssistSeenFile() const
 // game's folder (compared when the editor next opens the course)
 void SOTGCourseEditor::AssistInGame()
 {
+	// (told on the assistant's tab: FullNeeds is empty by now, so what there was is remembered by bAssistToGame)
+	if (bAssistToGame) { bAssistReady = true; bAssistFailed = false; }
 	bAssistToGame = false;
 	const FString F = AssistSeenFile();
 	if (!bAssistKnown || F.IsEmpty() || !FPaths::DirectoryExists(FPaths::GetPath(F))) return;
@@ -239,6 +241,7 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			TArray<FString> Needs = FullNeeds;
 			Needs.Add(AssistNeed);
 			SetFullNeeds(Needs);
+			bAssistToGame = true;
 			if (Status.IsEmpty()) Status = TEXT("Your AI assistant changed this course since it was last put in the game: Save puts its changes in. The AI assistant tab shows them.");
 		}
 	}
@@ -326,6 +329,7 @@ void SOTGCourseEditor::ReloadSource(const FString& Say, TFunction<void()> Then)
 		Self->FindShape = INDEX_NONE;
 		Self->HoleI = FMath::Clamp(Self->HoleI, 0, FMath::Max(0, Self->Src.Holes.Num() - 1));
 		Self->bAssistToGame = true;
+		Self->bAssistReady = Self->bAssistFailed = false;
 		Self->bHistKnown = false;
 		Self->Status = Say;
 		Self->Changed();
@@ -381,11 +385,12 @@ void SOTGCourseEditor::AssistDecide(const TArray<FString>& Ids, bool bApply)
 		const int32 NLeft = Left ? Left->Num() : 0;
 		if (bApply && Applied > 0)
 		{
-			Self->ReloadSource(FString::Printf(TEXT("%d change%s applied%s. Save puts %s in the game."), Applied, Applied == 1 ? TEXT("") : TEXT("s"),
+			Self->ReloadSource(FString::Printf(TEXT("%d change%s applied%s. Now press Save: it puts %s in the game."), Applied, Applied == 1 ? TEXT("") : TEXT("s"),
 				NLeft ? *FString::Printf(TEXT(" (%d no longer fit the course)"), NLeft) : TEXT(""), Applied == 1 ? TEXT("it") : TEXT("them")));
+			Self->SideScrollTab = -1;   // (to the top, where what to do next is)
 			return;
 		}
-		Self->Status = Agreed > 0 ? TEXT("Noted. Ask your assistant to build it: it can see you said yes.") : bApply ? TEXT("Nothing applied: they no longer fit the course.") : TEXT("Skipped.");
+		Self->Status = Agreed > 0 ? TEXT("Noted. Press Build with Claude below to have it built.") : bApply ? TEXT("Nothing applied: they no longer fit the course.") : TEXT("Skipped.");
 		Self->Changed();
 		Self->AssistRefresh();
 	});
@@ -487,6 +492,46 @@ void SOTGCourseEditor::AssistPulse()
 	AssistRefresh();
 }
 
+// What to do now: where the assistant's changes are on their way into the game, and the next thing to press
+TSharedPtr<SWidget> SOTGCourseEditor::AssistNow(int32 NWait, int32 NModel)
+{
+	const bool bBusy = bQuicking || bExporting, bToGame = bAssistToGame || FullNeeds.Contains(AssistNeed);
+	if (!NWait && !bBusy && !bToGame && !bAssistReady) return nullptr;
+	if (bBusy && !bToGame) return nullptr;   // (the player's own save)
+	const int32 At = bBusy ? 2 : NWait ? 0 : bToGame ? 1 : 3;
+	const FLinearColor Done(0.40f, 0.86f, 0.48f, 1.f);
+	TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
+	auto Step = [&](int32 N, const FString& Name, const FString& Say) {
+		const bool bHere = N == At, bPast = N < At;
+		P->AddSlot().AutoHeight().Padding(0, 3)[SNew(STextBlock).Font(Font(bHere ? 14 : 12, bHere ? "Bold" : "Regular")).ColorAndOpacity(bHere ? FSlateColor(Gold) : bPast ? FSlateColor(Done) : FSlateColor(Soft))
+			.WrapTextAt(400.f).Text(FText::FromString(FString::Printf(TEXT("%d. %s%s"), N + 1, *Name, bPast ? TEXT(": done") : TEXT(""))))];
+		if (bHere && !Say.IsEmpty()) P->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Ink).WrapTextAt(400.f).Text(FText::FromString(Say))];
+	};
+	const FString Count = FString::Printf(TEXT("%d change%s"), NWait, NWait == 1 ? TEXT("") : TEXT("s"));
+	Step(0, TEXT("Choose what you want"), FString::Printf(TEXT("%s from your assistant wait%s below. Press Apply on those you want and Skip on the rest. Show points one out on the map, with its photo.%s"), *Count, NWait == 1 ? TEXT("s") : TEXT(""),
+		bToGame ? TEXT(" What you've applied already isn't in the game until you save.") : TEXT("")));
+	Step(1, TEXT("Save"), bAssistFailed ? TEXT("The last try didn't work: the reason is at the top. Save tries again.") : TEXT("The changes are on the course here, but not in the game yet. Save puts them in."));
+	if (At == 1) P->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[Button(TEXT("Save"), [this]() { if (!bQuicking && !bExporting) AskSave(0); }, 14, true)];
+	Step(2, TEXT("Wait for the game to take them in"), bExporting ? FString::Printf(TEXT("The course is being rebuilt in the background: %s. You can close the editor or play another course meanwhile. How far it is shows at the top."), *FullTime()) : FString(TEXT("This takes a few seconds.")));
+	Step(3, TEXT("Play it"), TEXT("It worked: the changes are in the game. Close the editor and play the course to see them. If you don't like one, press Remove on it under What it changed, then Save again."));
+	if (At == 3)
+		P->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 4)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Close the editor"), [this]() { AskClose(); }, 13, true)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("OK"), [this]() { bAssistReady = false; Changed(); }, 13)]
+		];
+	// (what's left besides)
+	int32 ToBuild = 0;
+	for (const TPair<FString, FString>& B : AssistSurvey.Builds) ToBuild += B.Value == TEXT("to build");
+	TArray<FString> Also;
+	if (NModel) Also.Add(FString::Printf(TEXT("%d thing%s to model in Blender wait%s for your yes or no."), NModel, NModel == 1 ? TEXT("") : TEXT("s"), NModel == 1 ? TEXT("s") : TEXT("")));
+	if (ToBuild) Also.Add(FString::Printf(TEXT("%d thing%s you said yes to still %s to be built: Build with Claude, below."), ToBuild, ToBuild == 1 ? TEXT("") : TEXT("s"), ToBuild == 1 ? TEXT("has") : TEXT("have")));
+	if (const int32 Left = WishCount + AssistSurvey.Notes.Num(); Left && At != 0) Also.Add(FString::Printf(TEXT("%d thing%s on the wish list: Claude can do most of them, further down."), Left, Left == 1 ? TEXT("") : TEXT("s")));
+	if (Also.Num()) P->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(400.f).Text(FText::FromString(TEXT("Also: ") + FString::Join(Also, TEXT(" "))))];
+	return Section(TEXT("What to do now"), P);
+}
+
 TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 {
 	const FLinearColor Made(1.f, 0.37f, 0.82f, 1.f), Gone(1.f, 0.35f, 0.28f, 1.f), Waits(1.f, 0.82f, 0.29f, 1.f);
@@ -562,6 +607,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		All.Add(I.Id);
 		if (I.Sure == TEXT("high")) Sure.Add(I.Id);
 	}
+	if (const TSharedPtr<SWidget> Now = AssistNow(All.Num(), NBuild)) Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Now.ToSharedRef()];
 	if (All.Num())
 	{
 		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
@@ -618,7 +664,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 	}
 
 	// ---- a survey against photos of the real course: how far it is, and what only the player can put right
-	if (!AssistSurvey.State.IsEmpty())
+	if (!AssistSurvey.State.IsEmpty() && AssistSurvey.State != TEXT("none"))
 	{
 		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
 		const bool bGoing = AssistSurvey.State == TEXT("going");
@@ -632,10 +678,59 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		if (AssistSurvey.Notes.Num())
 		{
 			P->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Wrap(TEXT("For you to put right"), 13, FSlateColor(Ink), true, 400.f)];
-			P->AddSlot().AutoHeight()[Note(TEXT("Your assistant can't change these itself. Some you can with the editor's own tools."))];
+			P->AddSlot().AutoHeight()[Note(TEXT("What your assistant saw and didn't change. Do these with Claude, just below, has it try again."))];
 			for (int32 n = 0; n < AssistSurvey.Notes.Num(); n++) P->AddSlot().AutoHeight().Padding(0, 3)[ItemRow(AssistSurvey.Notes[n], FString::Printf(TEXT("note:%d"), n), Waits, false)];
 		}
 		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Survey against photos"), P)];
+	}
+
+	// ---- the wish list: what the assistant saw that the game can't build yet, to paste in the Discord
+	{
+		TSharedRef<SVerticalBox> Wv = SNew(SVerticalBox);
+		if (WishCount || AssistSurvey.Notes.Num())
+		{
+			if (!AssistWishes.IsValid())
+			{
+				AssistWishes = SNew(SOTGClaudeStart).Wishes(true);
+				// (testing: -claudewishtest presses the button)
+				if (FParse::Param(FCommandLine::Get(), TEXT("claudewishtest"))) AssistWishes->Press();
+			}
+			AssistWishes->SetCourse(bLoaded ? Src.Name : Id);
+			Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[AssistWishes.ToSharedRef()];
+		}
+		if (!WishCount)
+			Wv->AddSlot().AutoHeight()[Note(TEXT("Nothing yet. When your assistant sees something in a photo it can't put on the course, it's listed here."))];
+		else
+		{
+			Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Things your assistant saw and couldn't put on the course. Most it can now: press Do these with Claude. For the rest, copy the list and paste it in the Big Splash Golf Discord, so the developers know what to add."))];
+			// (as it will read there, less Discord's ** for bold)
+			for (int32 n = 0; n < WishParts.Num(); n++)
+			{
+				FString Shown = WishParts[n].Replace(TEXT("**"), TEXT(""));
+				if (Shown.Len() > 1600) Shown = Shown.Left(1600) + TEXT("...");
+				Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Box(Wrap(Shown, 11, FSlateColor(Ink), false, 380.f), FMargin(8, 6), Solid)];
+			}
+			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+			for (int32 n = 0; n < WishParts.Num(); n++)
+			{
+				const FString Part = WishParts[n];
+				const FString Label = WishParts.Num() == 1 ? FString(TEXT("Copy for Discord")) : FString::Printf(TEXT("Copy part %d of %d"), n + 1, WishParts.Num());
+				const int32 Of = WishParts.Num(), N = n + 1;
+				Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(Label, [this, Part, N, Of]() {
+					FPlatformApplicationMisc::ClipboardCopy(*Part);
+					WishNote = Of == 1 ? TEXT("Copied. Paste it in the Big Splash Golf Discord (the Join the Discord button, top right).")
+						: FString::Printf(TEXT("Copied part %d of %d. Paste it in the Discord as its own message, then copy the next."), N, Of);
+					Changed();
+				}, 11, true)];
+			}
+			Row->AddSlot().AutoWidth()[Button(TEXT("Clear the list"), [this]() {
+				ShowDialog(TEXT("Clear the wish list?"), TEXT("Once you've posted it: the list starts again empty. Your assistant adds to it as it finds more."), {},
+					{ { TEXT("Clear it"), [this]() { WishNote.Reset(); AssistPost(TEXT("wishlist"), MakeShared<FJsonObject>(), [this](TSharedPtr<FJsonObject>) { AssistRefresh(); }); } }, { TEXT("Cancel"), nullptr } });
+			}, 11)];
+			Wv->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 2, 0, 0)[Row];
+			if (!WishNote.IsEmpty()) Wv->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(WishNote, 12, FSlateColor(FLinearColor(0.40f, 0.86f, 0.48f, 1.f)), true, 380.f)];
+		}
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(WishCount ? FString::Printf(TEXT("Wish list (%d)"), WishCount) : FString(TEXT("Wish list")), Wv)];
 	}
 
 	// ---- the whole course compared with photos, started from here
@@ -652,14 +747,14 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		AssistStart->SetGoing(bGoing);
 		TSharedRef<SVerticalBox> S = SNew(SVerticalBox);
 		S->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Note(bGoing ? TEXT("Claude goes on with the survey from where it stopped.")
-			: TEXT("Claude looks for photos of the real course on the web, compares every hole, and lists here what it would change: trees, car parks, buildings, rocks, sea cliffs. Nothing changes until you say yes. It uses your own Claude plan, and a whole course uses a lot of it: if it reaches your limit, go on later. What it looks at is sent to Anthropic."))];
+			: TEXT("Claude looks for photos of the real course on the web, compares every hole, and lists here what it would change: trees, buildings, fences, bridges, car parks, rocks, sea cliffs, and the outlines of greens, fairways and bunkers. Nothing changes until you say yes. It uses your own Claude plan, and a whole course uses a lot of it: if it reaches your limit, go on later. What it looks at is sent to Anthropic."))];
 		S->AddSlot().AutoHeight()[AssistStart.ToSharedRef()];
 		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Compare with photos of the real course"), S)];
 	}
 
 	// ---- what it is, and the two switches
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-	V->AddSlot().AutoHeight()[Note(TEXT("An AI assistant of your own (Claude Code, Claude Desktop, Codex) can work on this course from its own app, on your own subscription: trees, tall grass, buildings, water, the course's look. Connect it with the steps below."))];
+	V->AddSlot().AutoHeight()[Note(TEXT("An AI assistant of your own (Claude Code, Claude Desktop, Codex) can work on this course from its own app, on your own subscription: trees, tall grass, buildings, fences, bridges, water, the outlines of greens and bunkers, the course's look. Connect it with the steps below."))];
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Check(TEXT("Ask me before each change"), bAssistApprove, [this](bool b) {
 		bAssistApprove = b;
 		const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -826,43 +921,6 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		C->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[Button(bAssistShowArchived ? TEXT("Hide archived") : FString::Printf(TEXT("Show archived (%d)"), NArchived), [this]() { bAssistShowArchived = !bAssistShowArchived; Changed(); }, 11, bAssistShowArchived)];
 	Out->AddSlot().AutoHeight()[Section(TEXT("What it changed"), C)];
 
-	// ---- the wish list: what the assistant saw that the game can't build yet, to paste in the Discord
-	{
-		TSharedRef<SVerticalBox> Wv = SNew(SVerticalBox);
-		if (!WishCount)
-			Wv->AddSlot().AutoHeight()[Note(TEXT("Nothing yet. When your assistant sees something in a photo the game can't build (a stone bridge, a windmill), it's listed here to paste in the Big Splash Golf Discord."))];
-		else
-		{
-			Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Things your assistant saw that the game can't build yet. Copy it and paste it in the Big Splash Golf Discord, so the developers know what to add."))];
-			// (as it will read there, less Discord's ** for bold)
-			for (int32 n = 0; n < WishParts.Num(); n++)
-			{
-				FString Shown = WishParts[n].Replace(TEXT("**"), TEXT(""));
-				if (Shown.Len() > 1600) Shown = Shown.Left(1600) + TEXT("...");
-				Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Box(Wrap(Shown, 11, FSlateColor(Ink), false, 380.f), FMargin(8, 6), Solid)];
-			}
-			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-			for (int32 n = 0; n < WishParts.Num(); n++)
-			{
-				const FString Part = WishParts[n];
-				const FString Label = WishParts.Num() == 1 ? FString(TEXT("Copy for Discord")) : FString::Printf(TEXT("Copy part %d of %d"), n + 1, WishParts.Num());
-				const int32 Of = WishParts.Num(), N = n + 1;
-				Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(Label, [this, Part, N, Of]() {
-					FPlatformApplicationMisc::ClipboardCopy(*Part);
-					WishNote = Of == 1 ? TEXT("Copied. Paste it in the Big Splash Golf Discord (the Join the Discord button, top right).")
-						: FString::Printf(TEXT("Copied part %d of %d. Paste it in the Discord as its own message, then copy the next."), N, Of);
-					Changed();
-				}, 11, true)];
-			}
-			Row->AddSlot().AutoWidth()[Button(TEXT("Clear the list"), [this]() {
-				ShowDialog(TEXT("Clear the wish list?"), TEXT("Once you've posted it: the list starts again empty. Your assistant adds to it as it finds more."), {},
-					{ { TEXT("Clear it"), [this]() { WishNote.Reset(); AssistPost(TEXT("wishlist"), MakeShared<FJsonObject>(), [this](TSharedPtr<FJsonObject>) { AssistRefresh(); }); } }, { TEXT("Cancel"), nullptr } });
-			}, 11)];
-			Wv->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 2, 0, 0)[Row];
-			if (!WishNote.IsEmpty()) Wv->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(WishNote, 12, FSlateColor(FLinearColor(0.40f, 0.86f, 0.48f, 1.f)), true, 380.f)];
-		}
-		Out->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Section(WishCount ? FString::Printf(TEXT("Wish list for the developers (%d)"), WishCount) : FString(TEXT("Wish list for the developers")), Wv)];
-	}
 	if (!bConnectFirst) Out->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Section(TEXT("Connect your assistant"), K)];
 	return Out;
 }

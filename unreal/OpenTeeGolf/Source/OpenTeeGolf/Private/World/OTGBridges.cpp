@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
@@ -319,6 +320,7 @@ TSharedRef<FJsonObject> FOTGBridge::ToJson() const
 	};
 	O->SetArrayField(TEXT("a"), Arr(AX, AZ, AY));
 	O->SetArrayField(TEXT("b"), Arr(BX, BZ, BY));
+	if (bOnGround) O->SetBoolField(TEXT("ground"), true);
 	O->SetStringField(TEXT("shape"), bArch ? TEXT("arch") : TEXT("flat"));
 	O->SetBoolField(TEXT("rails"), bRails);
 	O->SetStringField(TEXT("look"), Look);
@@ -332,10 +334,12 @@ bool FOTGBridge::FromJson(const TSharedPtr<FJsonObject>& O, FOTGBridge& Out)
 	if (!O.IsValid()) return false;
 	const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* B = nullptr;
-	if (!O->TryGetArrayField(TEXT("a"), A) || !O->TryGetArrayField(TEXT("b"), B) || A->Num() < 3 || B->Num() < 3) return false;
+	if (!O->TryGetArrayField(TEXT("a"), A) || !O->TryGetArrayField(TEXT("b"), B) || A->Num() < 2 || B->Num() < 2) return false;
 	FOTGBridge Br;
-	Br.AX = (*A)[0]->AsNumber(); Br.AZ = (*A)[1]->AsNumber(); Br.AY = (*A)[2]->AsNumber();
-	Br.BX = (*B)[0]->AsNumber(); Br.BZ = (*B)[1]->AsNumber(); Br.BY = (*B)[2]->AsNumber();
+	O->TryGetBoolField(TEXT("ground"), Br.bOnGround);
+	if (!Br.bOnGround && (A->Num() < 3 || B->Num() < 3)) return false;
+	Br.AX = (*A)[0]->AsNumber(); Br.AZ = (*A)[1]->AsNumber(); Br.AY = A->Num() > 2 ? (*A)[2]->AsNumber() : 0;
+	Br.BX = (*B)[0]->AsNumber(); Br.BZ = (*B)[1]->AsNumber(); Br.BY = B->Num() > 2 ? (*B)[2]->AsNumber() : 0;
 	if (!FMath::IsFinite(Br.AX + Br.AZ + Br.AY + Br.BX + Br.BZ + Br.BY) || Br.Span() < 0.5) return false;
 	FString S;
 	if (O->TryGetStringField(TEXT("shape"), S)) Br.bArch = S == TEXT("arch");
@@ -593,3 +597,21 @@ void otg::BridgeMarkerMesh(FMeshDescription& MD, double HeightCm)
 	Block(8, -20, HeightCm);
 	Block(30, HeightCm, HeightCm + 40);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+// A bridge the player's AI assistant put up (lib/coursebuild.js) says where its ends are and not how high:
+// read, and still so once the designer has saved it. Any other without heights is left out
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGBridgeGroundTest, "OpenTeeGolf.Course.BridgeOnGround", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGBridgeGroundTest::RunTest(const FString&)
+{
+	auto Read = [](const TCHAR* T, FOTGBridge& Out) { TSharedPtr<FJsonObject> O; return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(T), O) && FOTGBridge::FromJson(O, Out); };
+	FOTGBridge A, B, C;
+	TestTrue(TEXT("read without heights"), Read(TEXT("{\"a\":[-63.6,-30.8],\"b\":[-58.3,-49.9],\"ground\":true,\"look\":\"wood\",\"shape\":\"flat\",\"width\":2.8}"), A));
+	TestTrue(TEXT("its ends stand on the ground"), A.bOnGround);
+	TestEqual(TEXT("where it ends"), A.BZ, -49.9, 0.01);
+	TestTrue(TEXT("saved and read again"), FOTGBridge::FromJson(A.ToJson(), B) && B.bOnGround);
+	TestFalse(TEXT("one with no heights and nothing said"), Read(TEXT("{\"a\":[0,0],\"b\":[10,0]}"), C));
+	TestTrue(TEXT("one with its heights"), Read(TEXT("{\"a\":[0,0,5],\"b\":[10,0,6]}"), C) && !C.bOnGround && FMath::IsNearlyEqual(C.BY, 6.0));
+	return true;
+}
+#endif
