@@ -1077,8 +1077,11 @@ void AOTGRound::PlaceHoleMarks()
 	TeeHeadMesh->SetWorldLocation(TeeAt + FVector(0, 0, 3.0));
 	TeeHeadMesh->SetWorldRotation(FRotator(180, 0, 0));
 	TeeHeadMesh->SetWorldScale3D(FVector(0.015, 0.015, 0.012));
-	TeeMesh->SetVisibility(!bMini);   // (putt-putt: off a mat on the felt)
-	TeeHeadMesh->SetVisibility(!bMini);
+	// (none on a par 3, where the ball sits on the grass: BallWorld goes by whether the peg shows. Nor at
+	// putt-putt: off a mat on the felt)
+	const bool bPeg = !bMini && H.Par > 3;
+	TeeMesh->SetVisibility(bPeg);
+	TeeHeadMesh->SetVisibility(bPeg);
 }
 
 void AOTGRound::StartHole(int32 Index)
