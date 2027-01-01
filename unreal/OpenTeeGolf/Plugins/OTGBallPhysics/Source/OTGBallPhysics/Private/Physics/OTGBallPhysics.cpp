@@ -942,14 +942,38 @@ namespace otg
 		}
 	}
 
-	LieEffect LieEffectFor(Surface lie, double clubVla)
+	LieEffect LieEffectFor(Surface lie, double clubVla, double plug)
 	{
 		LieEffect fx = LieEffectFor(lie);
 		// (0: no club's known, or a putter)
-		if (clubVla <= 0 || fx.speed >= 1) return fx;
-		const double length = std::clamp((15.0 - clubVla) / 4.0, 0.0, 1.0);
-		fx.speed = 1 - (1 - fx.speed) * (1 + length);
+		if (clubVla > 0 && fx.speed < 1)
+		{
+			const double length = std::clamp((15.0 - clubVla) / 4.0, 0.0, 1.0);
+			fx.speed = 1 - (1 - fx.speed) * (1 + length);
+		}
+		// (buried: a deep cushion of sand between the club and the ball - much less speed, hardly any spin)
+		if (lie == Surface::Sand && plug > 0)
+		{
+			const double deep = std::min(plug, 1.0);
+			fx.speed *= 1 - 0.4 * deep;
+			fx.spin *= 1 - 0.75 * deep;
+		}
 		return fx;
+	}
+
+	namespace
+	{
+		// (into the sand, m/s: up to the first it stays on top, from the second it's buried. A full iron or wedge
+		// comes down into level sand at 18 to 23, a short pitch at 10 to 13, a ball running in at next to nothing)
+		const double PLUG_FROM = 12, PLUG_FULL = 28;
+		// (so deep it's held where it went in, and how far a ball not so deep rolls to be clear of its own mark)
+		const double PLUG_HELD = 0.6, PLUG_CLEAR_M = 0.5;
+	}
+
+	double SandPlug(double intoMps, double wet)
+	{
+		const double into = intoMps * (1 - 0.15 * std::clamp(wet, -1.0, 1.0));
+		return std::clamp((into - PLUG_FROM) / (PLUG_FULL - PLUG_FROM), 0.0, 1.0);
 	}
 
 	StanceSlope StanceSlopeAt(const Course& course, double x, double z, double headingRad, bool leftHanded)
@@ -1119,6 +1143,10 @@ namespace otg
 		const bool hasPin = opts.hasPin;
 		const V3 pin = opts.pin;
 		double sampleAcc = 0;
+		// (the sand it last dug into: how deep and where. Rolling out of its mark it's less and less buried)
+		double dug = 0;
+		V3 dugAt = p;
+		auto plugNow = [&]() { return dug * std::max(0.0, 1 - std::hypot(p.x - dugAt.x, p.z - dugAt.z) / PLUG_CLEAR_M); };
 
 		auto push = [&]() { points.push_back(PathPoint{ t, p.x, p.y, p.z, hypot3(spin.x, spin.y, spin.z), air }); };
 		auto scaleSpin = [&](double k) { spin.x *= k; spin.y *= k; spin.z *= k; };
@@ -1336,7 +1364,20 @@ namespace otg
 					const V3 n = course.NormalAt(p.x, p.z);
 					const of::SurfaceParams& sp = surfaceParams(surf);
 					if (firstImpact) impactRpm = of::RolloutSpinRpm(spin, n);
+					const double into = -dot(v, n);
 					of::ResolveImpact(v, spin, n, sp, firstImpact, &launch.landing);
+					if (surf == Surface::Sand)
+					{
+						// (the deeper it digs, the less it comes out with. A small hop in its own mark doesn't lift it out)
+						if (const double deep = SandPlug(into, wet); deep > plugNow())
+						{
+							dug = deep; dugAt = p;
+							const double keep = deep >= PLUG_HELD ? 0 : 1 - deep / PLUG_HELD;
+							v = scale(v, keep); spin = scale(spin, keep);
+						}
+						// (held: on the face of a bunker too, where it would have rolled back down)
+						if (dug >= PLUG_HELD && dugAt.x == p.x && dugAt.z == p.z) { air = false; push(); break; }
+					}
 					firstImpact = false;
 					bounces++;
 					if (!of::HasRebound(v, n, sp) || bounces > 30) { air = false; alongGround(); }
@@ -1412,6 +1453,7 @@ namespace otg
 		if (points.back().t != t) push();
 		res.result = result;
 		res.rest = p;
+		if (result == "rest" && dug > 0 && course.SurfaceAt(p.x, p.z) == Surface::Sand) res.plug = plugNow();
 		auto hd = [&](double x, double z) { return std::hypot(x - origin.x, z - origin.z); };
 		const double ox = std::sin(opts.heading), oz = std::cos(opts.heading);
 		res.carry = res.hasCarryPoint ? hd(res.carryPoint.x, res.carryPoint.z) : hd(p.x, p.z);

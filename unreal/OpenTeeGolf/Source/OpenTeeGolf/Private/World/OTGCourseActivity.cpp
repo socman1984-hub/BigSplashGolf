@@ -128,6 +128,41 @@ namespace otg::scenery
 		for (FVector3f& P : M.Positions) P*=.01f;
 		return M;
 	}
+
+	// The lip of sand a ball leaves round itself as it buries: an uneven ring, steep on the inside and
+	// trailing away outside. In ball radii; its height is for a plugged ball (FOTGScenery::Plug flattens it).
+	static FModel PlugLip()
+	{
+		FModel M;
+		constexpr int32 Around=48;
+		const double Radii[]={.9,1.16,1.38,1.6,1.84,2.15,2.55,3.05};
+		const double Heights[]={-.3,.1,.42,.55,.47,.27,.08,-.12};
+		constexpr int32 Rings=UE_ARRAY_COUNT(Radii);
+		auto At=[&](int32 I,int32 J)
+		{
+			const double A=2.*UE_DOUBLE_PI*I/Around;
+			const FVector2D Way(FMath::Cos(A),FMath::Sin(A));
+			const double Lump=FMath::PerlinNoise2D(Way*1.7+FVector2D(3.1,7.7)),Grain=FMath::PerlinNoise2D(Way*Radii[J]*5.3+FVector2D(11.3,2.9));
+			const double R=Radii[J]*(1.+(J>1 ? .13*Lump+.035*Grain:0.));
+			const double H=Heights[J]*(Heights[J]>0. ? 1.+.55*Lump+.3*Grain:1.);
+			return V(Way.X*R,Way.Y*R,H)*2.135;
+		};
+		for (int32 J=0;J<Rings;++J) for (int32 I=0;I<Around;++I)
+		{
+			const V Out=At(I,FMath::Min(J+1,Rings-1))-At(I,FMath::Max(J-1,0)),Along=At(I+1,J)-At(I-1,J);
+			const double Speck=FMath::PerlinNoise2D(FVector2D(I*1.37+.5,J*2.71+.5));
+			M.Positions.Add(FModel::Export(At(I,J))*.01f);
+			M.Normals.Add(FModel::Export((Out^Along).GetSafeNormal()));
+			M.Colors.Add(C(.052f,.045f,.024f)*((J<2 ? .55f:J==2 ? .86f:1.f)*(1.f+.22f*float(Speck))));   // (the bunkers' sand, less the sheen this material has and sand hasn't; darker down by the ball)
+		}
+		for (int32 J=0;J+1<Rings;++J) for (int32 I=0;I<Around;++I)
+		{
+			// (wound as FModel::Face winds a face seen from above)
+			const int32 A=J*Around+I,B=(J+1)*Around+I,D=(J+1)*Around+(I+1)%Around,E=J*Around+(I+1)%Around;
+			M.Indices.Append({A,D,B,A,E,D});
+		}
+		return M;
+	}
 }
 
 void FOTGScenery::Activity()
@@ -161,6 +196,12 @@ void FOTGScenery::Activity()
 			Part->SetVisibility(false);
 		}
 		Chips.Add({Part,{},{},0.,0.});
+	}
+	if (auto* Lip=Model(PlugLip()))
+	{
+		Lip->SetVisibleInRayTracing(false);
+		Lip->SetVisibility(false);
+		PlugRim=Lip;
 	}
 	if (!IsDry() && !IsAlpine())
 		for (int32 I=0;I<6;++I)

@@ -79,7 +79,7 @@ void FOTGRoundTurns::ShowOtherBalls()
 		{
 			const double Big = FMath::Max(2.f, otg::prefs::BallScale());
 			OtherBalls[i]->SetWorldScale3D(FVector(0.0427 * Big));
-			OtherBalls[i]->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, 2.135 * Big));
+			OtherBalls[i]->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, Round->BallSitsCm(S.Ball) * Big));
 		}
 	}
 }

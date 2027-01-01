@@ -1755,6 +1755,7 @@ void AOTGRound::Tick(float Dt)
 	const float K = SizeK * (Phase == EPhase::Flying ? FMath::Clamp(CamDist / 2500.f, 1.f, 6.f) : 1.f);
 	BallMesh->SetWorldScale3D(FVector(0.0427 * K));
 	BallMesh->SetWorldLocation(BallWorld(BallShown)); // (sitting on the ground at its new size)
+	if (!bRange && !bMini) FOTGScenery::Plug(CourseOf(GetWorld()), *this, BallMesh->IsVisible() ? PlugAt(BallShown) : 0.0, K);   // (the sand thrown up round it)
 	if (TurfContact)
 	{
 		const FVector P=World(BallShown);

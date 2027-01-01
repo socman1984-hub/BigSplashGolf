@@ -239,6 +239,16 @@ void FOTGRoundKeep::Save()
 		Sides.Add(MakeShared<FJsonValueObject>(X));
 	}
 	S->SetArrayField(TEXT("sides"), Sides);
+	// (the balls down in the sand)
+	TArray<TSharedPtr<FJsonValue>> Plugs;
+	for (const AOTGRound::FPlugged& P : R.Plugs)
+	{
+		TSharedRef<FJsonObject> X = MakeShared<FJsonObject>();
+		KeepSetV3(X, TEXT("ball"), P.At);
+		X->SetNumberField(TEXT("deep"), P.Deep);
+		Plugs.Add(MakeShared<FJsonValueObject>(X));
+	}
+	S->SetArrayField(TEXT("plugs"), Plugs);
 	// (out of bounds or the water, the choice not made yet)
 	if (R.Penalty.bOn)
 	{
@@ -507,6 +517,7 @@ bool FOTGRoundKeep::RestorePlay()
 	}
 	R.Turns.LoadSide(FMath::Clamp(KeepInt(S, TEXT("side")), 0, G.Sides.Num() - 1));
 	R.Turns.NextSide = FMath::Clamp(KeepInt(S, TEXT("next")), 0, G.Sides.Num() - 1);
+	for (const TSharedPtr<FJsonObject>& X : KeepReadObjects(S, TEXT("plugs"))) R.Plugged(KeepV3(X, TEXT("ball")), KeepDouble(X, TEXT("deep")));
 	// (the ball just played isn't in its side's record until the turn is over)
 	R.Ball = KeepV3(S, TEXT("ball"));
 	R.PrevBall = KeepV3(S, TEXT("prev"));

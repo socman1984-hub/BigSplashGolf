@@ -125,8 +125,8 @@ void AOTGRound::OnShot(const FOTGShot& Read)
 	const FOTGShot Shot = otg::practiceball::AsReal(Read, LastBall);
 	if (LastBall.Any()) UE_LOG(LogOTGRound, Display, TEXT("Ball you're hitting: %s (read as %s)"), *otg::practiceball::Says(LastBall), *OTGShotLine(Read));
 	LastShot = Shot;
-	// (the lie, and the club in hand: a long one loses more from a bad lie)
-	const otg::LieEffect Fx = otg::LieEffectFor(Lie, LieVla(ClubIndex(Club)));
+	// (the lie, the club in hand - a long one loses more from a bad lie - and how deep it's in the sand)
+	const otg::LieEffect Fx = otg::LieEffectFor(Lie, LieVla(ClubIndex(Club)), PlugNow());
 	otg::Shot Play;
 	LastBoost = BoostFactor();
 	Play.speedMph = Shot.SpeedMph * Fx.speed * LastBoost;
@@ -365,6 +365,11 @@ void AOTGRound::FinishShotHere()
 	History.OnShot();  // (and in the round's history)
 	const otg::Surface Surface = Course.SurfaceAt(Res.rest.x, Res.rest.z);
 	WaterFx.BallIn(Res);   // (into the water, and no splash yet)
+	if (Res.result == "rest" && !bMini)
+	{
+		Plugged(Res.rest, Res.plug);   // (how deep it went into a bunker's sand)
+		if (Res.plug > 0) UE_LOG(LogOTGRound, Display, TEXT("In the sand: %.0f%% plugged"), Res.plug * 100);
+	}
 	if (DrillShot()) return ScoreDrill();
 	FString Title, Small;
 	if (Res.result == "holed")
@@ -438,6 +443,8 @@ void AOTGRound::FinishShotHere()
 			: Has("branch") ? TEXT("Hit a branch! ") : Has("leaves") ? TEXT("Clipped the leaves. ") : TEXT("");
 		if (bMini) { if (Has("blade")) HudView.Toast(TEXT("Blocked by the windmill!"), 2.5f); }
 		else if (!ReliefNote.IsEmpty()) HudView.Toast(FString::Printf(TEXT("%s%s: dropped in the %s"), *Tree, *ReliefNote, *SurfaceDisplay(Lie).ToLower()), 4.f);
+		else if (const double Plug = PlugNow(); Plug >= PLUG_PLUGGED) HudView.Toast(Tree + TEXT("Plugged in the bunker!"), 3.5f);
+		else if (Plug >= PLUG_SAID) HudView.Toast(FString::Printf(TEXT("%sIn the bunker, %s"), *Tree, *PlugWords(Plug)), 3.5f);
 		else if (Landed != otg::Surface::None && Landed != Lie) HudView.Toast(FString::Printf(TEXT("%sLanded: %s, finished: %s"), *Tree, *SurfaceDisplay(Landed), *SurfaceDisplay(Lie)), 3.5f);
 		else HudView.Toast(FString::Printf(TEXT("%sIn the %s"), *Tree, *SurfaceDisplay(Lie).ToLower()), Tree.IsEmpty() ? 2.5f : 3.5f);
 		ReliefNote.Reset();

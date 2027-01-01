@@ -92,6 +92,17 @@ namespace
 		default: return TEXT("Off the course");
 		}
 	}
+	// How a ball buried that deep in a bunker is said to lie (otg::ShotResult::plug; nothing: on top of the sand)
+	constexpr double PLUG_SAID = 0.15, PLUG_PLUGGED = 0.6;
+	FString PlugWords(double Plug)
+	{
+		return Plug < PLUG_SAID ? FString() : Plug < 0.45 ? TEXT("sitting down") : Plug < PLUG_PLUGGED ? TEXT("half buried") : TEXT("plugged");
+	}
+	FString LieDisplay(otg::Surface S, double Plug)
+	{
+		const FString Words = S == otg::Surface::Sand ? PlugWords(Plug) : FString();
+		return Words.IsEmpty() ? SurfaceDisplay(S) : SurfaceDisplay(S) + TEXT(", ") + Words;
+	}
 	// (the lie's dot: the surface's colour)
 	FLinearColor LieColour(otg::Surface S)
 	{

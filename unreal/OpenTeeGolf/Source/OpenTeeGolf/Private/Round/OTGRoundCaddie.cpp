@@ -351,7 +351,7 @@ otg::ShotResult FOTGRoundCaddie::Predict(const otg::caddie::FClub& C, double Pow
 	const double Boost = R->BoostFactor();
 	otg::Shot S = otg::caddie::Strike(C, Form, Power);
 	// (what the lie takes from this club: more from a long one, as OnShot plays it)
-	const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code)));
+	const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code)), R->PlugNow());
 	S.speedMph *= Boost * (bLie ? Fx.speed : 1.0);
 	// (and what the slope the ball sits on does, aimed that way: Sloped lies)
 	if (bStance)

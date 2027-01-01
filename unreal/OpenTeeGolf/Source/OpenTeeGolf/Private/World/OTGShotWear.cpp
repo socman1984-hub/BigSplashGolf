@@ -102,6 +102,22 @@ void FOTGScenery::Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing)
 		(Landing ? TEXT("sand landing"):TEXT("sand splash")) : TEXT("divot"),*Point.ToString(),Length*2.);
 }
 
+void FOTGScenery::Plug(AOTGRuntimeCourse* Owner,AOTGRound& Player,double Deep,double Size)
+{
+	auto* Site=Owner ? Owner->Scenery.Get():nullptr;
+	auto* Lip=Site ? Site->PlugRim.Get():nullptr;
+	if (!Lip) return;
+	const bool Show=Deep>.05;
+	if (Lip->IsVisible()!=Show) Lip->SetVisibility(Show);
+	if (!Show) return;
+	// Flat to the bunker's slope, and turned its own way at each spot.
+	const auto& P=Player.BallShown;
+	const auto N=Player.Course.NormalAt(P.x,P.z);
+	const FVector Foot=Player.World(P),Up=(Player.World({P.x+N.x,P.y+N.y,P.z+N.z})-Foot).GetSafeNormal();
+	const FQuat Turn=FQuat::FindBetweenNormals(FVector::UpVector,Up)*FQuat(FVector::UpVector,FMath::Frac(P.x*7.31+P.z*3.17)*2.*UE_DOUBLE_PI);
+	Lip->SetWorldTransform(FTransform(Turn,Foot,FVector(Size,Size,Size*(.25+.75*Deep))));
+}
+
 void FOTGScenery::Scatter(FVector P,FVector Axis,double Strength,bool Sand,bool Landing,FRandomStream& R)
 {
 	using namespace otg::scenery;

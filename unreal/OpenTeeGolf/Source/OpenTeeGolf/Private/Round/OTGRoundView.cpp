@@ -86,7 +86,21 @@ FVector AOTGRound::BallWorld(const otg::V3& P) const
 			return Cup + Side * Radius + FVector(0, 0, FMath::Lerp(2.135 * K, -9.05, T));
 		}
 	}
-	return At + FVector(0, 0, 2.135 * K + (bTeed ? TeeLiftCm : 0.0));
+	return At + FVector(0, 0, BallSitsCm(P) * K + (bTeed ? TeeLiftCm : 0.0));
+}
+
+void AOTGRound::Plugged(const otg::V3& At, double Deep)
+{
+	Plugs.RemoveAll([&At](const FPlugged& O) { return Dist(O.At, At) < 0.02; });
+	if (Deep <= 0) return;
+	if (Plugs.Num() >= 64) Plugs.RemoveAt(0);
+	Plugs.Add({ At, FMath::Min(Deep, 1.0) });
+}
+
+double AOTGRound::PlugAt(const otg::V3& P) const
+{
+	for (const FPlugged& O : Plugs) if (Dist(O.At, P) < 0.02 && FMath::Abs(O.At.y - P.y) < 0.02) return O.Deep;
+	return 0;
 }
 
 void AOTGRound::PlaceBall(const otg::V3& P)
