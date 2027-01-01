@@ -156,9 +156,9 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 	// (HasServer, not Available: that one asks whether this is on)
 	if (UOTGCourseLibrary::HasServer())
 		X.Add({ TEXT("sharing"), TEXT("Shared courses"),
-			TEXT("Still being tested. Put your version of a course in the game's library for everyone, or get one another player has worked on. Share with everyone is on the Play page, and Shared versions in the Course builder. Nothing is sent unless you choose to share a course."),
+			TEXT("Still being tested. Put your version of a course in the game's library for everyone, or get one another player has worked on. Share with everyone and Shared courses are on the Play page. Nothing is sent unless you choose to share a course."),
 			{ TEXT("Put your version of a course in the game's library for everyone, or get one another player has worked on."),
-				TEXT("To get one, find the course in the Course builder and look under Shared versions."),
+				TEXT("To see what's there, press Shared courses on the Play page or in the Course builder."),
 				TEXT("To share yours, pick it on the Play page and press Share with everyone. A person checks each course first."),
 				TEXT("Nothing is sent unless you choose to share a course, and you can take yours down at any time."),
 				TEXT("It's new and still being tested.") },

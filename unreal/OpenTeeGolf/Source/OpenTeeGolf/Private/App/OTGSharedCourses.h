@@ -52,6 +52,8 @@ public:
 	// Those of a course on the map ("way/326388023"), recommended first and then the newest
 	TArray<FVersion> For(const FString& Map) const;
 	static FString SetNumber(const FString& Map, const FString& Set);   // (FVersion::Group of a set of holes. Empty: all it has)
+	const TArray<FVersion>& Versions() const { return List; }
+	const TArray<TPair<FString, FString>>& Joined() const { return Joins; }   // (two numbers, one course)
 	const FVersion* Find(const FString& Id) const { return List.FindByPredicate([&](const FVersion& V) { return V.Id == Id; }); }
 
 	// ---- the ones here

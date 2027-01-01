@@ -424,7 +424,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (!GEngine) return EActiveTimerReturnType::Continue;
 			const TArray<TFunction<void()>> Views = bAll
 				? TArray<TFunction<void()>>{ [this]() { GoToPage(EPage::Play); }, [this]() { GoToPage(EPage::Online); }, [this]() { GoToPage(EPage::Practice); }, [this]() { GoToPage(EPage::Shots); },
-					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Clubs); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); }, [this]() { GoToPage(EPage::AddOns); }, [this]() { GoToPage(EPage::Build); }, [this]() { GoToPage(EPage::Mods); }, [this]() { GoToPage(EPage::Backup); } }
+					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Clubs); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); }, [this]() { GoToPage(EPage::AddOns); }, [this]() { GoToPage(EPage::Build); }, [this]() { GoToPage(EPage::Mods); }, [this]() { GoToPage(EPage::Backup); }, [this]() { OpenAllShared(); } }
 				: TArray<TFunction<void()>>{ [this]() { SettingsCat = 0; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 1; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 2; GoToPage(EPage::Settings); },
 					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 5; GoToPage(EPage::Settings); },
 					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); }, [this]() { GoToPage(EPage::Commentary); },

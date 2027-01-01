@@ -11,6 +11,7 @@
 //    brought up to date from the Play page (SOTGMainMenu::EditLink), not here.
 //  - Other players' versions of the course picked, to get one instead of building it (SOTGCourseBuilderShared.cpp;
 //    not out yet: App/OTGSharedCourses.h)
+//  - Shared courses: all of those in the library in one list (SOTGCourseBuilderBrowse.cpp)
 //  - Two views of the same page: numbered steps, one at a time (SOTGCourseBuilderSteps.cpp), and Classic, everything
 //    in one column as it was before them. Both are made of the same parts, so a change to one reaches the other
 //
@@ -49,6 +50,8 @@ public:
 	void Refresh();
 	// A course built here, picked on the map (from the Play page: a newer version of it is out)
 	void Show(const FString& CourseId);
+	// The list of every shared course, over the page (nothing happens without a library)
+	void Browse(bool bOn);
 	// The steps, or the classic view: kept in the settings
 	void SetSteps(bool bOn);
 	bool Steps() const { return bSteps; }
@@ -196,6 +199,29 @@ private:
 	bool bAskBusy = false;
 	FString SharedSaid, WantShown;         // (WantShown: a course to pick once it's on the map)
 	bool bOlder = false;
+	// all of the shared courses (SOTGCourseBuilderBrowse.cpp)
+	struct FShared { int32 Index = INDEX_NONE; int64 Newest = 0; TArray<UOTGSharedCourses::FVersion> Versions; };   // (Index: in Courses)
+	int32 SharedCourses() const;
+	FString BrowseName(const FOTGMapCourse& M) const;
+	FString BrowseSaid() const;
+	void BrowseTick();
+	void ReadBrowse();
+	void AskPlace();
+	void MakeBrowse();
+	void FillBrowse(bool bTop = false);
+	TSharedRef<SWidget> BrowseRow(const FShared& S);
+	void SeeShared(int32 I);
+	TSharedRef<SWidget> BrowseOffer();     // (the way to it, in the classic view)
+	TSharedPtr<SBox> BrowseBox, BrowseList;
+	TArray<FShared> SharedAll;             // (newest first)
+	TMap<FGuid, int32> LibNumbers;            // (a course's number in the library -> index in Courses)
+	int32 NumbersAt = 0, Unnamed = 0, BrowseFound = 0, BrowseMost = 40;
+	int32 BrowseSeen = -1, BrowseOf = 0, BrowseBuilt = 0;   // (what the list was last made from)
+	FString BrowseWords, BrowseSort = TEXT("new");
+	TMap<FString, FString> Places;         // ("way/326388023" -> its town, kept between games)
+	TSet<FString> PlacesAsked;
+	bool bBrowse = false, bPlacesRead = false, bPlaceAsking = false;
+	double PlaceAt = 0;
 	int32 SharedSeen = -1;
 	void SharedTest();                     // (-gettest: see there)
 	int32 GetStep = 0;

@@ -132,6 +132,19 @@ TSharedRef<SWidget> SOTGMainMenu::MySharedLink(int32 Size)
 	return SharedLib() ? Ghost(TEXT("My shared courses"), [this]() { GoToPage(EPage::Shared); }, Size) : SNullWidget::NullWidget;
 }
 
+TSharedRef<SWidget> SOTGMainMenu::AllSharedLink(int32 Size)
+{
+	if (!SharedLib()) return SNullWidget::NullWidget;
+	return SNew(SBox).ToolTipText(FText::FromString(TEXT("Every course other players have shared, in one list")))
+		[Ghost(TEXT("Shared courses"), [this]() { OpenAllShared(); }, Size)];
+}
+
+void SOTGMainMenu::OpenAllShared()
+{
+	GoToPage(EPage::Build);
+	if (Builder.IsValid()) Builder->Browse(true);
+}
+
 TSharedRef<SWidget> SOTGMainMenu::SharePage()
 {
 	UOTGCourseLibrary* L = SharedLib();

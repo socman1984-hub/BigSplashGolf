@@ -377,6 +377,7 @@ TSharedRef<SWidget> SOTGMainMenu::ModernPlay(const FOTGCourseInfo& Info, UOTGCou
 				[Ghost(TEXT("Mods"),[this]() { GoToPage(EPage::Mods); },15)];
 		LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,12,0)
 			[Ghost(TEXT("Load a shared course"),[this]() { bShowLoadShared = true; OpenPlay(EPlayView::Library); },15)];
+		LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,SharedLib() ? 12 : 0,0)[AllSharedLink(15)];
 		LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,SharedLib() ? 12 : 0,0)[MySharedLink(15)];
 	}
 	LibraryLinks->AddSlot().AutoWidth().VAlign(VAlign_Center)[Ghost(TEXT("Course library"),Browse,17)];

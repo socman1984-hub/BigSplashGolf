@@ -157,6 +157,7 @@ void SOTGCourseBuilder::StepsLayout()
 				+ SHorizontalBox::Slot().AutoWidth()[SAssignNew(Side, SBox).WidthOverride(StepsWide)[SAssignNew(Lower, SBox)]]
 			]
 		]
+		+ SOverlay::Slot()[SAssignNew(BrowseBox, SBox).Visibility(EVisibility::Collapsed)]
 		+ SOverlay::Slot()[SAssignNew(Over, SBox).Visibility(EVisibility::Collapsed)]
 	];
 	// (kept as the steps are made again: what's typed, and a terrain file being added)
@@ -318,6 +319,11 @@ void SOTGCourseBuilder::FindPage(FPage& P)
 	{
 		const FOTGMapCourse& M = Courses[Picked];
 		P.Add(StepsCard(StepsOffer(M.Name, M.Location)));
+	}
+	if (Lib())
+	{
+		const int32 N = SharedCourses();
+		P.Add(StepsCard(StepsOffer(N ? FString::Printf(TEXT("Shared courses (%d)"), N) : FString(TEXT("Shared courses")), TEXT("Look through the ones other players have already worked on."), Button(TEXT("See them all"), [this]() { Browse(true); }, 12))));
 	}
 	if (!bPicked && !Found.Num())
 	{
@@ -595,6 +601,7 @@ void SOTGCourseBuilder::ToolsPage(FPage& P)
 
 // -buildersteps="<do>|<do>...", each in turn, then the game closes: search=<words>, pick=<n> (of what was found), step=<n>,
 // tools, jobs, back (to the steps), classic, steps, claude (Map it with Claude), photos, name=<name>, build,
+// browse, map (the shared courses opened and closed), listed (wait for them), filter=<words>, sort=<new|name>, see=<n> (of them, newest first),
 // found, scroll=<px>, shot=<name>, wait=<s>, checked, mapped, built (wait for that, two minutes at most; built: an hour). "steps: " in the log
 void SOTGCourseBuilder::StepsTest()
 {
@@ -636,6 +643,11 @@ void SOTGCourseBuilder::StepsTest()
 	else if (K == TEXT("photos")) { bPhotosOpen = true; Rebuild(); TArray<float> To = otg::ui::Scrolls(Lower); for (float& F : To) F = 100000.f; otg::ui::ScrollTo(Lower, To); }
 	else if (K == TEXT("name")) { if (NameBox.IsValid()) NameBox->SetText(FText::FromString(X)); }
 	else if (K == TEXT("build")) StartBuild();
+	else if (K == TEXT("browse") || K == TEXT("map")) Browse(K == TEXT("browse"));
+	else if (K == TEXT("listed")) { if (!Until(BrowseSeen >= 0 && SharedAll.Num() && !bPlaceAsking && !SharedAll.ContainsByPredicate([this](const FShared& S) { return !PlacesAsked.Contains(FString::Printf(TEXT("%s/%lld"), *Courses[S.Index].OsmType, Courses[S.Index].OsmId)) && Courses[S.Index].Location.IsEmpty(); }), 90)) return; }
+	else if (K == TEXT("filter")) { BrowseWords = X; MakeBrowse(); FillBrowse(true); }
+	else if (K == TEXT("sort")) { BrowseSort = X; MakeBrowse(); FillBrowse(true); }
+	else if (K == TEXT("see")) { if (SharedAll.IsValidIndex(FCString::Atoi(*X))) SeeShared(SharedAll[FCString::Atoi(*X)].Index); }
 	else if (K == TEXT("scroll")) { TArray<float> To = otg::ui::Scrolls(Lower); for (float& F : To) F = FCString::Atof(*X); otg::ui::ScrollTo(Lower, To); }
 	else if (K == TEXT("shot")) { if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), *X)); }
 	else if (K == TEXT("wait")) StepsWait = Now + FCString::Atof(*X);

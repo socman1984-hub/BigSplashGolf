@@ -70,6 +70,8 @@ private:
 	TSharedRef<SWidget> ShareAllTool(const struct FOTGCourseInfo& Info);
 	TSharedRef<SWidget> CameFromLine(const struct FOTGCourseInfo& Info, float Up);   // (from the library: whose, and a newer one)
 	TSharedRef<SWidget> MySharedLink(int32 Size);
+	TSharedRef<SWidget> AllSharedLink(int32 Size);   // (everyone's)
+	void OpenAllShared();                            // (their list: SOTGCourseBuilder::Browse)
 	const FSlateBrush* SharePicture(const FString& File);
 	void ShareTest(const FString& Ids);
 	FString ShareOf, ShareBy, ShareNote, ShareSaid;   // (the course; as typed; what came of it)

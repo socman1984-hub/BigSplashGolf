@@ -228,10 +228,13 @@ void SOTGCourseBuilder::ClassicLayout()
 							})
 						], FMargin(12, 10), Solid)
 				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[BrowseOffer()]
 				+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(Lower, SBox)]
 			]
 		]
 		]
+		// (every shared course)
+		+ SOverlay::Slot()[SAssignNew(BrowseBox, SBox).Visibility(EVisibility::Collapsed)]
 		// (a question about somebody's version, over it all)
 		+ SOverlay::Slot()[SAssignNew(Over, SBox).Visibility(EVisibility::Collapsed)]
 	];
@@ -243,6 +246,7 @@ void SOTGCourseBuilder::Layout()
 {
 	MapStart.Reset();
 	if (bSteps) StepsLayout(); else ClassicLayout();
+	MakeBrowse();
 	// (the words searched for)
 	if (SearchBox.IsValid() && !SearchWords.IsEmpty()) SearchBox->SetText(FText::FromString(SearchWords));
 }
@@ -386,6 +390,7 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 	}
 	// other players' versions: the list here, or one on its way got further
 	if (const UOTGSharedCourses* L = Lib(); L && L->GetRevision() != SharedSeen) { SharedSeen = L->GetRevision(); Rebuild(); }
+	BrowseTick();
 	SharedTest();
 	StepsTest();
 	// (sent to the queue and not heard of since)

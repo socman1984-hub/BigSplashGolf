@@ -241,11 +241,17 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			]
 			+ SHorizontalBox::Slot().FillWidth(1)[SNullWidget::NullWidget]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Load a course a friend shared with you (an .otgcourse file)")))[Ghost(TEXT("Load shared"), [this]() { bShowLoadShared = !bShowLoadShared; LoadSharedNote.Empty(); Rebuild(); }, 13)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bModern ? AllSharedLink(13) : SNullWidget::NullWidget]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bModern ? MySharedLink(13) : SNullWidget::NullWidget]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Ghost(TEXT("+ New course"), ToBuild, 13)]
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[bModern ? Chip(TEXT("Favorites only"), [this]() { bFavoritesOnly = !bFavoritesOnly; Rebuild(); }, bFavoritesOnly, FLinearColor::Transparent, 12) : SNullWidget::NullWidget]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[bModern ? SNullWidget::NullWidget : MySharedLink(13)]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[bModern ? SNullWidget::NullWidget : AllSharedLink(13)]
+			+ SHorizontalBox::Slot().AutoWidth()[bModern ? SNullWidget::NullWidget : MySharedLink(13)]
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[bShowLoadShared ? LoadSharedPanel() : SNullWidget::NullWidget]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 10)
 		[
