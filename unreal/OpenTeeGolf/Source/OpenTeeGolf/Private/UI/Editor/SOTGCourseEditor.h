@@ -213,7 +213,7 @@ public:
 	TMap<FString, TSharedPtr<FSlateBrush>> AssistPhotoBrushes;
 	TArray<TStrongObjectPtr<UTexture2D>> AssistPhotoTex;
 	TSharedPtr<FSlateBrush> AssistPhotoBrush(const FString& PhotoId);
-	struct FAssistSurvey { FString State, Next; int32 Done = 0, Of = 0; TArray<TPair<FString, FString>> Areas; TArray<FAssistItem> Notes; TArray<FString> Builds, NoPhoto; } AssistSurvey;
+	struct FAssistSurvey { FString State, Next; int32 Done = 0, Of = 0; TArray<TPair<FString, FString>> Areas; TArray<FAssistItem> Notes; TArray<TPair<FString, FString>> Builds; TArray<FString> NoPhoto; } AssistSurvey;   // (Builds: what the player said yes to modelling, and how each stands)
 	bool bAssistAreas = false;             // (its areas listed)
 	FString AssistPicked;                  // (the change shown: a waiting one's id, or <set id>:<index>)
 	// (the wish list: what the game can't build yet, as the helper writes it out for the Discord - one
@@ -221,6 +221,7 @@ public:
 	int32 WishCount = 0;
 	TArray<FString> WishParts;
 	FString WishNote;
+	TSharedPtr<class SOTGClaudeStart> AssistModels;  // ("Build with Claude": the same)
 	TSharedPtr<class SOTGClaudeStart> AssistStart;   // ("Start with Claude": kept as the panel is made again)
 	FString AssistCopied;                  // (what the last Copy button on the tab put on the clipboard: said under the buttons)
 	FString PhotoThing, PhotoCopied;       // (what to build from photos, as typed; and what that section's buttons did)

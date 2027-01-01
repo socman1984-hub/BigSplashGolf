@@ -51,7 +51,7 @@ export function initAssistantPanel(ed) {
         <div>${esc(cap(o.text))}</div>
         ${o.why ? `<div class="muted small">${esc(o.why)}</div>` : ''}
         ${o.sure ? `<div class="muted small">${{ high: 'Sure of it', medium: 'Fairly sure', low: 'Not sure' }[o.sure] || ''}</div>` : ''}
-        ${id === picked ? photosOf(o) : ''}
+        ${id === picked || (o.wait && o.photos?.[0]?.startsWith('model_')) ? photosOf(o) : ''}
         <div class="btn-row">${Number.isFinite(o.x) ? '<button data-do="show">Show</button>' : ''}${buttons}</div>
       </div>
     </li>`;

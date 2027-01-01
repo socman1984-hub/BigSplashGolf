@@ -805,6 +805,8 @@ FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& Cours
 		return FString::Printf(TEXT("Make %s in Big Splash Golf look more like the real course. Find photos of it, go through it a hole at a time, and fix the trees, tall grass, buildings and water where the photos show a difference. Record anything the game can't build, and tell me what you changed."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
 	if (What == 5)
 		return FString::Printf(TEXT("Survey %s in Big Splash Golf against photos of the real course. Start with the survey_course tool and follow what it says: find photos on the web, go round every hole, and put forward what differs for me to approve. Don't build anything in Blender yet. If your plan's limit stops you, I'll ask you to go on with the survey later."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
+	if (What == 6)
+		return FString::Printf(TEXT("Build what I said yes to on %s in Big Splash Golf, in Blender. Start with the model_next tool and follow what it says, one thing at a time. I approve each finished model in the game before it stands on the course. Blender is open. If you don't have both the Big Splash Golf and the Blender tools, stop and tell me."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
 	FString Node, Script, Courses;
 	if (!AssistantProgram(Node, Script, Courses)) return FString();
 	// (the game's own folders too: Documents may be on OneDrive, or the courses moved, and the program can't tell)

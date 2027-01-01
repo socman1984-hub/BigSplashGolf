@@ -1,7 +1,8 @@
 // "Start with Claude": opens the player's Claude app on a new chat with the request to survey a course
 // against photos already typed in. The player presses Send there: the game itself never talks to the AI. If
 // Claude isn't connected to the game yet it offers to do that first (the helper's "Set it up for me", its
-// Claude half alone). In the course editor's AI assistant tab and on the course builder's finished builds
+// Claude half alone). Models: the request to build what the player said yes to instead, with Blender looked
+// for, set up and open as well. In the course editor's AI assistant tab and on the course builder's finished builds
 
 #pragma once
 
@@ -15,9 +16,10 @@ class UOTGHelperSubsystem;
 class SOTGClaudeStart : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SOTGClaudeStart) : _Width(400.f) {}
+	SLATE_BEGIN_ARGS(SOTGClaudeStart) : _Width(400.f), _Models(false) {}
 		SLATE_ARGUMENT(FString, Course)   // (its name, as the assistant is told it)
 		SLATE_ARGUMENT(float, Width)
+		SLATE_ARGUMENT(bool, Models)
 	SLATE_END_ARGS()
 	void Construct(const FArguments& Args);
 	// (a survey under way: the button says it goes on with it)
@@ -27,8 +29,9 @@ public:
 	void Connect();
 
 private:
-	enum class EStep : uint8 { Idle, Asking, NoClaude, Offer, Connecting, Connected, Opened, Failed };
-	void Ask(const TCHAR* What);
+	enum class EStep : uint8 { Idle, Asking, NoClaude, NoBlender, OpenBlender, Offer, Connecting, Connected, Opened, Failed };
+	void Ask(const TCHAR* What, bool bFresh = false);
+	int32 Request() const { return bModels ? 6 : 5; }
 	void Answer(const TSharedPtr<FJsonObject>& O);
 	void Open();
 	void Copy();
@@ -37,6 +40,7 @@ private:
 	EStep Step = EStep::Idle;
 	FString Course, Said;
 	float Width = 400.f;
+	bool bModels = false, bNeedClaude = false, bNeedAddon = false, bNeedOnline = false;   // (still to set up)
 	bool bGoing = false, bCopied = false, bAsking = false, bTimer = false;
 	TSharedPtr<SBox> Body;
 };

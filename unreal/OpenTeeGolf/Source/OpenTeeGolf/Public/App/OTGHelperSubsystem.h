@@ -136,7 +136,8 @@ public:
 	// Code, 1 the settings for Claude Desktop, 2 a request to make CourseName like the real course,
 	// 3 a request to Claude Code to connect Blender's own MCP server, 4 a request to build Thing (in the
 	// player's words) in Blender from their photos and put it up on CourseName,
-	// 5 a request to survey CourseName against photos of the real course.
+	// 5 a request to survey CourseName against photos of the real course, 6 one to build what the player
+	// said yes to from it in Blender.
 	// Empty (0 and 1): no assistant tools in this copy of the game
 	FString AssistantSetupText(int32 What, const FString& CourseName = FString(), const FString& Thing = FString()) const;
 	// Where the player puts their photos for the assistant to build from (request 4): a folder for each

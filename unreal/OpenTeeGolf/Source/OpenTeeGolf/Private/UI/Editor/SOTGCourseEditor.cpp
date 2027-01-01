@@ -567,7 +567,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 	{
 		auto Shot = [](const TCHAR* N) { if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), N)); };
 		int32 WantTab = -1;
-		if (TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortesttab="), WantTab) && Tab != WantTab) { Tab = WantTab; Changed(); TestAt = FPlatformTime::Seconds() + 1; }
+		if (TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortesttab="), WantTab) && Tab != WantTab) { Tab = WantTab; Changed(); int32 Wait = 1; FParse::Value(FCommandLine::Get(), TEXT("editortestwait="), Wait); TestAt = FPlatformTime::Seconds() + Wait; }
 		// (-editortestopen=tee: that surface's grass opened in the Grass tab; -editortestheight=: its preview from that high)
 		// (-editortestopen=bunker: the bunker sand's pictures)
 		else if (FString Op; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestopen="), Op) && (Op == TEXT("bunker") ? !bSandOpen : !TurfOpen.Contains(Op)))

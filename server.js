@@ -1308,7 +1308,8 @@ const httpServer = http.createServer(async (req, res) => {
       //   POST refs/photo/<id>       { pos, heading, hole }; DELETE takes it out
       // Off unless OTG_PHOTO_REFS=1: asking Claude costs more than it gives for now. The editor's
       // panel stays hidden while this says so, and nothing here can reach Claude or the web.
-      if (process.env.OTG_PHOTO_REFS !== '1') return json(res, { disabled: true, error: 'Photos of the real course are turned off' }, !m[2] && req.method === 'GET' ? 200 : 403);
+      // (a picture kept already is only read: the editor's AI assistant panel shows those a finding names)
+      if (process.env.OTG_PHOTO_REFS !== '1' && !(m[2] === 'img' && req.method === 'GET')) return json(res, { disabled: true, error: 'Photos of the real course are turned off' }, !m[2] && req.method === 'GET' ? 200 : 403);
       const f = courseFile(m[1]);
       const cg = f && courseGeo(f);
       if (!cg) return json(res, { error: 'No real-world data for this course' }, 404);

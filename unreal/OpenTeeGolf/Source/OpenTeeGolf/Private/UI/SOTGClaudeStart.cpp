@@ -24,6 +24,7 @@ void SOTGClaudeStart::Construct(const FArguments& Args)
 {
 	Course = Args._Course;
 	Width = Args._Width;
+	bModels = Args._Models;
 	ChildSlot[SAssignNew(Body, SBox)];
 	Draw();
 }
@@ -41,7 +42,8 @@ void SOTGClaudeStart::Press()
 	if (bAsking) return;
 	Step = EStep::Asking;
 	bCopied = false;
-	Ask(TEXT(""));
+	// (Blender has to say itself what's set up in it: a few seconds)
+	Ask(TEXT(""), bModels);
 	Draw();
 }
 
@@ -61,7 +63,7 @@ void SOTGClaudeStart::Connect()
 	}));
 }
 
-void SOTGClaudeStart::Ask(const TCHAR* What)
+void SOTGClaudeStart::Ask(const TCHAR* What, bool bFresh)
 {
 	UOTGHelperSubsystem* H = Helper();
 	if (!H) { Step = EStep::Failed; Said = TEXT("The course helper isn't running."); return; }
@@ -70,7 +72,7 @@ void SOTGClaudeStart::Ask(const TCHAR* What)
 	FString Mods = otg::mods::Folder();
 	FPaths::NormalizeFilename(Mods); FPaths::CollapseRelativeDirectories(Mods);
 	TWeakPtr<SOTGClaudeStart> Weak = SharedThis(this);
-	H->Request(*What ? TEXT("POST") : TEXT("GET"), FString::Printf(TEXT("/api/helper/setup%s?only=claude&mods=%s"), What, *FGenericPlatformHttp::UrlEncode(Mods)), FString(),
+	H->Request(*What ? TEXT("POST") : TEXT("GET"), FString::Printf(TEXT("/api/helper/setup%s?mods=%s%s%s"), What, *FGenericPlatformHttp::UrlEncode(Mods), bModels ? TEXT("") : TEXT("&only=claude"), bFresh ? TEXT("&fresh=1") : TEXT("")), FString(),
 		[Weak](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
 			const TSharedPtr<SOTGClaudeStart> S = Weak.Pin();
 			if (!S.IsValid()) return;
@@ -84,7 +86,7 @@ void SOTGClaudeStart::Answer(const TSharedPtr<FJsonObject>& O)
 {
 	if (Step != EStep::Asking && Step != EStep::Connecting) return;   // (given up meanwhile)
 	bool bSupported = false, bFound = false, bBusy = false;
-	const TSharedPtr<FJsonObject>* C = nullptr; const TSharedPtr<FJsonObject>* Job = nullptr;
+	const TSharedPtr<FJsonObject>* C = nullptr; const TSharedPtr<FJsonObject>* B = nullptr; const TSharedPtr<FJsonObject>* Job = nullptr;
 	if (O.IsValid()) O->TryGetBoolField(TEXT("supported"), bSupported);
 	if (!bSupported || !O->TryGetObjectField(TEXT("claude"), C))
 	{
@@ -98,13 +100,28 @@ void SOTGClaudeStart::Answer(const TSharedPtr<FJsonObject>& O)
 	if (O->TryGetObjectField(TEXT("job"), Job)) { (*Job)->TryGetBoolField(TEXT("busy"), bBusy); (*Job)->TryGetStringField(TEXT("error"), Error); (*Job)->TryGetStringField(TEXT("message"), Message); }
 	if (Step == EStep::Connecting)
 	{
-		if (State == TEXT("ready")) Step = EStep::Connected;
+		if (State == TEXT("ready") && (!bModels || (!bBusy && Error.IsEmpty()))) Step = EStep::Connected;
 		else if (!bBusy) { Step = EStep::Failed; Said = Error.IsEmpty() ? FString(TEXT("Claude isn't connected. Try again.")) : Error; }
 		else Said = Message;
 		return;
 	}
+	// (Blender: there and new enough, set up, and open)
+	bool bBlender = true, bOpen = true;
+	bNeedClaude = State != TEXT("ready"); bNeedAddon = bNeedOnline = false;
+	if (bModels)
+	{
+		bBlender = bOpen = false;
+		if (O->TryGetObjectField(TEXT("blender"), B))
+		{
+			bool bAddon = false, bOnline = false;
+			(*B)->TryGetBoolField(TEXT("ok"), bBlender); (*B)->TryGetBoolField(TEXT("open"), bOpen);
+			(*B)->TryGetBoolField(TEXT("addon"), bAddon); (*B)->TryGetBoolField(TEXT("online"), bOnline);
+			bNeedAddon = !bAddon; bNeedOnline = !bOnline;
+		}
+	}
 	if (!bFound) Step = EStep::NoClaude;
-	else if (State == TEXT("ready")) Open();
+	else if (!bBlender) Step = EStep::NoBlender;
+	else if (!bNeedClaude && !bNeedAddon && !bNeedOnline) { if (bOpen) Open(); else Step = EStep::OpenBlender; }
 	else if (State == TEXT("broken")) { Step = EStep::Failed; Said = TEXT("Claude's settings file has a mistake in it, so the game leaves it alone. Ask for help on our Discord."); }
 	else Step = EStep::Offer;
 }
@@ -112,7 +129,7 @@ void SOTGClaudeStart::Answer(const TSharedPtr<FJsonObject>& O)
 void SOTGClaudeStart::Open()
 {
 	const UOTGHelperSubsystem* H = Helper();
-	const FString T = H ? H->AssistantSetupText(5, Course) : FString();
+	const FString T = H ? H->AssistantSetupText(Request(), Course) : FString();
 	if (T.IsEmpty()) { Step = EStep::Failed; Said = TEXT("This copy of the game has no assistant tools: update the game."); return; }
 	// (Claude's own link for a new chat with the words filled in, not sent: claude.com/docs/desktop/deep-links)
 	const FString Url = TEXT("claude://claude.ai/new?q=") + FGenericPlatformHttp::UrlEncode(T);
@@ -127,7 +144,7 @@ void SOTGClaudeStart::Open()
 void SOTGClaudeStart::Copy()
 {
 	const UOTGHelperSubsystem* H = Helper();
-	const FString T = H ? H->AssistantSetupText(5, Course) : FString();
+	const FString T = H ? H->AssistantSetupText(Request(), Course) : FString();
 	if (!T.IsEmpty()) { FPlatformApplicationMisc::ClipboardCopy(*T); bCopied = true; }
 	Draw();
 }
@@ -141,7 +158,7 @@ void SOTGClaudeStart::Draw()
 	};
 	TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 6));
 	auto Add = [&](const TCHAR* L, TFunction<void()> Do, bool bMain = false) { Row->AddSlot()[Button(L, MoveTemp(Do), 12, bMain)]; };
-	const TCHAR* Start = bGoing ? TEXT("Go on with Claude") : TEXT("Start with Claude");
+	const TCHAR* Start = bModels ? TEXT("Build with Claude") : bGoing ? TEXT("Go on with Claude") : TEXT("Start with Claude");
 	const FString Exit = TEXT("Closing its window isn't enough: right-click Claude's icon by the clock and choose Exit.");
 	switch (Step)
 	{
@@ -149,15 +166,36 @@ void SOTGClaudeStart::Draw()
 		Add(Start, [this]() { Press(); }, true);
 		break;
 	case EStep::Asking:
-		Say(TEXT("Looking for Claude..."));
+		Say(bModels ? TEXT("Looking for Claude and Blender. This can take a few seconds.") : TEXT("Looking for Claude..."));
 		break;
 	case EStep::NoClaude:
-		Say(TEXT("The Claude app isn't on this computer. Get it, sign in, then press Start with Claude again. If you use another assistant, copy the request and paste it there."), Gold);
+		Say(FString::Printf(TEXT("The Claude app isn't on this computer. Get it, sign in, then press %s again. If you use another assistant, copy the request and paste it there."), Start), Gold);
 		Add(TEXT("Get Claude"), []() { FPlatformProcess::LaunchURL(TEXT("https://claude.com/download"), nullptr, nullptr); }, true);
 		Add(Start, [this]() { Press(); });
 		Add(TEXT("Copy the request"), [this]() { Copy(); });
 		break;
+	case EStep::NoBlender:
+		Say(TEXT("Blender 5.1 or newer isn't on this computer. It's free. Install it, open it once, close it, then press Build with Claude again."), Gold);
+		Add(TEXT("Get Blender"), []() { FPlatformProcess::LaunchURL(TEXT("https://www.blender.org/download/"), nullptr, nullptr); }, true);
+		Add(Start, [this]() { Press(); });
+		break;
+	case EStep::OpenBlender:
+		Say(TEXT("Open Blender and leave it open: Claude can only reach it while it's running. Save any work of your own there and start with a new file."), Gold);
+		Add(TEXT("It's open: go on"), [this]() { Press(); }, true);
+		Add(TEXT("Not now"), [this]() { Step = EStep::Idle; Draw(); });
+		break;
 	case EStep::Offer:
+		if (bModels)
+		{
+			Say(TEXT("If you say yes, the game will:"), Ink);
+			if (bNeedClaude) Say(TEXT("- Add itself to Claude's settings file. What's in it stays, and a copy of the old file is kept."), Ink);
+			if (bNeedAddon) Say(TEXT("- Have Blender download Blender Lab's MCP add-on from lab.blender.org and turn it on."), Ink);
+			if (bNeedOnline) Say(TEXT("- Turn on Allow Online Access in Blender, which the add-on needs. It lets Blender and its add-ons use the internet."), Ink);
+			Say(FString(bNeedClaude ? TEXT("Claude has to be closed for it. ") + Exit + TEXT(" ") : FString()) + (bNeedAddon || bNeedOnline ? TEXT("Blender has to be closed for it: save your work there first.") : TEXT("")));
+			Add(TEXT("Yes, set it up"), [this]() { Connect(); }, true);
+			Add(TEXT("Not now"), [this]() { Step = EStep::Idle; Draw(); });
+			break;
+		}
 		Say(TEXT("Claude isn't connected to the game yet. If you say yes, the game adds itself to Claude's settings file. What's in the file stays, and a copy of the old one is kept."), Ink);
 		Say(TEXT("Claude has to be closed for it. ") + Exit);
 		Add(TEXT("Yes, connect it"), [this]() { Connect(); }, true);
@@ -165,7 +203,7 @@ void SOTGClaudeStart::Draw()
 		break;
 	case EStep::Connecting:
 		Say(Said.IsEmpty() ? FString(TEXT("Connecting Claude to the game")) : Said, Gold, 13);
-		Say(Exit + TEXT(" The game carries on by itself once it's closed."));
+		if (!bModels || Said.Contains(TEXT("Waiting"))) Say((!bModels || Said.Contains(TEXT("Claude")) ? Exit : FString(TEXT("Save your work in Blender first."))) + TEXT(" The game carries on by itself once it's closed."));
 		Add(TEXT("Stop"), [this]() {
 			Step = EStep::Idle;
 			// (not through Ask, which may still be waiting for an answer)
@@ -174,12 +212,21 @@ void SOTGClaudeStart::Draw()
 		});
 		break;
 	case EStep::Connected:
-		Say(TEXT("Claude is connected."), Green, 13);
+		Say(bModels ? TEXT("Claude and Blender are set up.") : TEXT("Claude is connected."), Green, 13);
+		if (bModels) Say(TEXT("Claude also needs its own Blender connector, once: in Claude open Plugins (Customize in some versions), then Connectors, search for Blender and install the one by Blender Lab. Then open Blender and leave it open."));
+		if (bModels) Add(TEXT("Claude's guide to it"), []() { FPlatformProcess::LaunchURL(TEXT("https://claude.com/resources/tutorials/using-the-blender-connector-in-claude"), nullptr, nullptr); });
 		Add(TEXT("Open Claude"), [this]() { Press(); }, true);
 		break;
 	case EStep::Opened:
 		Say(TEXT("Claude is opening with the request typed in. Press Send there to start."), Green, 13);
-		Say(TEXT("It asks before it uses the game's tools: allow them. What it finds waits for your yes in the course editor, on the AI assistant tab. You can play meanwhile."));
+		if (bModels)
+		{
+			Say(TEXT("Claude works in Blender by running code there, and that code could change or delete your files. Read what it asks to do before you allow it."), Gold);
+			Say(TEXT("Each finished model comes to Waiting for you on this tab, with a picture of it. It goes on the course when you press Apply. Leave Blender open until then."));
+			Say(TEXT("If Claude says it has no Blender tools, install its Blender connector first."));
+			Add(TEXT("Claude's guide to it"), []() { FPlatformProcess::LaunchURL(TEXT("https://claude.com/resources/tutorials/using-the-blender-connector-in-claude"), nullptr, nullptr); });
+		}
+		else Say(TEXT("It asks before it uses the game's tools: allow them. What it finds waits for your yes in the course editor, on the AI assistant tab. You can play meanwhile."));
 		Add(TEXT("Open it again"), [this]() { Press(); });
 		Add(TEXT("Copy the request"), [this]() { Copy(); });
 		break;

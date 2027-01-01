@@ -170,7 +170,7 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 				for (const TSharedPtr<FJsonValue>& V : *A) if (V.IsValid() && V->Type == EJson::Object) Do(V->AsObject());
 		};
 		Each(TEXT("areas"), [this](const TSharedPtr<FJsonObject>& A) { FString N, S; A->TryGetStringField(TEXT("area"), N); A->TryGetStringField(TEXT("summary"), S); AssistSurvey.Areas.Emplace(N, S); if (!A->HasField(TEXT("photos"))) AssistSurvey.NoPhoto.Add(N.StartsWith(TEXT("the grounds")) ? FString(TEXT("the grounds")) : N); });
-		Each(TEXT("builds"), [this](const TSharedPtr<FJsonObject>& A) { FString N; if (A->TryGetStringField(TEXT("what"), N)) AssistSurvey.Builds.Add(N); });
+		Each(TEXT("builds"), [this](const TSharedPtr<FJsonObject>& A) { FString N, How; A->TryGetStringField(TEXT("stands"), How); if (A->TryGetStringField(TEXT("what"), N)) AssistSurvey.Builds.Emplace(N, How); });
 		Each(TEXT("notes"), [this](const TSharedPtr<FJsonObject>& A) {
 			FAssistItem I = AssistReadItem(A);
 			FString Area;
@@ -178,6 +178,7 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			AssistSurvey.Notes.Add(I);
 		});
 		Sig += FString::Printf(TEXT("survey %s %d/%d %d %d "), *AssistSurvey.State, AssistSurvey.Done, AssistSurvey.Of, AssistSurvey.Notes.Num(), AssistSurvey.Builds.Num());
+		for (const TPair<FString, FString>& B : AssistSurvey.Builds) Sig += B.Value + TEXT(" ");
 	}
 	AssistPhotos.Reset();
 	const TSharedPtr<FJsonObject>* Ph = nullptr;
@@ -520,13 +521,15 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(bBuild ? TEXT("Yes") : TEXT("Apply"), [this, TheId]() { AssistDecide({ TheId }, true); }, 11)];
 			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(bBuild ? TEXT("No") : TEXT("Skip"), [this, TheId]() { AssistDecide({ TheId }, false); }, 11)];
 		}
-		if (!bPhoto || bOut || AssistPicked != Key) return R;
+		// (a model made for the course: its picture is there without asking)
+		const bool bModel = bWaiting && I.Photos.Num() && I.Photos[0].StartsWith(TEXT("model_")), bPicked = AssistPicked == Key;
+		if (!bPhoto || bOut || (!bPicked && !bModel)) return R;
 		// (shown: the photos it was seen in, under it)
 		TSharedRef<SVerticalBox> With = SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[R];
 		for (const FString& P : I.Photos)
 		{
 			const FAssistPhoto* A = AssistPhotos.Find(P);
-			if (!A) continue;
+			if (!A || (!bPicked && !P.StartsWith(TEXT("model_")))) continue;
 			const TSharedPtr<FSlateBrush> B = AssistPhotoBrush(P);
 			const float PW = 380.f, PH = B.IsValid() && B->ImageSize.X > 0 ? FMath::Min(300.f, PW * B->ImageSize.Y / B->ImageSize.X) : 0.f;
 			if (PH > 0) With->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[SNew(SBox).WidthOverride(PH * B->ImageSize.X / B->ImageSize.Y).HeightOverride(PH)[SNew(SImage).Image(B.Get())]];
@@ -571,9 +574,38 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 	if (NBuild)
 	{
 		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
-		P->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Your assistant could model these in Blender from the photos. Yes lets it: nothing is built until you then ask it to."))];
+		P->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Your assistant could model these in Blender from the photos. Yes puts one on the list to build. You start that yourself, and you see each model before it goes on the course."))];
 		for (const FAssistItem& I : AssistPending) if (I.Type == TEXT("build")) P->AddSlot().AutoHeight().Padding(0, 3)[ItemRow(I, I.Id, Waits, true)];
 		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(FString::Printf(TEXT("To model in Blender (%d)"), NBuild), P)];
+	}
+
+	// ---- what the player said yes to: how each stands, and building the rest
+	if (AssistSurvey.Builds.Num())
+	{
+		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
+		int32 ToBuild = 0, NotUp = 0;
+		for (const TPair<FString, FString>& B : AssistSurvey.Builds)
+		{
+			const bool bTo = B.Value == TEXT("to build"), bNot = B.Value == TEXT("not up");
+			ToBuild += bTo; NotUp += bNot;
+			const FString How = bTo ? TEXT("to build") : bNot ? TEXT("built, not on the course") : B.Value == TEXT("waiting") ? TEXT("built, waiting for you") : TEXT("on the course");
+			P->AddSlot().AutoHeight().Padding(0, 2)[Wrap(AssistCapital(B.Key) + TEXT(": ") + How, 12, B.Value == TEXT("up") ? FSlateColor(FLinearColor(0.40f, 0.86f, 0.48f, 1.f)) : FSlateColor(Ink), false, 400.f)];
+		}
+		if (!AssistModels.IsValid())
+		{
+			AssistModels = SNew(SOTGClaudeStart).Models(true);
+			// (testing: -claudemodeltest presses the button, -claudemodelconnect says yes to setting it up)
+			if (FParse::Param(FCommandLine::Get(), TEXT("claudemodeltest"))) AssistModels->Press();
+			else if (FParse::Param(FCommandLine::Get(), TEXT("claudemodelconnect"))) AssistModels->Connect();
+		}
+		AssistModels->SetCourse(bLoaded ? Src.Name : Id);
+		if (ToBuild)
+		{
+			P->AddSlot().AutoHeight().Padding(0, 6, 0, 8)[Note(TEXT("Claude models these in Blender on this computer, one at a time, from the photos. It uses your own Claude plan. You see a picture of each before it goes on the course."))];
+			P->AddSlot().AutoHeight()[AssistModels.ToSharedRef()];
+		}
+		if (NotUp) P->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Note(TEXT("You skipped a model or took it down. Tell Claude what to change and it builds it again, or ask it to take it off this list."))];
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Building in Blender"), P)];
 	}
 
 	// ---- a survey against photos of the real course: how far it is, and what only the player can put right
@@ -588,7 +620,6 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 			P->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[Button(bAssistAreas ? TEXT("Hide what it found") : TEXT("What it found on each"), [this]() { bAssistAreas = !bAssistAreas; Changed(); }, 11, bAssistAreas)];
 		if (bAssistAreas)
 			for (const TPair<FString, FString>& A : AssistSurvey.Areas) P->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Wrap(AssistCapital(A.Key) + TEXT(": ") + A.Value, 11, FSlateColor(Soft), false, 400.f)];
-		if (AssistSurvey.Builds.Num()) P->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(TEXT("You said yes to modelling: ") + FString::Join(AssistSurvey.Builds, TEXT(", ")), 11, FSlateColor(Soft), false, 400.f)];
 		if (AssistSurvey.Notes.Num())
 		{
 			P->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Wrap(TEXT("For you to put right"), 13, FSlateColor(Ink), true, 400.f)];
