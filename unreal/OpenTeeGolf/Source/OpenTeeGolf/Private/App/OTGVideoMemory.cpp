@@ -69,11 +69,11 @@ void otg::vram::Set(const FString& K)
 	Apply();
 }
 
-void otg::vram::Apply()
+void otg::vram::Apply(bool bAgain)
 {
 	const FString K = Key();
 	static FString Now = TEXT("normal");
-	if (K == Now) return;
+	if (K == Now && (!bAgain || K == TEXT("normal"))) return;
 	Now = K;
 	FString Said;
 	for (const FSetting& S : Settings)

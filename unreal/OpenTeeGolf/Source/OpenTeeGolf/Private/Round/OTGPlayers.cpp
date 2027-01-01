@@ -213,6 +213,23 @@ FString FOTGGame::TurnOrderFor(const FString& Wanted, const FOTGFormat& Format)
 	return TEXT("away");
 }
 
+TArray<FString> FOTGGame::TurnOrders(const FOTGFormat& Format)
+{
+	return TArray<FString>{ TEXT("away"), TEXT("finish"), TEXT("hands") }.FilterByPredicate([&](const FString& V) { return TurnOrderFor(V, Format) == V; });
+}
+
+FString FOTGGame::TurnOrderName(const FString& Order)
+{
+	return Order == TEXT("finish") ? TEXT("Finish the hole, then switch") : Order == TEXT("hands") ? TEXT("Left- and right-handers together") : TEXT("Furthest away first");
+}
+
+FString FOTGGame::TurnOrderAbout(const FString& Order)
+{
+	return Order == TEXT("finish") ? TEXT("Each player plays the hole from tee to cup before the next one tees off.")
+		: Order == TEXT("hands") ? TEXT("Everyone who hits from one side finishes the hole, then everyone from the other. That side starts the next hole too, so you change sides once a hole. Set who's left-handed on the Players page.")
+		: TEXT("Everyone tees off, then whoever's furthest from the hole plays.");
+}
+
 TArray<int32> FOTGGame::SameHand(const TArray<int32>& From, int32 As) const
 {
 	if (!Sides.IsValidIndex(As)) return From;

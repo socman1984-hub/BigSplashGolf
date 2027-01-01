@@ -317,7 +317,7 @@ TSharedRef<SWidget> AOTGRound::PauseHome()
 	if (History.bOn && History.Rec.Shots.Num() > 8)
 		Add(Action(TEXT("Highlights"),PauseAction(this,[](AOTGRound& R){ R.WatchHighlights(); },true)));
 	if (Multi && Turns.Game->F.Shared != TEXT("scramble"))
-		Add(Action(TEXT("Change turn"),PauseAction(this,[](AOTGRound& R){ R.SetMenuDialog(EMenuDialog::Turn); })));
+		Add(Action(CanSetTurnOrder() ? TEXT("Turns and play order") : TEXT("Change turn"),PauseAction(this,[](AOTGRound& R){ R.SetMenuDialog(EMenuDialog::Turn); })));
 
 	auto Hero = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[PauseLabel(Art,Replay.bWatch ? TEXT("Replay paused") : Practice ? TEXT("Practice paused") : TEXT("Round paused"))]
@@ -396,7 +396,7 @@ TSharedRef<SWidget> AOTGRound::PauseConfirmation()
 	auto Buttons = SNew(SHorizontalBox);
 	Buttons->AddSlot().FillWidth(1)[SNullWidget::NullWidget];
 	auto Add = [&](const TSharedRef<SButton>& B) { Buttons->AddSlot().AutoWidth().Padding(12,0,0,0)[B]; };
-	Add(Action(TEXT("Cancel"),PauseAction(this,[](AOTGRound& R){ R.SetMenuDialog(EMenuDialog::None); })));
+	Add(Action(MenuDialog == EMenuDialog::Turn ? TEXT("Done") : TEXT("Cancel"),PauseAction(this,[](AOTGRound& R){ R.SetMenuDialog(EMenuDialog::None); })));
 	auto Title = [&](const FString& Label, const FString& About) {
 		Content->AddSlot().AutoHeight()[PauseTitle(Label,36)];
 		Content->AddSlot().AutoHeight().Padding(0,12,0,20)
@@ -468,7 +468,7 @@ TSharedRef<SWidget> AOTGRound::PauseConfirmation()
 	}
 	else if (MenuDialog == EMenuDialog::Turn)
 	{
-		Title(TEXT("Change turn"), Online.bOn ? TEXT("Ask another player to take the next shot.") : TEXT("Choose who plays the next shot."));
+		Title(CanSetTurnOrder() ? TEXT("Turns and play order") : TEXT("Change turn"), Online.bOn ? TEXT("Ask another player to take the next shot.") : TEXT("Choose who plays the next shot."));
 		auto Players = SNew(SVerticalBox);
 		for (int32 I=0; I<Turns.Game->Sides.Num(); ++I)
 		{
@@ -477,6 +477,18 @@ TSharedRef<SWidget> AOTGRound::PauseConfirmation()
 			Players->AddSlot().AutoHeight().Padding(0,4)[Pick];
 		}
 		Content->AddSlot().AutoHeight()[SNew(SBox).MaxDesiredHeight(400)[SNew(SScrollBox)+SScrollBox::Slot()[Players]]];
+		if (CanSetTurnOrder())
+		{
+			Content->AddSlot().AutoHeight().Padding(0,18,0,0)[PauseLine()];
+			Content->AddSlot().AutoHeight().Padding(0,18,0,0)
+			[SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Play order"),17,Ink,"Bold")]
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(380)
+					[Dropdown(FOTGGame::TurnOrders(Turns.Game->F),Turns.Game->TurnOrder,[](const FString& V){ return FOTGGame::TurnOrderName(V); },
+						[Self=TWeakObjectPtr<AOTGRound>(this)](const FString& V){ if (Self.IsValid() && Self->bPaused) { Self->SetTurnOrder(V); Self->ShowMenu(); } },15)]]];
+			Content->AddSlot().AutoHeight().Padding(0,10,0,0)
+				[SNew(STextBlock).Text(FText::FromString(FOTGGame::TurnOrderAbout(Turns.Game->TurnOrder))).AutoWrapText(true).Font(Font(14)).ColorAndOpacity(Mist)];
+		}
 	}
 	else
 	{

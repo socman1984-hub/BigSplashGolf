@@ -246,6 +246,9 @@ public:
 	void FinishHole();                 // (this player's hole finished for them: the strokes it would likely take, and a penalty stroke)
 	int32 FinishScore(int32* ToHoleOut = nullptr) const;
 	void PickTurn(int32 Side);         // (a click on a player's name: their turn now - taking turns)
+	bool CanSetTurnOrder() const;      // (several players taking turns at this computer, not a scramble)
+	void SetTurnOrder(const FString& Order);   // (from the menu, part way round: whoever's up plays their shot, then the new order)
+	void ShowTurnMenu() { SetMenuDialog(EMenuDialog::Turn); }   // (the menu's Turns and play order)
 	void SwitchTurn(int32 Side);       // (done: the side's ball, the view behind it)
 	void WatchFlyover();               // (the hole's flyover again)
 	void WatchHighlights();            // (the round so far's best five shots, one after another: otg::history::Highlights)

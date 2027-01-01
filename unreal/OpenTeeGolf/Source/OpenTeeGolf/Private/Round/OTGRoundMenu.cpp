@@ -13,6 +13,9 @@
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "UI/Menus/OTGMenuTheme.h"
 #include "UI/Menus/OTGGhostOptions.h"
+#include "UI/Menus/OTGPictureSettings.h"
+#include "Engine/Engine.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Round/OTGCartTracks.h"
 #include "Round/OTGCartDamage.h"
 #include "UI/Designer/SOTGCourseDesigner.h"
@@ -140,6 +143,12 @@ void AOTGRound::ShowMenu(int32 Tab)
 			if (!Turns.Game->Single() && !Online.bTogether)
 			{
 				Section(TEXT("Whose turn"));
+				if (CanSetTurnOrder())
+				{
+					Row(TEXT("Play order"), Dropdown(FOTGGame::TurnOrders(Turns.Game->F), Turns.Game->TurnOrder, [](const FString& V) { return FOTGGame::TurnOrderName(V); },
+						[Self, Again](const FString& V) { if (Self.IsValid()) Self->SetTurnOrder(V); Again(); }, 14));
+					Note(FOTGGame::TurnOrderAbout(Turns.Game->TurnOrder));
+				}
 				Note(TEXT("Click a player's name at the top left to make it their turn."));
 			}
 		}
@@ -209,6 +218,17 @@ void AOTGRound::ShowMenu(int32 Tab)
 		// (the look's applied again as soon as it's changed: FOTGRoundScene::LookStampNow)
 		Row(TEXT("Picture brightness"), Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },
 			[Again](const FString& V) { otg::prefs::SetBrightness(V); Again(); }, 14));
+		Section(TEXT("Graphics and screen"));
+		for (const otg::picture::FRow& R : otg::picture::QualityRows(Again, true))
+		{
+			Row(R.Label, R.Control, R.bEnabled);
+			if (!R.About.IsEmpty()) Note(R.About);
+		}
+		if (UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+			Row(TEXT("Vertical sync"), Check(TEXT("Stop tearing in the picture"), GS->IsVSyncEnabled(), [GS, Again](bool b) {
+				GS->SetVSyncEnabled(b); GS->ApplySettings(false); GS->SaveSettings(); Again();
+			}, 14));
+		for (const otg::picture::FRow& R : otg::picture::ScreenRows(Again)) Row(R.Label, R.Control);
 		Section(TEXT("Sound"));
 		auto Volume = [&](const TCHAR* Name, const TCHAR* Key, float (*Get)()) {
 			Row(Name, SNew(SHorizontalBox)
@@ -374,8 +394,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 			Line->AddSlot().AutoWidth()[Button(TEXT("Weather and time of day"), Closed([](AOTGRound& R) { R.ToggleWeatherPanel(); }), 15)];
 			Body->AddSlot().AutoHeight().Padding(0, 3)[Line];
 		}
-		Note(bCaddieOn ? TEXT("Everything else - the display, sound, keys, the caddie's voice and setting up Claude or a local model - is in the main menu's Settings.")
-			: TEXT("Everything else - the display, sound and keys - is in the main menu's Settings."));
+		Note(bCaddieOn ? TEXT("Everything else - your speakers, keys, the caddie's voice and setting up Claude or a local model - is in the main menu's Settings.")
+			: TEXT("Everything else - your speakers and keys - is in the main menu's Settings."));
 	}
 	else if (MenuTab == 3)
 	{
@@ -603,6 +623,27 @@ void AOTGRound::PickTurn(int32 Side)
 	if (Phase != EPhase::Ready || Replay.bOn) { HudView.Toast(TEXT("Once the ball has stopped"), 2.f); return; }
 	if (Online.bOn) { Online.AskTurn(Side); return; }
 	SwitchTurn(Side);
+}
+
+bool AOTGRound::CanSetTurnOrder() const
+{
+	return Turns.Game && !Turns.Game->Single() && !Online.bOn && !bRange && !Replay.bWatch && FOTGGame::TurnOrders(Turns.Game->F).Num() > 1;
+}
+
+void AOTGRound::SetTurnOrder(const FString& Order)
+{
+	if (!CanSetTurnOrder()) return;
+	FOTGGame& G = *Turns.Game;
+	// (in the setup too: that's what an unfinished round is carried on with)
+	G.TurnOrder = Setup_.TurnOrder = FOTGGame::TurnOrderFor(Order, G.F);
+	// (between turns, the next player already picked: picked again)
+	if (Phase == EPhase::Between)
+	{
+		const int32 Next = G.Next([this](const otg::V3& B) { return PinDist(B); }, Turns.SideIdx);
+		if (Next >= 0) Turns.NextSide = Next;
+	}
+	UE_LOG(LogOTGRoundMenu, Display, TEXT("Play order: %s"), *G.TurnOrder);
+	HudView.UpdateHudInfo();   // (Up next)
 }
 
 void AOTGRound::SwitchTurn(int32 Side)

@@ -53,8 +53,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 // Nanite uses one edge target for the entire view, including the fine
 // foliage and grass. Keep the project's cheaper default outside Epic rounds.
+static bool bNanitePlaying = false;   // (a course is open)
 static void CourseNaniteDetail(bool bPlaying)
 {
+	bNanitePlaying = bPlaying;
 	static const FName Tag(TEXT("OTGCourseFoliage"));
 	IConsoleVariable* Edge = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.MaxPixelsPerEdge"));
 	if (!Edge) return;
@@ -62,6 +64,12 @@ static void CourseNaniteDetail(bool bPlaying)
 	if (bPlaying && !otg::prefs::Cartoon() && Scalability::GetQualityLevels().FoliageQuality >= 3 && Edge->GetFloat() > 1.f)
 		Edge->Set(1.f, ECVF_SetByCode, Tag);
 	if (bPlaying) UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Course Nanite target: %.2f pixels per edge"), Edge->GetFloat());
+}
+
+void AOTGRuntimeCourse::QualityChanged()
+{
+	otg::vram::Apply(true);
+	if (bNanitePlaying) CourseNaniteDetail(true);
 }
 
 AOTGRuntimeCourse::AOTGRuntimeCourse()

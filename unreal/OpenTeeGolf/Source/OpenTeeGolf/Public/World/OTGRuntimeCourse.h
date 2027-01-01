@@ -67,6 +67,7 @@ public:
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// Build the course in this level from its export folder (D->ExportDir), all at once
+	static void QualityChanged();   // (the graphics quality, changed with a course open: what's set over it set again)
 	void Build(UOTGCourseData* D, TFunction<void(float, const FString&)> Progress = nullptr);
 	// ... or a step a frame (the picture, a few dozen of the ground's tiles, the trees ...), so a
 	// loading screen can show it: Progress(0..1, what) after each, Done at the end

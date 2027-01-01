@@ -22,8 +22,8 @@ namespace otg::vram
 	OPENTEEGOLF_API FString Label(const FString& Key);
 	// (kept and applied at once)
 	OPENTEEGOLF_API void Set(const FString& Key);
-	// The setting's render settings (each time a course is built)
-	OPENTEEGOLF_API void Apply();
+	// The setting's render settings (each time a course is built; bAgain: the graphics quality under it has changed)
+	OPENTEEGOLF_API void Apply(bool bAgain = false);
 
 	// Frees these meshes' ordinary levels of detail and impostor pictures where Nanite draws them: only when it
 	// draws every one of Drawn, the components they're in (all of one pack's materials, so it draws the rest too).

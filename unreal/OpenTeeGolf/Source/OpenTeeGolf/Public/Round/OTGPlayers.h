@@ -174,6 +174,9 @@ public:
 	// The turn order (FOTGRoundSetup::TurnOrder) as this format can play it: a scramble is always "away", and
 	// "hands" needs everyone on a ball of their own
 	static FString TurnOrderFor(const FString& Wanted, const FOTGFormat& Format);
+	static TArray<FString> TurnOrders(const FOTGFormat& Format);   // (those to choose from: one for a scramble)
+	static FString TurnOrderName(const FString& Order);            // (as the menus say them, and what each does)
+	static FString TurnOrderAbout(const FString& Order);
 	// Who plays next, Current the side that just played (on a tee: the last to play the hole before). "away":
 	// anyone still to tee off (in the order of honour), then whoever's furthest from the hole. "finish": Current
 	// until it's in. "hands": the same as "away" among those of Current's hand until they're all in. -1 when

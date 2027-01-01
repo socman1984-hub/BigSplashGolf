@@ -1,6 +1,7 @@
 // The round's console commands (OTG.Round.*, OTG.Trees.*, OTG.Look.*, OTG.Later ...): each finds the
 // round (or the course) in the world and calls it. See OTGRound.h.
 
+#include "UI/Menus/OTGPictureSettings.h"
 #include "Round/OTGRound.h"
 #include "App/OTGPrefs.h"
 #include "World/OTGRuntimeCourse.h"
@@ -78,7 +79,7 @@ namespace
 			if (AOTGRound* R = RoundIn(W)) R->ScrollMenu(A.Num() ? FCString::Atof(*A[0]) : -1.f);
 		}));
 	FAutoConsoleCommandWithWorldAndArgs MenuCmd(TEXT("OTG.Round.Menu"), TEXT("OTG.Round.Menu [0|1|2|3]: the round's menu open on that tab (the round, settings, the launch monitor, the camera)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (AOTGRound* R = RoundIn(W)) { if (!R->IsPaused()) R->TogglePause(); if (A.Num()) R->ShowMenu(FCString::Atoi(*A[0])); }
+		if (AOTGRound* R = RoundIn(W)) { if (!R->IsPaused()) R->TogglePause(); if (A.Num()) R->ShowMenu(FCString::Atoi(*A[0])); if (A.Num() > 1 && A[1] == TEXT("turn")) R->ShowTurnMenu(); }
 	}));
 	FAutoConsoleCommandWithWorldAndArgs LineUpCmd(TEXT("OTG.Round.LineUp"), TEXT("OTG.Round.LineUp [percent] [ahead|middle]: the bar that lines the ball up with the real one; a number: the ball that far right of the middle, aimed straight ahead of it or at the middle"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) { if (A.Num() > 1) otg::prefs::SetAimMiddle(A[1] == TEXT("middle")); if (A.Num()) otg::prefs::SetBallOffset(FCString::Atoi(*A[0])); else R->LineUpBall(); }
@@ -93,6 +94,18 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs QuitCmd(TEXT("OTG.Round.Quit"), TEXT("Back to the main menu, the round kept to carry on with (the menu's Save and quit)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->QuitToMenu(); }));
 	FAutoConsoleCommandWithWorldAndArgs FinishCmd(TEXT("OTG.Round.Finish"), TEXT("Finish this hole: the strokes it would likely take, and a penalty stroke"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->FinishHole(); }));
 	FAutoConsoleCommandWithWorldAndArgs TurnCmd(TEXT("OTG.Round.Turn"), TEXT("OTG.Round.Turn <side>: (as a click on a player's name) their turn, 0 the first"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->PickTurn(FCString::Atoi(*A[0])); }));
+	FAutoConsoleCommandWithWorldAndArgs OrderCmd(TEXT("OTG.Round.Order"), TEXT("OTG.Round.Order <away|finish|hands>: who plays next, changed part way round (the menu's Play order)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->SetTurnOrder(A[0]); }));
+	FAutoConsoleCommand PictureCmd(TEXT("OTG.Picture"), TEXT("OTG.Picture <Graphics_quality|Render_resolution|Video_memory|Display_mode|Monitor|Resolution> <value>: as picked from the round's menu (testing; _ for a space)"), FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) {
+		if (A.Num() < 2) return;
+		TArray<otg::picture::FRow> Rows = otg::picture::QualityRows([]() {}, true);
+		Rows.Append(otg::picture::ScreenRows([]() {}));
+		for (const otg::picture::FRow& R : Rows)
+			if (R.Label.Replace(TEXT(" "), TEXT("_")) == A[0])
+			{
+				UE_LOG(LogOTGRound, Display, TEXT("Picture: %s %s%s"), *R.Label, *A[1], R.bEnabled ? TEXT("") : TEXT(" (locked)"));
+				R.Pick(A[1].Replace(TEXT("_"), TEXT(" ")));
+			}
+	}));
 	FAutoConsoleCommandWithWorldAndArgs PracPickCmd(TEXT("OTG.Practice.Pick"), TEXT("(practice on a course) as Drop the ball...: the next click on the course drops it"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->PracticePick(true); }));
 	FAutoConsoleCommandWithWorldAndArgs PracDropCmd(TEXT("OTG.Practice.Drop"), TEXT("(practice on a course) OTG.Practice.Drop <x> <z>: the ball dropped there, course metres - or OTG.Practice.Drop <0..1>: that far from this hole's tee to its pin"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		AOTGRound* R = RoundIn(W);

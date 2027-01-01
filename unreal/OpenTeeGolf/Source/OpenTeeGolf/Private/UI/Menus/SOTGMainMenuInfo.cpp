@@ -37,6 +37,7 @@
 #include "OTGLaunchMonitorSubsystem.h"
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
+#include "UI/Menus/OTGPictureSettings.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -213,33 +214,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					if (Builder.IsValid()) Builder->SetSteps(On); else otg::menu::Save(TEXT("BuilderSteps"), On);
 					Rebuild();
 				}, 14)));
-			const EWindowMode::Type Mode = GS->GetFullscreenMode();
-			C.Add(TEXT("Display mode"), TEXT("Borderless is quickest to switch away from; full screen can run a little faster."),
-				SetDrop(Dropdown({ TEXT("borderless"), TEXT("full"), TEXT("window") },
-					Mode == EWindowMode::Fullscreen ? TEXT("full") : Mode == EWindowMode::Windowed ? TEXT("window") : TEXT("borderless"),
-					[](const FString& M) { return FString(M == TEXT("full") ? TEXT("Full screen") : M == TEXT("window") ? TEXT("In a window") : TEXT("Full screen (borderless)")); },
-					[GS, Apply](const FString& M) { GS->SetFullscreenMode(M == TEXT("full") ? EWindowMode::Fullscreen : M == TEXT("window") ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen); Apply(); }, 14)));
-			// (the monitor the course shows on: a projector, say, every time)
-			TArray<FString> MonLabels;
-			const TArray<FString> Mons = otg::monitor::Choices(MonLabels);
-			C.Add(TEXT("Monitor"), TEXT("Where the course shows. Pick your projector and the game opens on it every time."),
-				SetDrop(Dropdown(Mons, otg::monitor::Chosen(), [Mons, MonLabels](const FString& V) { const int32 i = Mons.Find(V); return MonLabels.IsValidIndex(i) ? MonLabels[i] : V; },
-					[this](const FString& V) { otg::monitor::Choose(V); Rebuild(); }, 14)));
-			// (the screen's own sizes, biggest first)
-			TArray<FIntPoint> Sizes;
-			UKismetSystemLibrary::GetSupportedFullscreenResolutions(Sizes);
-			if (const FIntPoint Own = otg::monitor::CurrentSize(); Own.X > 0) Sizes.AddUnique(Own);   // (the monitor it's on may not be the main one)
-			Sizes.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X * A.Y > B.X * B.Y; });
-			auto Name = [](const FIntPoint& S) { return FString::Printf(TEXT("%d x %d"), S.X, S.Y); };
-			TArray<FString> Res;
-			for (const FIntPoint& S : Sizes) if (S.X >= 1280 && Res.Num() < 10) Res.AddUnique(Name(S));
-			const FString NowRes = Name(GS->GetScreenResolution());
-			Res.AddUnique(NowRes);
-			C.Add(TEXT("Resolution"), TEXT("Your screen's own size is the sharpest."),
-				SetDrop(Dropdown(Res, NowRes, nullptr, [GS, Apply](const FString& R) {
-					FString X, Y;
-					if (R.Split(TEXT(" x "), &X, &Y)) { GS->SetScreenResolution(FIntPoint(FCString::Atoi(*X), FCString::Atoi(*Y))); Apply(); }
-				}, 14)));
+			for (const otg::picture::FRow& R : otg::picture::ScreenRows([this]() { Rebuild(); })) C.Add(R.Label, R.About, SetDrop(R.Control));
 			C.Add(TEXT("Picture brightness"), TEXT("Brighter suits a projector, or a room that isn't dark. It shows on the course, not on these pages."),
 				SetDrop(Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },
 					[this](const FString& V) { otg::prefs::SetBrightness(V); Rebuild(); }, 14)));
@@ -250,33 +225,8 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		// ---- quality and speed
 		{
 			FSetCard C;
-			const int32 Level = otg::quality::Level(*GS);
-			const bool bCartoon = otg::prefs::Cartoon();
-			TArray<FString> Q = { TEXT("cartoon"), TEXT("0"), TEXT("1"), TEXT("2"), TEXT("3") };
-			if (Level < 0 && !bCartoon) Q.Add(TEXT("custom"));
-			const FString NowQ = bCartoon ? FString(TEXT("cartoon")) : Level < 0 ? FString(TEXT("custom")) : FString::FromInt(Level);
-			C.Add(TEXT("Graphics quality"), bCartoon
-					? TEXT("Simple (cartoon): flat colors, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
-					: Level < 0 ? TEXT("Custom: shadows, effects, foliage and view distance are at different levels. Pick one to set them all the same.")
-					: TEXT("Lower it if the game runs slowly: grass, trees and shadows cost the most. Simple (cartoon) is for slow PCs."),
-				SetDrop(Dropdown(Q, NowQ,
-					[](const FString& V) {
-						if (V == TEXT("cartoon")) return FString(TEXT("Simple (cartoon)"));
-						if (V == TEXT("custom")) return FString(TEXT("Custom (mixed)"));
-						const TCHAR* Names[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
-						return FString(Names[FMath::Clamp(FCString::Atoi(*V), 0, 3)]);
-					},
-					[GS, Apply](const FString& V) {
-						if (V == TEXT("custom")) return;
-						// (a quality level sets the render resolution to 100% too: kept as chosen)
-						float N, Keep, Lo, Hi;
-						GS->GetResolutionScaleInformationEx(N, Keep, Lo, Hi);
-						const bool bC = V == TEXT("cartoon");
-						GS->SetOverallScalabilityLevel(bC ? 0 : FCString::Atoi(*V));
-						GS->SetResolutionScaleValueEx(Keep);
-						otg::prefs::SetCartoon(bC);
-						Apply();
-					}, 14)));
+			const TArray<otg::picture::FRow> Rows = otg::picture::QualityRows([this]() { Rebuild(); }, false);
+			if (Rows.Num()) C.Add(Rows[0].Label, Rows[0].About, SetDrop(Rows[0].Control));
 			C.Add(TEXT("Pick for this PC"), TEXT("Runs a quick test of your graphics card and processor and sets the quality to suit."),
 				SNew(SBox).HAlign(HAlign_Left)[Button(TEXT("Test and pick"), [GS, Apply]() {
 					// (the test sets the render resolution too, 100% on a good card: lower if it says so, never
@@ -294,19 +244,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					UE_LOG(LogTemp, Display, TEXT("Pick for this PC: graphics card score %.0f, CPU %.0f: %s"), Gpu, GS->GetLastCPUBenchmarkResult(), otg::prefs::Cartoon() ? TEXT("Simple (cartoon)") : TEXT("as Unreal picked"));
 					Apply();
 				}, 14)]);
-			// render resolution: the picture drawn smaller and sharpened up to the screen (TSR) - the
-			// biggest single saving, most of the cost is per pixel
-			float N, Now, Lo, Hi;
-			GS->GetResolutionScaleInformationEx(N, Now, Lo, Hi);
-			TArray<FString> Sc = { TEXT("100"), TEXT("85"), TEXT("75"), TEXT("67") };
-			const FString NowSc = FString::FromInt(FMath::RoundToInt(Now));
-			Sc.AddUnique(NowSc);
-			C.Add(TEXT("Render resolution"), TEXT("Below 100% the game draws fewer pixels and sharpens them up to your screen: much faster, a little softer. 75% suits most PCs."),
-				SetDrop(Dropdown(Sc, NowSc, [](const FString& V) { return V == TEXT("100") ? FString(TEXT("Native (100%)")) : V + TEXT("%"); },
-					[GS, Apply](const FString& V) { GS->SetResolutionScaleValueEx(FCString::Atof(*V)); Apply(); }, 14)));
-			C.Add(TEXT("Video memory"), TEXT("Lower it if your graphics card runs short, or shares its memory with your launch monitor's program. Shadows, light and textures get a little softer. Changes fully apply from the next course you open."),
-				SetDrop(Dropdown(otg::vram::Keys(), otg::vram::Key(), [](const FString& V) { return otg::vram::Label(V); },
-					[this](const FString& V) { otg::vram::Set(V); Rebuild(); }, 14)));
+			for (int32 i = 1; i < Rows.Num(); i++) C.Add(Rows[i].Label, Rows[i].About, SetDrop(Rows[i].Control));
 			Cards.Add(C.Make(TEXT("Quality and speed")));
 		}
 	}

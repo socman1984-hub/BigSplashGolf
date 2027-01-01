@@ -515,12 +515,9 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		// sharing a ball changes who hits every shot, so there's no keeping the left-handers together)
 		if (Setup.Picked.Num() > 1 && F.Shared != TEXT("scramble"))
 		{
-			TArray<FString> Orders = { TEXT("away"), TEXT("finish") };
-			if (F.Shared.IsEmpty()) Orders.Add(TEXT("hands"));
+			const TArray<FString> Orders = FOTGGame::TurnOrders(F);
 			const FString Now = FOTGGame::TurnOrderFor(Setup.TurnOrder, F);
-			auto OrderName = [](const FString& V) {
-				return V == TEXT("finish") ? FString(TEXT("Finish the hole, then switch")) : V == TEXT("hands") ? FString(TEXT("Left- and right-handers together")) : FString(TEXT("Furthest away first"));
-			};
+			auto OrderName = [](const FString& V) { return FOTGGame::TurnOrderName(V); };
 			auto PickOrder = [this](const FString& V) { Setup.TurnOrder = V; };
 			// (a drop-down in the classic menus too, where Chips would be a row of buttons)
 			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
@@ -529,9 +526,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 					: Dropdown(Orders, Now, OrderName, [this, PickOrder](const FString& V) { PickOrder(V); Remember(); Rebuild(); }))
 			];
 			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
-			[Para(Now == TEXT("finish") ? TEXT("Each player plays the hole from tee to cup before the next one tees off.")
-				: Now == TEXT("hands") ? TEXT("Everyone who hits from one side finishes the hole, then everyone from the other. That side starts the next hole too, so you change sides once a hole. Set who's left-handed on the Players page.")
-				: TEXT("Everyone tees off, then whoever's furthest from the hole plays."), 12, Dim)];
+			[Para(FOTGGame::TurnOrderAbout(Now), 12, Dim)];
 		}
 		// (a scramble's own: who picks the ball to play from, and whether a putt going in ends it for the rest)
 		if (F.Shared == TEXT("scramble"))
