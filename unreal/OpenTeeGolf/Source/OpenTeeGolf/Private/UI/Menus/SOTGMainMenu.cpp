@@ -340,7 +340,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	AskForCards();
 	// (testing, even in a Shipping build, which has no console: -buildertest opens the Course builder)
 	FString BuilderTest;
-	if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), BuilderTest) || FParse::Value(FCommandLine::Get(), TEXT("gettest="), BuilderTest, false) || FParse::Value(FCommandLine::Get(), TEXT("terraintest="), BuilderTest)) Page = EPage::Build;
+	if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), BuilderTest) || FParse::Value(FCommandLine::Get(), TEXT("gettest="), BuilderTest, false) || FParse::Value(FCommandLine::Get(), TEXT("buildersteps="), BuilderTest, false) || FParse::Value(FCommandLine::Get(), TEXT("terraintest="), BuilderTest)) Page = EPage::Build;
 	// (a round left from the course designer's Build from photos button: that lesson, on its course)
 	if (UOTGCourseSubsystem* S = Courses(); S && !S->GuideCourse.IsEmpty())
 	{

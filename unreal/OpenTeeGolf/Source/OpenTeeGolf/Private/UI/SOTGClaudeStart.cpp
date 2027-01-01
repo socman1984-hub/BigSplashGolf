@@ -27,6 +27,7 @@ void SOTGClaudeStart::Construct(const FArguments& Args)
 	bModels = Args._Models;
 	bWishes = Args._Wishes;
 	bMapping = Args._Mapping;
+	bHideIdle = Args._HideIdle;
 	ChildSlot[SAssignNew(Body, SBox)];
 	Draw();
 }
@@ -166,7 +167,7 @@ void SOTGClaudeStart::Draw()
 	switch (Step)
 	{
 	case EStep::Idle:
-		Add(Start, [this]() { Press(); }, true);
+		if (!bHideIdle) Add(Start, [this]() { Press(); }, true);
 		break;
 	case EStep::Asking:
 		Say(bModels ? TEXT("Looking for Claude and Blender. This can take a few seconds.") : TEXT("Looking for Claude..."));

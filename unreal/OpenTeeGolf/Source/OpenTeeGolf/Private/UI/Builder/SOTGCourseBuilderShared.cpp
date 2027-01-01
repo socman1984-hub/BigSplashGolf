@@ -393,7 +393,12 @@ void SOTGCourseBuilder::Show(const FString& CourseId)
 {
 	WantShown.Reset();
 	const int32 I = Courses.IndexOfByPredicate([&](const FOTGMapCourse& M) { return M.OsmId && Built.ContainsByPredicate([&](const FBuilt& B) { return B.Id == CourseId && B.OsmId == M.OsmId; }); });
-	if (I != INDEX_NONE) Pick(I, true);
+	if (I != INDEX_NONE)
+	{
+		Pick(I, true);
+		// (a newer version of it is out: where the versions are)
+		if (const UOTGSharedCourses* L = Lib(); bSteps && L && L->Newer(CourseId)) GoStep(2);
+	}
 	else if (!Built.Num()) WantShown = CourseId;   // (once the courses here have been read)
 }
 

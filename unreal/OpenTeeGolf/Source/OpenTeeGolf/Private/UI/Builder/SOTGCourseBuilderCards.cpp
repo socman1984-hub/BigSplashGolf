@@ -115,6 +115,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::JobCard()
 		auto Add = [&](const TCHAR* L, TFunction<void()> F, bool bMain = false) { B->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(L, MoveTemp(F), 11, bMain)]; };
 		if (bDone && J.bNeedsReview && !CourseId.IsEmpty()) Add(TEXT("Look over its holes"), [this, CourseId]() { if (OnEdit) OnEdit(CourseId); }, true);
 		else if (bDone && !CourseId.IsEmpty()) Add(TEXT("Play it"), [this, CourseId]() { if (OnReady) OnReady(CourseId); }, true);
+		if (bSteps && bDone && !CourseId.IsEmpty()) Add(TEXT("Make it better"), [this, CourseId]() { Show(CourseId); });
 		// (shapes the map left out, traced from the aerial photo: to look over in the course editor)
 		if (bDone && !J.bNeedsReview && J.ToReview > 0 && !CourseId.IsEmpty())
 			Add(*FString::Printf(TEXT("Review %d traced shape%s"), J.ToReview, J.ToReview == 1 ? TEXT("") : TEXT("s")), [this, CourseId]() { if (OnEdit) OnEdit(CourseId); });
@@ -146,6 +147,122 @@ void SOTGCourseBuilder::ClaudeLine(const TSharedRef<SVerticalBox>& Into, const F
 	Into->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Ink).WrapTextAt(400)
 		.Text(FText::FromString(TEXT("You asked for Claude to compare it with photos of the real course.")))];
 	Into->AddSlot().AutoHeight()[S.ToSharedRef()];
+}
+
+// Looking at what's mapped: a moving bar and the seconds
+void SOTGCourseBuilder::CheckingLines(const TSharedRef<SVerticalBox>& V)
+{
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Text(TEXT("Looking at what's mapped there…"), 13, Ink)];
+	V->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(10)[SNew(SProgressBar).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))]];   // (no percent: it moves to and fro)
+	V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
+		.Text_Lambda([this]() {
+			const int32 S = FMath::FloorToInt32(FPlatformTime::Seconds() - CheckStarted);
+			return FText::FromString(FString::Printf(TEXT("%d s · asking OpenStreetMap for the course's holes, greens, fairways, bunkers, water and trees%s"), S,
+				S >= 20 ? TEXT(" (its servers are slow at times: it tries the next one)") : TEXT(" (usually 5 to 20 s)")));
+		})];
+}
+
+// The gold box: how big, and put back as it was
+void SOTGCourseBuilder::AreaSize(const TSharedRef<SVerticalBox>& V)
+{
+	V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Soft).Text_Lambda([this]() {
+			if (!Map.IsValid() || !Map->HasArea()) return FText::GetEmpty();
+			const SOTGWorldMap::FArea& A = Map->GetArea();
+			return FText::FromString(FString::Printf(TEXT("The box: %.1f x %.1f km%s"), A.WidthKm(), A.HeightKm(), bAreaChanged ? TEXT(" (yours)") : TEXT(" (the course's own)")));
+		})]
+		+ SHorizontalBox::Slot().AutoWidth()[bAreaChanged
+			? StaticCastSharedRef<SWidget>(Button(TEXT("Put it back"), [this]() { Map->SetArea(OwnArea, true); bAreaChanged = false; Check(); }, 11))
+			: StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)]
+	];
+}
+
+void SOTGCourseBuilder::LandPart(const TSharedRef<SVerticalBox>& V)
+{
+	// (the land out to the horizon: real heights and photos, lib/farland.js)
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("Distant land"), 13, Soft)]
+		+ SHorizontalBox::Slot().AutoWidth()[Dropdown({ TEXT("10"), TEXT("20"), TEXT("40") }, FarKm,
+			[](const FString& K) { return FString::Printf(TEXT("%s km round it%s"), *K, K == TEXT("40") ? TEXT(" (the most)") : TEXT("")); },
+			[this](const FString& K) { FarKm = K; Rebuild(); }, 12)]
+	];
+	V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
+		.Text(FText::FromString(TEXT("Past the box, the real hills and aerial photos reach this far, with nothing growing on them. Less is a smaller download and a quicker load.")))];
+}
+
+// What the map has of the course, and what the build adds to it
+void SOTGCourseBuilder::MappedLines(const TSharedRef<SVerticalBox>& V)
+{
+	auto N = [this](const TCHAR* K) { return int32(Checked->GetNumberField(K)); };
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(400).Text(FText::FromString(FString::Printf(
+		TEXT("Mapped: %d holes, %d greens, %d fairways, %d tees, %d bunkers, %d water, %d trees%s"), N(TEXT("holes")), N(TEXT("greens")), N(TEXT("fairways")), N(TEXT("tees")), N(TEXT("bunkers")), N(TEXT("water")), N(TEXT("trees")),
+		Checked->GetBoolField(TEXT("hasBoundary")) ? TEXT(", the boundary") : TEXT(""))))];
+	// (what the map leaves out on each hole's line - its green, fairway, tee, bunkers - and the build
+	// will trace from the aerial photo: lib/phototrace.js)
+	const TSharedPtr<FJsonObject>* Tr = nullptr;
+	if (Checked->TryGetObjectField(TEXT("trace"), Tr))
+	{
+		TArray<FString> Bits;
+		struct FWhat { const TCHAR* Key; const TCHAR* One; const TCHAR* Many; };
+		for (const FWhat& K : { FWhat{ TEXT("greens"), TEXT("1 green"), TEXT("greens") }, FWhat{ TEXT("fairways"), TEXT("1 fairway"), TEXT("fairways") },
+			FWhat{ TEXT("tees"), TEXT("1 tee"), TEXT("tees") }, FWhat{ TEXT("bunkers"), TEXT("1 hole's bunkers"), TEXT("holes' bunkers") } })
+		{
+			const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+			if ((*Tr)->TryGetArrayField(K.Key, L) && L->Num()) Bits.Add(L->Num() == 1 ? FString(K.One) : FString::Printf(TEXT("%d %s"), L->Num(), K.Many));
+		}
+		if (Bits.Num())
+			V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).WrapTextAt(400)
+				.Text(FText::FromString(TEXT("To trace from the aerial photo: ") + FString::Join(Bits, TEXT(", "))))];
+	}
+	const FString Q = Checked->GetStringField(TEXT("quality"));
+	if (!Mapping.Ready()) for (const TSharedPtr<FJsonValue>& Note : Checked->GetArrayField(TEXT("notes")))
+		V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Q == TEXT("good") ? Green : Q == TEXT("partial") ? Gold : Warn).WrapTextAt(400).Text(FText::FromString(Note->AsString()))];
+}
+
+void SOTGCourseBuilder::GroupPick(const TSharedRef<SVerticalBox>& V)
+{
+	if (!Checked.IsValid()) return;
+	// (a club with more than one set of holes: which to build)
+	const TArray<TSharedPtr<FJsonValue>>& Groups = Checked->GetArrayField(TEXT("groups"));
+	// (the helper's "*": every set, one after another, numbered on from the first)
+	if (Groups.Num() > 1)
+	{
+		V->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[Text(TEXT("Which holes"), 13, Soft)];
+		TArray<FString> Names;
+		TMap<FString, FString> Labels;
+		for (const TSharedPtr<FJsonValue>& GV : Groups)
+		{
+			const TSharedPtr<FJsonObject> G = GV->AsObject();
+			const FString Name = G->GetStringField(TEXT("name"));
+			const int32 Holes = int32(G->GetNumberField(TEXT("holes"))), Par = int32(G->GetNumberField(TEXT("par")));
+			Names.Add(Name);
+			Labels.Add(Name, Name == TEXT("*") ? FString::Printf(TEXT("Every hole, as one course (%d holes%s)"), Holes, Par ? *FString::Printf(TEXT(", par %d"), Par) : TEXT(""))
+				: FString::Printf(TEXT("%s (%d holes%s)"), Name.IsEmpty() ? TEXT("The holes") : *Name, Holes, Par ? *FString::Printf(TEXT(", par %d"), Par) : TEXT("")));
+		}
+		V->AddSlot().AutoHeight()[Dropdown(Names, Group, [Labels](const FString& K) { const FString* L = Labels.Find(K); return L ? *L : K; }, [this](const FString& K) { Group = K; Rebuild(); }, 12)];
+	}
+}
+
+void SOTGCourseBuilder::NamePart(const TSharedRef<SVerticalBox>& V)
+{
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Its name in the game"), 12, Soft)];
+	V->AddSlot().AutoHeight()[SAssignNew(NameBox, SEditableTextBox).Text(FText::FromString(NameDraft)).Font(Font(14))
+		.OnTextChanged_Lambda([this](const FText& T) { if (T.ToString() != NameDraft) bNameTyped = true; NameDraft = T.ToString(); bNameBad = NameBad(&NameOwner); })];
+	// (a name the game doesn't use: said so, with others to pick, and nothing's built until it has one)
+	bNameBad = NameBad(&NameOwner);
+	TSharedRef<SVerticalBox> Offer = SNew(SVerticalBox)
+		.Visibility_Lambda([this]() { return bNameBad ? EVisibility::Visible : EVisibility::Collapsed; })
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 4)[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).WrapTextAt(400).Text_Lambda([this]() {
+			return FText::FromString(TEXT("This course needs another name. ") + otg::names::Said(NameOwner) + TEXT(" Pick one of these, or type your own above:")); })];
+	TSharedRef<SWrapBox> Picks = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 6));
+	for (const FString& Suggestion : otg::names::Suggest(NamePlace()))
+		Picks->AddSlot()[Button(Suggestion, [this, Suggestion]() { if (NameBox.IsValid()) NameBox->SetText(FText::FromString(Suggestion)); NameDraft = Suggestion; bNameBad = NameBad(&NameOwner); }, 12)];
+	Offer->AddSlot().AutoHeight()[Picks];
+	V->AddSlot().AutoHeight()[Offer];
 }
 
 TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
@@ -214,17 +331,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text(FText::FromString(TEXT("Asks OpenStreetMap what it has of this course (holes, greens, fairways, bunkers, water, trees) and which set of holes to build, before you build it.")))];
 	}
-	if (bChecking)
-	{
-		V->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Text(TEXT("Looking at what's mapped there…"), 13, Ink)];
-		V->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(10)[SNew(SProgressBar).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))]];   // (no percent: it moves to and fro)
-		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
-			.Text_Lambda([this]() {
-				const int32 S = FMath::FloorToInt32(FPlatformTime::Seconds() - CheckStarted);
-				return FText::FromString(FString::Printf(TEXT("%d s · asking OpenStreetMap for the course's holes, greens, fairways, bunkers, water and trees%s"), S,
-					S >= 20 ? TEXT(" (its servers are slow at times: it tries the next one)") : TEXT(" (usually 5 to 20 s)")));
-			})];
-	}
+	if (bChecking) CheckingLines(V);
 	if (bCheckFailed && !Checked.IsValid())
 	{
 		// (OpenStreetMap busy: again, or build without seeing what's mapped)
@@ -242,91 +349,16 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Choose what to build"), 15, Gold, "Bold")];
 		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Ink).WrapTextAt(400)
 			.Text(FText::FromString(TEXT("Everything OpenStreetMap has inside the gold box is built: drag its corners and edges to take in more or less - a neighbouring course too - or its middle to move it.")))];
-		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Soft).Text_Lambda([this]() {
-				if (!Map.IsValid() || !Map->HasArea()) return FText::GetEmpty();
-				const SOTGWorldMap::FArea& A = Map->GetArea();
-				return FText::FromString(FString::Printf(TEXT("The box: %.1f x %.1f km%s"), A.WidthKm(), A.HeightKm(), bAreaChanged ? TEXT(" (yours)") : TEXT(" (the course's own)")));
-			})]
-			+ SHorizontalBox::Slot().AutoWidth()[bAreaChanged
-				? StaticCastSharedRef<SWidget>(Button(TEXT("Put it back"), [this]() { Map->SetArea(OwnArea, true); bAreaChanged = false; Check(); }, 11))
-				: StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)]
-		];
-		// (the land out to the horizon: real heights and photos, lib/farland.js)
-		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("Distant land"), 13, Soft)]
-			+ SHorizontalBox::Slot().AutoWidth()[Dropdown({ TEXT("10"), TEXT("20"), TEXT("40") }, FarKm,
-				[](const FString& K) { return FString::Printf(TEXT("%s km round it%s"), *K, K == TEXT("40") ? TEXT(" (the most)") : TEXT("")); },
-				[this](const FString& K) { FarKm = K; Rebuild(); }, 12)]
-		];
-		V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
-			.Text(FText::FromString(TEXT("Past the box, the real hills and aerial photos reach this far, with nothing growing on them. Less is a smaller download and a quicker load.")))];
+		AreaSize(V);
+		LandPart(V);
 	}
 	if (Checked.IsValid())
 	{
-		auto N = [this](const TCHAR* K) { return int32(Checked->GetNumberField(K)); };
-		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(400).Text(FText::FromString(FString::Printf(
-			TEXT("Mapped: %d holes, %d greens, %d fairways, %d tees, %d bunkers, %d water, %d trees%s"), N(TEXT("holes")), N(TEXT("greens")), N(TEXT("fairways")), N(TEXT("tees")), N(TEXT("bunkers")), N(TEXT("water")), N(TEXT("trees")),
-			Checked->GetBoolField(TEXT("hasBoundary")) ? TEXT(", the boundary") : TEXT(""))))];
-		// (what the map leaves out on each hole's line - its green, fairway, tee, bunkers - and the build
-		// will trace from the aerial photo: lib/phototrace.js)
-		const TSharedPtr<FJsonObject>* Tr = nullptr;
-		if (Checked->TryGetObjectField(TEXT("trace"), Tr))
-		{
-			TArray<FString> Bits;
-			struct FWhat { const TCHAR* Key; const TCHAR* One; const TCHAR* Many; };
-			for (const FWhat& K : { FWhat{ TEXT("greens"), TEXT("1 green"), TEXT("greens") }, FWhat{ TEXT("fairways"), TEXT("1 fairway"), TEXT("fairways") },
-				FWhat{ TEXT("tees"), TEXT("1 tee"), TEXT("tees") }, FWhat{ TEXT("bunkers"), TEXT("1 hole's bunkers"), TEXT("holes' bunkers") } })
-			{
-				const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
-				if ((*Tr)->TryGetArrayField(K.Key, L) && L->Num()) Bits.Add(L->Num() == 1 ? FString(K.One) : FString::Printf(TEXT("%d %s"), L->Num(), K.Many));
-			}
-			if (Bits.Num())
-				V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).WrapTextAt(400)
-					.Text(FText::FromString(TEXT("To trace from the aerial photo: ") + FString::Join(Bits, TEXT(", "))))];
-		}
-		const FString Q = Checked->GetStringField(TEXT("quality"));
-		if (!Mapping.Ready()) for (const TSharedPtr<FJsonValue>& Note : Checked->GetArrayField(TEXT("notes")))
-			V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Q == TEXT("good") ? Green : Q == TEXT("partial") ? Gold : Warn).WrapTextAt(400).Text(FText::FromString(Note->AsString()))];
-		// (a club with more than one set of holes: which to build)
-		const TArray<TSharedPtr<FJsonValue>>& Groups = Checked->GetArrayField(TEXT("groups"));
-		// (the helper's "*": every set, one after another, numbered on from the first)
-		if (Groups.Num() > 1)
-		{
-			V->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[Text(TEXT("Which holes"), 13, Soft)];
-			TArray<FString> Names;
-			TMap<FString, FString> Labels;
-			for (const TSharedPtr<FJsonValue>& GV : Groups)
-			{
-				const TSharedPtr<FJsonObject> G = GV->AsObject();
-				const FString Name = G->GetStringField(TEXT("name"));
-				const int32 Holes = int32(G->GetNumberField(TEXT("holes"))), Par = int32(G->GetNumberField(TEXT("par")));
-				Names.Add(Name);
-				Labels.Add(Name, Name == TEXT("*") ? FString::Printf(TEXT("Every hole, as one course (%d holes%s)"), Holes, Par ? *FString::Printf(TEXT(", par %d"), Par) : TEXT(""))
-					: FString::Printf(TEXT("%s (%d holes%s)"), Name.IsEmpty() ? TEXT("The holes") : *Name, Holes, Par ? *FString::Printf(TEXT(", par %d"), Par) : TEXT("")));
-			}
-			V->AddSlot().AutoHeight()[Dropdown(Names, Group, [Labels](const FString& K) { const FString* L = Labels.Find(K); return L ? *L : K; }, [this](const FString& K) { Group = K; Rebuild(); }, 12)];
-		}
+		MappedLines(V);
+		GroupPick(V);
 		// (no holes on the map: Claude can map it from the photo)
 		MappingBox(V);
-		V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Its name in the game"), 12, Soft)];
-		V->AddSlot().AutoHeight()[SAssignNew(NameBox, SEditableTextBox).Text(FText::FromString(NameDraft)).Font(Font(14))
-			.OnTextChanged_Lambda([this](const FText& T) { NameDraft = T.ToString(); bNameBad = NameBad(&NameOwner); })];
-		// (a name the game doesn't use: said so, with others to pick, and nothing's built until it has one)
-		bNameBad = NameBad(&NameOwner);
-		TSharedRef<SVerticalBox> Offer = SNew(SVerticalBox)
-			.Visibility_Lambda([this]() { return bNameBad ? EVisibility::Visible : EVisibility::Collapsed; })
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 4)[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).WrapTextAt(400).Text_Lambda([this]() {
-				return FText::FromString(TEXT("This course needs another name. ") + otg::names::Said(NameOwner) + TEXT(" Pick one of these, or type your own above:")); })];
-		TSharedRef<SWrapBox> Picks = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 6));
-		for (const FString& Suggestion : otg::names::Suggest(NamePlace()))
-			Picks->AddSlot()[Button(Suggestion, [this, Suggestion]() { if (NameBox.IsValid()) NameBox->SetText(FText::FromString(Suggestion)); NameDraft = Suggestion; bNameBad = NameBad(&NameOwner); }, 12)];
-		Offer->AddSlot().AutoHeight()[Picks];
-		V->AddSlot().AutoHeight()[Offer];
+		NamePart(V);
 		// (only kept with the build: when it's done the page offers Start with Claude)
 		if (!bBusy)
 		{
@@ -363,31 +395,38 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 	return Box(V, FMargin(12, 10), Solid);
 }
 
+// What the search found, each one to pick
+TSharedRef<SWidget> SOTGCourseBuilder::FoundRows()
+{
+	TSharedRef<SVerticalBox> F = SNew(SVerticalBox);
+	for (int32 I : Found)
+	{
+		if (!Courses.IsValidIndex(I)) continue;
+		const FOTGMapCourse& M = Courses[I];
+		F->AddSlot().AutoHeight().Padding(0, 2)
+		[
+			SNew(SButton).ButtonStyle(&ButtonStyle(I == Picked)).ContentPadding(FMargin(10, 4))
+			.OnClicked_Lambda([this, I]() { Pick(I, true); return FReply::Handled(); })
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(M.Name + (M.BuiltId.IsEmpty() ? FString() : FString(TEXT("  (built)"))), 13, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight()[Text(M.Location, 11, Soft)]
+			]
+		];
+	}
+	return F;
+}
+
 void SOTGCourseBuilder::Rebuild()
 {
 	if (!Lower.IsValid()) return;
 	UE_LOG(LogTemp, Verbose, TEXT("builder: page made again"));
+	if (bSteps) { RebuildSteps(); return; }
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	// what the search found
 	if (Found.Num())
 	{
-		TSharedRef<SVerticalBox> F = SNew(SVerticalBox);
-		for (int32 I : Found)
-		{
-			if (!Courses.IsValidIndex(I)) continue;
-			const FOTGMapCourse& M = Courses[I];
-			F->AddSlot().AutoHeight().Padding(0, 2)
-			[
-				SNew(SButton).ButtonStyle(&ButtonStyle(I == Picked)).ContentPadding(FMargin(10, 4))
-				.OnClicked_Lambda([this, I]() { Pick(I, true); return FReply::Handled(); })
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Text(M.Name + (M.BuiltId.IsEmpty() ? FString() : FString(TEXT("  (built)"))), 13, Ink, "Bold")]
-					+ SVerticalBox::Slot().AutoHeight()[Text(M.Location, 11, Soft)]
-				]
-			];
-		}
-		V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNew(SBox).MaxDesiredHeight(180)[SNew(SScrollBox) + SScrollBox::Slot()[F]]];
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNew(SBox).MaxDesiredHeight(180)[SNew(SScrollBox) + SScrollBox::Slot()[FoundRows()]]];
 	}
 	TSharedRef<SVerticalBox> Rest = SNew(SVerticalBox);
 	Rest->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[PickedCard()];

@@ -88,6 +88,7 @@ void SOTGMainMenu::SetModern(bool bOn)
 	if (otg::menu::ClassicLaunch()) otg::menu::bModernForClassicLaunch = bOn;
 	else otg::menu::Save(TEXT("ModernMenus"), bOn);
 	bModern = bOn;
+	if (Builder.IsValid()) Builder->Restyle();
 	PlayView = EPlayView::Home;
 	PracticeFocus.Reset();
 	bPracticeAll = false;

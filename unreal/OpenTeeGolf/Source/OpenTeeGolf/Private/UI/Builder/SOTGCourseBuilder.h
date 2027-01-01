@@ -11,6 +11,8 @@
 //    brought up to date from the Play page (SOTGMainMenu::EditLink), not here.
 //  - Other players' versions of the course picked, to get one instead of building it (SOTGCourseBuilderShared.cpp;
 //    not out yet: App/OTGSharedCourses.h)
+//  - Two views of the same page: numbered steps, one at a time (SOTGCourseBuilderSteps.cpp), and Classic, everything
+//    in one column as it was before them. Both are made of the same parts, so a change to one reaches the other
 //
 #pragma once
 
@@ -47,13 +49,60 @@ public:
 	void Refresh();
 	// A course built here, picked on the map (from the Play page: a newer version of it is out)
 	void Show(const FString& CourseId);
+	// The steps, or the classic view: kept in the settings
+	void SetSteps(bool bOn);
+	bool Steps() const { return bSteps; }
+	// (the menus' style changed: the page made again in it)
+	void Restyle() { AskWhat.Empty(); if (SearchBox.IsValid()) SearchWords = SearchBox->GetText().ToString(); Layout(); Rebuild(); }
 
 private:
+	struct FBuilt { FString Id, Name, Location; int64 OsmId = 0; bool bInGame = false; FString By; };   // (By: from the library, whose)
 	UOTGHelperSubsystem* Helper() const;
 	void Rebuild();
 	TSharedRef<SWidget> PickedCard();
 	TSharedRef<SWidget> JobCard();
 	void Pick(int32 I, bool bFly);
+	// the parts both views are made of
+	void Layout();
+	void ClassicLayout();
+	TSharedRef<SWidget> MapSide();
+	TSharedRef<SWidget> SearchRow();
+	FString SearchSaid() const;
+	TSharedRef<SWidget> FoundRows();
+	void OpenLost();
+	void CheckingLines(const TSharedRef<SVerticalBox>& V);
+	void MappedLines(const TSharedRef<SVerticalBox>& V);
+	void GroupPick(const TSharedRef<SVerticalBox>& V);
+	void NamePart(const TSharedRef<SVerticalBox>& V);
+	void LandPart(const TSharedRef<SVerticalBox>& V);
+	void AreaSize(const TSharedRef<SVerticalBox>& V);
+	// the steps (SOTGCourseBuilderSteps.cpp): 1 find, 2 check, 3 build, 4 make it better; 5, play, is the Play page.
+	// Tools and Jobs are in the steps' place while they're open
+	enum class EView : uint8 { Steps, Tools, Jobs };
+	struct FPage;
+	void StepsLayout();
+	void RebuildSteps();
+	TSharedRef<SWidget> StepBar();
+	void GoStep(int32 N);
+	bool CanStep(int32 N) const;
+	int32 StartStep() const;        // (where the course picked begins)
+	const FBuilt* Mine() const;     // (the course picked, built here by the player)
+	bool Busy() const;              // (the course picked, in the queue or just sent to it)
+	void FindPage(FPage& P);
+	void CheckPage(FPage& P);
+	void BuildPage(FPage& P);
+	void BetterPage(FPage& P);
+	void ToolsPage(FPage& P);
+	TSharedRef<SWidget> JobStrip();
+	void StepsTest();
+	bool bSteps = true, bNameTyped = false, bPhotosOpen = false;
+	int32 StepOn = 1;
+	EView View = EView::Steps;
+	double SentAt = 0;              // (Build pressed: until the queue has it)
+	FString SearchWords, ScrollFor;
+	TSharedPtr<SBox> Bar, MapPicture, SearchHome;
+	int32 StepsAt = 0;
+	double StepsWait = 0;
 	// (one of the map key's switches: its dot and name, ticked when shown; a click turns it off or on)
 	TSharedRef<SWidget> KeySwitch(const FString& Label, const FSlateBrush* Dot, float DotSize, bool SOTGWorldMap::* Flag);
 	void LoadWorld();
@@ -92,6 +141,10 @@ private:
 	void MappingCall(const TCHAR* Verb, const TCHAR* What = TEXT(""), const TSharedPtr<FJsonObject>& Body = nullptr);
 	void OpenMapping();
 	void MappingBox(const TSharedRef<SVerticalBox>& V);
+	void MakeMapStart();
+	FString MappingSaid() const;
+	void MappingHoles(const TSharedRef<SVerticalBox>& V);
+	void MappingOver(const TSharedRef<SVerticalBox>& V);
 	void ShowMapping();            // (its picture, as big as the page)
 	bool bAreaChanged = false;     // (the player moved or resized the box)
 	FString FarKm = TEXT("40");    // (km the distant land reaches: 10, 20, 40)
@@ -123,7 +176,6 @@ private:
 	double CheckStarted = 0;   // (when the look at what's mapped began: the seconds shown with its bar)
 	FString Group;
 	// the courses built (the helper's), and the ones the game has
-	struct FBuilt { FString Id, Name, Location; int64 OsmId = 0; bool bInGame = false; FString By; };   // (By: from the library, whose)
 	TArray<FBuilt> Built;
 	// (the player's own before one from the library)
 	void SetBuilt(FOTGMapCourse& M, const FBuilt& B) const;

@@ -208,6 +208,11 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			C.Add(TEXT("Menu style"), otg::menu::ClassicLaunch() ? TEXT("Changes apply only to this session when using the Classic shortcut.")
 				: TEXT("Switch instantly. Your courses, players and round settings stay the same."),
 				SetDrop(Dropdown(bModern, TEXT("Classic"), TEXT("Modern"), [this](bool On) { SetModern(On); }, 14)));
+			C.Add(TEXT("Course builder"), TEXT("One step at a time, or everything in one list as it was before."),
+				SetDrop(Dropdown(otg::menu::Read(TEXT("BuilderSteps"), true), TEXT("Classic"), TEXT("Steps"), [this](bool On) {
+					if (Builder.IsValid()) Builder->SetSteps(On); else otg::menu::Save(TEXT("BuilderSteps"), On);
+					Rebuild();
+				}, 14)));
 			const EWindowMode::Type Mode = GS->GetFullscreenMode();
 			C.Add(TEXT("Display mode"), TEXT("Borderless is quickest to switch away from; full screen can run a little faster."),
 				SetDrop(Dropdown({ TEXT("borderless"), TEXT("full"), TEXT("window") },

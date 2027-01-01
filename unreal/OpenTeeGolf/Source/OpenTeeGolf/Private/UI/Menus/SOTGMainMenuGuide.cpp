@@ -43,11 +43,10 @@ namespace
 			{ 0.35f, 0.87f, 0.98f, 0.97f, TEXT("Start the round") } };
 		static const TArray<FHowToArea> Builder = {
 			{ 0.02f, 0.03f, 0.98f, 0.11f, TEXT("The tabs: Course builder") },
-			{ 0.02f, 0.15f, 0.69f, 0.97f, TEXT("The map: drag, zoom, click a dot") },
-			{ 0.71f, 0.15f, 0.98f, 0.24f, TEXT("Grass and trees") },
-			{ 0.71f, 0.27f, 0.98f, 0.39f, TEXT("Find a course") },
-			{ 0.71f, 0.42f, 0.98f, 0.70f, TEXT("The course picked") },
-			{ 0.71f, 0.73f, 0.98f, 0.97f, TEXT("Being built") } };
+			{ 0.02f, 0.14f, 0.98f, 0.23f, TEXT("1 Find   2 Check   3 Build   4 Make it better   5 Play") },
+			{ 0.02f, 0.26f, 0.69f, 0.97f, TEXT("The map: drag, zoom, click a dot") },
+			{ 0.71f, 0.26f, 0.98f, 0.75f, TEXT("The step you're on") },
+			{ 0.71f, 0.78f, 0.98f, 0.97f, TEXT("What to do now") } };
 		static const TArray<FHowToArea> Editor = {
 			{ 0.02f, 0.03f, 0.98f, 0.13f, TEXT("Undo, Hole, Course, Save ...") },
 			{ 0.02f, 0.17f, 0.69f, 0.97f, TEXT("The map of the course") },
@@ -79,11 +78,11 @@ namespace
 		static const TArray<FHowToLesson> L = {
 			{ TEXT("Build a course"), TEXT("Find a real course on the map and put it in the game."), {
 				{ TEXT("Open the Course builder"), TEXT("Click Course builder in the tabs at the top of the menu. You need to be online: the course's map comes from OpenStreetMap, and the game downloads the shape of the ground and aerial photos for it."), EHowToScreen::Builder, 0, EHowToDo::Builder },
-				{ TEXT("Find the course"), TEXT("Type the course's name or its town under Find a course and press Search. Or drag the map, zoom with the mouse wheel and click a dot: every dot is a golf course someone has mapped. Green with a gold ring: already built. Blue: not built yet. Orange: your search results. A circle with a number is several courses close together: click it to zoom in."), EHowToScreen::Builder, 3 },
-				{ TEXT("See what's mapped there"), TEXT("With a course picked, press See what's mapped there. It counts the holes, greens, fairways, tees, bunkers, water and trees, and tells you how complete the map is. If the club has more than one course, it asks which holes to build."), EHowToScreen::Builder, 4 },
-				{ TEXT("Name it and build it"), TEXT("The name it will have in the game is filled in for you: change it if you like, then press Build this course. (If another course is already building, the button says Add it to the queue.) Build without looking skips the check."), EHowToScreen::Builder, 4 },
-				{ TEXT("Wait, or go and play"), TEXT("The Being built card shows each step and how long it's taking: the download, the building, then getting it ready for the game, about 5 to 20 minutes in all. Two courses can build at once, and they keep going while you play: a message tells you when one is ready. Close the game and the queue carries on next time."), EHowToScreen::Builder, 5 },
-				{ TEXT("Play it"), TEXT("When it's ready, press Play it: you're taken to the Play page with the course picked. If parts of the map had to be guessed, the button says Look over its holes instead and opens the course editor, which is the next lesson."), EHowToScreen::Builder, 5 },
+				{ TEXT("Find the course"), TEXT("Type the course's name or its town and press Search. Or drag the map, zoom with the mouse wheel and click a dot: every dot is a golf course someone has mapped. Green with a gold ring: already built. Blue: not built yet. Orange: your search results. A circle with a number is several courses close together: click it to zoom in. Then press Next: check this course."), EHowToScreen::Builder, 3 },
+				{ TEXT("Check what's there"), TEXT("Step 2 counts the holes, greens, fairways, tees, bunkers, water and trees on the map, and tells you how complete it is. If other players have shared their version of the course, you can get one here. If the map has no holes at all, Claude can map them from the aerial photo."), EHowToScreen::Builder, 3 },
+				{ TEXT("Name it and build it"), TEXT("Step 3 has the course's name filled in for you: change it if you like. If the club has more than one course, pick which holes to build. The gold box on the map is what gets built. Then press Build this course. (If another course is already building, the button says Add it to the queue.)"), EHowToScreen::Builder, 4 },
+				{ TEXT("Wait, or go and play"), TEXT("The page shows how far it is and how long it's taking: the download, the building, then getting it ready for the game, about 5 to 20 minutes in all. Two courses can build at once, and they keep going while you play: a message tells you when one is ready. Close the game and the queue carries on next time."), EHowToScreen::Builder, 3 },
+				{ TEXT("Play it"), TEXT("When it's ready, step 4 has ways to make it look more like the real course. You can skip all of them: press Play it, and you're taken to the Play page with the course picked. If the holes had to be guessed, the button says Look over its holes instead and opens the course editor, which is the next lesson."), EHowToScreen::Builder, 4 },
 			} },
 			{ TEXT("Look it over in the editor"), TEXT("Check the holes and fix the shapes on a map of the course."), {
 				{ TEXT("Open the course editor"), TEXT("On the Play page, pick the course and press Edit this course under its name. (The Course builder's Look over its holes opens it too.) You can edit any course you built in the game. Or pick one here and open it now: closing the editor brings you back here."), EHowToScreen::Play, 2, EHowToDo::Editor },
@@ -96,7 +95,7 @@ namespace
 			{ TEXT("Trees, tall grass and looks"), TEXT("The editor's other tabs: what grows where, and how the course looks."), {
 				{ TEXT("Trees"), TEXT("On the Trees tab, Add trees puts a tree where you click, Remove trees removes the ones you click or drag over, and Draw tree area fills an area with woods. Click a tree the game found to remove it or replace it with your own; shift-drag a box to pick several. Review trees in the line of play shows you the trees in the way, one at a time."), EHowToScreen::Editor, 3, EHowToDo::Editor },
 				{ TEXT("Forests"), TEXT("Also on the Trees tab: Mark a forest (click inside a group of trees) or Draw a forest, then choose what grows in it and how thick it is. Your changes show up the next time you play the course, with no rebuild needed."), EHowToScreen::Editor, 3 },
-				{ TEXT("Tall grass"), TEXT("On the Tall grass tab, Paint tall grass and Rub out work like a brush: hold the mouse button and drag. Grass biomes set what kind of tall grass grows where: Mark a patch (click inside the amber tall grass) or Draw an area, then pick its biome. Make your own biomes with Grass biomes on the Course builder page."), EHowToScreen::Editor, 3 },
+				{ TEXT("Tall grass"), TEXT("On the Tall grass tab, Paint tall grass and Rub out work like a brush: hold the mouse button and drag. Grass biomes set what kind of tall grass grows where: Mark a patch (click inside the amber tall grass) or Draw an area, then pick its biome. Make your own on the Course builder page: More tools, then Grass biomes."), EHowToScreen::Editor, 3 },
 				{ TEXT("The course's look"), TEXT("The Course tab has the course's name and location, the green speed, whether the fairways, greens and rough use the game's own even colors or the aerial photo's, the heights of the rough and tall grass, and the mowing patterns."), EHowToScreen::Editor, 2 },
 				{ TEXT("Buildings, fences, roads and train tracks"), TEXT("On the Buildings, roads tab, click a building on the map to say what it is (a clubhouse, a house, a shed ...), and the game draws it to match. To add your own, pick what under Add a, then Place it (one click) or Draw it (click each point, double-click to finish). Drag it to move it, and drag a building's round handle to turn it."), EHowToScreen::Editor, 1 },
 				{ TEXT("Update the game"), TEXT("Press Save, then play the course: your trees, grass and shapes will be there."), EHowToScreen::Editor, 0 },

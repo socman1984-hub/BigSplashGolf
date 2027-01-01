@@ -71,7 +71,80 @@ TSharedRef<SWidget> SOTGCourseBuilder::KeySwitch(const FString& Label, const FSl
 		];
 }
 
-void SOTGCourseBuilder::Construct(const FArguments&)
+// The map with its key and its two layers
+TSharedRef<SWidget> SOTGCourseBuilder::MapSide()
+{
+	return SNew(SOverlay)
+	+ SOverlay::Slot()[Map.ToSharedRef()]
+	// the key, and how far the world's courses are gathered (builder.js map-note)
+	+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(10, 10, 10, 30)
+	[
+		Box(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("Show:"), 12, Soft)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[KeySwitch(TEXT("Built"), new FSlateRoundedBoxBrush(FLinearColor(0.18f, 0.68f, 0.31f, 1.f), 7.f, FLinearColor(1.f, 0.85f, 0.29f, 1.f), 2.f), 14, &SOTGWorldMap::bShowBuilt)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[KeySwitch(TEXT("Not built yet"), new FSlateRoundedBoxBrush(FLinearColor(0.18f, 0.55f, 0.9f, 1.f), 6.f, FLinearColor::White, 2.f), 12, &SOTGWorldMap::bShowNotBuilt)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 14, 0)[KeySwitch(TEXT("Search results"), new FSlateRoundedBoxBrush(FLinearColor(1.f, 0.62f, 0.18f, 1.f), 6.f, FLinearColor::White, 2.f), 12, &SOTGWorldMap::bShowFound)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(16).HeightOverride(16)[SNew(SBorder).BorderImage(new FSlateRoundedBoxBrush(FLinearColor(0.23f, 0.56f, 0.85f, 0.9f), 8.f, FLinearColor::White, 2.f))]]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(5, 0, 0, 0)[Text(TEXT("Several: click to zoom in"), 12)]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+			[
+				SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity_Lambda([this]() { return !WorldError.IsEmpty() ? FSlateColor(FLinearColor(1.f, 0.45f, 0.35f, 1.f)) : bWorldDone ? FSlateColor(Soft) : FSlateColor(Gold); }).WrapTextAt(780).Text_Lambda([this]() {
+					// (the course helper not running: why, rather than a count that never moves)
+					if (!WorldError.IsEmpty()) return FText::FromString(TEXT("The map's courses can't be loaded. ") + WorldError + TEXT(" (trying again; details in Saved/Logs/helper.log)"));
+					int32 Built = 0;
+					for (const FOTGMapCourse& M : Courses) Built += M.BuiltId.IsEmpty() ? 0 : 1;
+					if (bWorldDone) return FText::FromString(FString::Printf(TEXT("%s golf courses (%d built) - click one to build it, or search"), *FText::AsNumber(Courses.Num()).ToString(), Built));
+					// (from the list that comes with the game, checked for courses mapped since)
+					if (WorldSeeded > 0)
+						return FText::FromString(FString::Printf(TEXT("%s golf courses (%d built) - checking OpenStreetMap for new ones (%d%%)"),
+							*FText::AsNumber(Courses.Num()).ToString(), Built, FMath::RoundToInt(WorldProgress * 100)));
+					return FText::FromString(FString::Printf(TEXT("Gathering every golf course in OpenStreetMap: %s so far (%d%% of the world; the first time takes a few minutes)"),
+						*FText::AsNumber(Courses.Num()).ToString(), FMath::RoundToInt(WorldProgress * 100)));
+				})
+			], FMargin(10, 6), FLinearColor(0.02f, 0.03f, 0.02f, 0.78f))
+	]
+	// Map / Aerial photos
+	+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(10)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Map"), [this]() { Map->SetLayer(TEXT("map")); }, 12)]
+		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Aerial photos"), [this]() { Map->SetLayer(TEXT("photo")); }, 12)]
+	];
+}
+
+TSharedRef<SWidget> SOTGCourseBuilder::SearchRow()
+{
+	return SNew(SHorizontalBox)
+	+ SHorizontalBox::Slot().FillWidth(1)
+	[
+		SAssignNew(SearchBox, SEditableTextBox).Font(Font(14)).HintText(FText::FromString(TEXT("Course name or town")))
+		.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type T) { if (T == ETextCommit::OnEnter) Search(); })
+	]
+	+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[Button(TEXT("Search"), [this]() { Search(); }, 13)];
+}
+
+FString SOTGCourseBuilder::SearchSaid() const
+{
+	return !Status.IsEmpty() ? Status
+			: !WorldError.IsEmpty() ? WorldError
+			: bWorldDone ? FString::Printf(TEXT("%d golf courses on the map"), Courses.Num())
+			: FString::Printf(TEXT("Finding the world's golf courses: %d so far (%d%%)"), Courses.Num(), FMath::RoundToInt(WorldProgress * 100));
+}
+
+// The helper's own page for a course that's gone, in the player's browser
+void SOTGCourseBuilder::OpenLost()
+{
+	UOTGHelperSubsystem* H = Helper();
+	if (H && H->GetPort() > 0) FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://127.0.0.1:%d/lost.html"), H->GetPort()), nullptr, nullptr);
+	else Status = TEXT("The course helper isn't running yet: try again in a moment");
+}
+
+// Today's page before the steps, all of it in one column
+void SOTGCourseBuilder::ClassicLayout()
 {
 	ChildSlot
 	[
@@ -81,52 +154,20 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 14, 0)
 		[
-			SNew(SOverlay)
-			+ SOverlay::Slot()[SAssignNew(Map, SOTGWorldMap)]
-			// the key, and how far the world's courses are gathered (builder.js map-note)
-			+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(10, 10, 10, 30)
-			[
-				Box(SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("Show:"), 12, Soft)]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[KeySwitch(TEXT("Built"), new FSlateRoundedBoxBrush(FLinearColor(0.18f, 0.68f, 0.31f, 1.f), 7.f, FLinearColor(1.f, 0.85f, 0.29f, 1.f), 2.f), 14, &SOTGWorldMap::bShowBuilt)]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[KeySwitch(TEXT("Not built yet"), new FSlateRoundedBoxBrush(FLinearColor(0.18f, 0.55f, 0.9f, 1.f), 6.f, FLinearColor::White, 2.f), 12, &SOTGWorldMap::bShowNotBuilt)]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 14, 0)[KeySwitch(TEXT("Search results"), new FSlateRoundedBoxBrush(FLinearColor(1.f, 0.62f, 0.18f, 1.f), 6.f, FLinearColor::White, 2.f), 12, &SOTGWorldMap::bShowFound)]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(16).HeightOverride(16)[SNew(SBorder).BorderImage(new FSlateRoundedBoxBrush(FLinearColor(0.23f, 0.56f, 0.85f, 0.9f), 8.f, FLinearColor::White, 2.f))]]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(5, 0, 0, 0)[Text(TEXT("Several: click to zoom in"), 12)]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-					[
-						SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity_Lambda([this]() { return !WorldError.IsEmpty() ? FSlateColor(FLinearColor(1.f, 0.45f, 0.35f, 1.f)) : bWorldDone ? FSlateColor(Soft) : FSlateColor(Gold); }).WrapTextAt(780).Text_Lambda([this]() {
-							// (the course helper not running: why, rather than a count that never moves)
-							if (!WorldError.IsEmpty()) return FText::FromString(TEXT("The map's courses can't be loaded. ") + WorldError + TEXT(" (trying again; details in Saved/Logs/helper.log)"));
-							int32 Built = 0;
-							for (const FOTGMapCourse& M : Courses) Built += M.BuiltId.IsEmpty() ? 0 : 1;
-							if (bWorldDone) return FText::FromString(FString::Printf(TEXT("%s golf courses (%d built) - click one to build it, or search"), *FText::AsNumber(Courses.Num()).ToString(), Built));
-							// (from the list that comes with the game, checked for courses mapped since)
-							if (WorldSeeded > 0)
-								return FText::FromString(FString::Printf(TEXT("%s golf courses (%d built) - checking OpenStreetMap for new ones (%d%%)"),
-									*FText::AsNumber(Courses.Num()).ToString(), Built, FMath::RoundToInt(WorldProgress * 100)));
-							return FText::FromString(FString::Printf(TEXT("Gathering every golf course in OpenStreetMap: %s so far (%d%% of the world; the first time takes a few minutes)"),
-								*FText::AsNumber(Courses.Num()).ToString(), FMath::RoundToInt(WorldProgress * 100)));
-						})
-					], FMargin(10, 6), FLinearColor(0.02f, 0.03f, 0.02f, 0.78f))
-			]
-			// Map / Aerial photos
-			+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(10)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Map"), [this]() { Map->SetLayer(TEXT("map")); }, 12)]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Aerial photos"), [this]() { Map->SetLayer(TEXT("photo")); }, 12)]
-			]
+			MapSide()
 		]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
 			SAssignNew(Side, SBox).WidthOverride(440)
 			[
 				SNew(SVerticalBox)
+				// (back to the page's newer view: SOTGCourseBuilderSteps.cpp)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+				[
+					Box(SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Classic view"), 13, Soft)]
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Switch to steps"), [this]() { SetSteps(true); }, 12)], FMargin(12, 8), Solid)
+				]
 				// the grass biomes and forests the course editor gives a course (SOTGStudio)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 				[
@@ -151,11 +192,7 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Recreate a lost course"), [this]() {
-								UOTGHelperSubsystem* H = Helper();
-								if (H && H->GetPort() > 0) FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://127.0.0.1:%d/lost.html"), H->GetPort()), nullptr, nullptr);
-								else Status = TEXT("The course helper isn't running yet: try again in a moment");
-							}, 12)]
+							+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Recreate a lost course"), [this]() { OpenLost(); }, 12)]
 						], FMargin(12, 8), Solid)
 				]
 				// photos of a real building made into a model on a course: the How to page's lesson on it
@@ -182,21 +219,12 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1)
-							[
-								SAssignNew(SearchBox, SEditableTextBox).Font(Font(14)).HintText(FText::FromString(TEXT("Course name or town")))
-								.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type T) { if (T == ETextCommit::OnEnter) Search(); })
-							]
-							+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[Button(TEXT("Search"), [this]() { Search(); }, 13)]
+							SearchRow()
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 						[
 							SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400).Text_Lambda([this]() {
-								return FText::FromString(!Status.IsEmpty() ? Status
-									: !WorldError.IsEmpty() ? WorldError
-									: bWorldDone ? FString::Printf(TEXT("%d golf courses on the map"), Courses.Num())
-									: FString::Printf(TEXT("Finding the world's golf courses: %d so far (%d%%)"), Courses.Num(), FMath::RoundToInt(WorldProgress * 100)));
+								return FText::FromString(SearchSaid());
 							})
 						], FMargin(12, 10), Solid)
 				]
@@ -207,6 +235,36 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 		// (a question about somebody's version, over it all)
 		+ SOverlay::Slot()[SAssignNew(Over, SBox).Visibility(EVisibility::Collapsed)]
 	];
+	RebuildTerrain();
+}
+
+// The page made in the view chosen; the map and what was searched for carry over
+void SOTGCourseBuilder::Layout()
+{
+	MapStart.Reset();
+	if (bSteps) StepsLayout(); else ClassicLayout();
+	// (the words searched for)
+	if (SearchBox.IsValid() && !SearchWords.IsEmpty()) SearchBox->SetText(FText::FromString(SearchWords));
+}
+
+void SOTGCourseBuilder::SetSteps(bool bOn)
+{
+	otg::menu::Save(TEXT("BuilderSteps"), bOn);
+	if (SearchBox.IsValid()) SearchWords = SearchBox->GetText().ToString();
+	CloseArea();
+	AskWhat.Empty();
+	bSteps = bOn;
+	View = EView::Steps;
+	if (bSteps) StepOn = StartStep();
+	Layout();
+	Rebuild();
+}
+
+void SOTGCourseBuilder::Construct(const FArguments&)
+{
+	bSteps = otg::menu::Read(TEXT("BuilderSteps"), true);
+	SAssignNew(Map, SOTGWorldMap);
+	Layout();
 	Map->SetCourses(&Courses);
 	Map->OnPick = [this](int32 I) { Pick(I, false); };
 	// (the box let go: what's mapped in it looked at again)
@@ -219,7 +277,6 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 		if (!H->Available(&Why)) Status = Why;
 	}
 	Refresh();
-	RebuildTerrain();
 	LoadTerrain();
 	Rebuild();
 	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SOTGCourseBuilder::Pulse));
@@ -330,6 +387,9 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 	// other players' versions: the list here, or one on its way got further
 	if (const UOTGSharedCourses* L = Lib(); L && L->GetRevision() != SharedSeen) { SharedSeen = L->GetRevision(); Rebuild(); }
 	SharedTest();
+	StepsTest();
+	// (sent to the queue and not heard of since)
+	if (SentAt > 0 && FPlatformTime::Seconds() > SentAt + 8) { SentAt = 0; if (bSteps) Rebuild(); }
 	// the queue: its card made again when one comes, goes or gets to another step. (What they say and how far they are, the
 	// cards look up for themselves: made again with every message, the page would flash and scroll back to its top)
 	if (UOTGHelperSubsystem* H = Helper())
@@ -513,6 +573,11 @@ void SOTGCourseBuilder::Pick(int32 I, bool bFly)
 	Status.Empty();
 	FOTGMapCourse& M = Courses[I];
 	NameDraft = M.Name;
+	bNameTyped = false;
+	bPhotosOpen = false;
+	SentAt = 0;
+	View = EView::Steps;
+	StepOn = StartStep();
 	// (one Claude is mapping, or has: how it stands)
 	Mapping = FMapping();
 	MapStart.Reset();
@@ -575,7 +640,7 @@ void SOTGCourseBuilder::Check()
 			Self->OwnArea = A;
 		}
 		const FString Mapped = O->GetStringField(TEXT("name"));
-		Self->NameDraft = Mapped.IsEmpty() || Mapped == TEXT("Unnamed course") ? Self->Courses[I].Name : Mapped;
+		if (!Self->bNameTyped) Self->NameDraft = Mapped.IsEmpty() || Mapped == TEXT("Unnamed course") ? Self->Courses[I].Name : Mapped;
 		const TArray<TSharedPtr<FJsonValue>>* G = nullptr;
 		if (O->TryGetArrayField(TEXT("groups"), G) && G->Num())
 		{
@@ -612,6 +677,7 @@ void SOTGCourseBuilder::StartBuild()
 	const FString Area = bChoosing && bAreaChanged && Map->HasArea() ? Map->GetArea().Param() : FString();
 	H->Build(M.OsmType, M.OsmId, Name.IsEmpty() ? M.Name : Name, M.Location, Group, false, Area, bChoosing ? FCString::Atoi(*FarKm) : 0, bSurvey, Mapping.Ready());
 	bSurvey = false;
+	SentAt = FPlatformTime::Seconds();
 	// (built as it was looked at: the card keeps what's mapped in the box)
 	bAreaChanged = false;
 	CloseArea();
@@ -646,6 +712,7 @@ void SOTGCourseBuilder::CloseArea()
 void SOTGCourseBuilder::JobDone(const FOTGHelperJob& J)
 {
 	// (the queue builds, then puts it in the game, itself: here the lists catch up)
+	SentAt = 0;
 	LoadBuilt();
 	if (J.Kind == TEXT("export") && J.State == TEXT("done")) ReadyId = J.CourseId;
 	// (its aerial photos looked at again: a build or update downloads and scores them)

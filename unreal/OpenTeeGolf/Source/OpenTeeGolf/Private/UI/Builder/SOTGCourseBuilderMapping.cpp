@@ -103,6 +103,73 @@ void SOTGCourseBuilder::OpenMapping()
 	MappingCall(TEXT("POST"), TEXT(""), B);
 }
 
+// The button that opens Claude on it (kept as the page is made again)
+void SOTGCourseBuilder::MakeMapStart()
+{
+	if (!MapStart.IsValid())
+	{
+		MapStart = SNew(SOTGClaudeStart).Course(Courses[Picked].Name + (Courses[Picked].Location.IsEmpty() ? FString() : TEXT(", ") + Courses[Picked].Location)).Width(390.f).Mapping(true).HideIdle(bSteps);
+		MapStart->OnPress = [this]() { OpenMapping(); };
+		MapStart->SetGoing(Mapping.State == TEXT("open") && Mapping.Greens + Mapping.Tees + Mapping.Fairways > 0);
+	}
+}
+
+// How far Claude has got
+FString SOTGCourseBuilder::MappingSaid() const
+{
+	const FMapping& Q = Mapping;
+	if (Q.Greens + Q.Tees + Q.Fairways + Q.Bunkers == 0) return FString(Q.bPreparing ? TEXT("Getting the aerial photo. Nothing marked yet.") : TEXT("Waiting for Claude. Nothing marked yet."));
+	return FString::Printf(TEXT("Marked so far: %d greens, %d tees, %d fairways, %d bunkers. %s"), Q.Greens, Q.Tees, Q.Fairways, Q.Bunkers,
+		Q.Card ? TEXT("The scorecard is in.") : TEXT("No scorecard yet."));
+}
+
+// Every hole's number, to swap with another, its length and the scorecard's
+void SOTGCourseBuilder::MappingHoles(const TSharedRef<SVerticalBox>& V)
+{
+	TArray<FString> Numbers;
+	for (const FMapping::FHole& Q : Mapping.Holes) Numbers.Add(FString::FromInt(Q.Number));
+	for (const FMapping::FHole& Q : Mapping.Holes)
+	{
+		const int32 N = Q.Number;
+		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).MinDesiredWidth(62)[Dropdown(Numbers, FString::FromInt(N), [](const FString& K) { return K; }, [this, N](const FString& K) {
+				if (FCString::Atoi(*K) == N) return;
+				const TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
+				B->SetNumberField(TEXT("a"), N);
+				B->SetNumberField(TEXT("b"), FCString::Atoi(*K));
+				MappingCall(TEXT("POST"), TEXT("/swap"), B);
+			}, 12)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(FString::Printf(TEXT("Par %d, %d yards%s"), Q.Par, Q.Yards, Q.Card ? *FString::Printf(TEXT(" (card %d)"), Q.Card) : TEXT("")), 12, Ink)]
+				+ SVerticalBox::Slot().AutoHeight()[Q.Why.IsEmpty() ? SNullWidget::NullWidget
+					: StaticCastSharedRef<SWidget>(SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Gold).WrapTextAt(290).Text(FText::FromString(TEXT("Check this one: ") + Q.Why)))]
+			]
+		];
+	}
+}
+
+void SOTGCourseBuilder::MappingOver(const TSharedRef<SVerticalBox>& V)
+{
+	auto Say = [&](const FString& T, const FLinearColor& C = Soft, int32 Size = 12, float Up = 4) {
+		V->AddSlot().AutoHeight().Padding(0, Up, 0, 0)[SNew(STextBlock).Font(Font(Size)).ColorAndOpacity(C).WrapTextAt(400).Text(FText::FromString(T))];
+	};
+	if (bMappingAsk)
+	{
+		Say(TEXT("Start over? Everything marked on this course is thrown away."), Gold, 12, 8);
+		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Yes, start over"), [this]() { bMappingAsk = false; MapStart.Reset(); MappingCall(TEXT("DELETE")); }, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Keep it"), [this]() { bMappingAsk = false; Rebuild(); }, 12, true)]
+		];
+	}
+	else V->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Button(TEXT("Start over"), [this]() { bMappingAsk = true; Rebuild(); }, 11)];
+}
+
 void SOTGCourseBuilder::MappingBox(const TSharedRef<SVerticalBox>& V)
 {
 	bool bUnmapped = false;
@@ -113,22 +180,14 @@ void SOTGCourseBuilder::MappingBox(const TSharedRef<SVerticalBox>& V)
 	};
 	const bool bReady = Mapping.Ready(), bOpen = Mapping.State == TEXT("open");
 	V->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[Text(bReady ? TEXT("THE MAP CLAUDE MADE") : TEXT("NO HOLES ON THE MAP"), 13, Gold, "Bold")];
-	if (!MapStart.IsValid())
-	{
-		MapStart = SNew(SOTGClaudeStart).Course(Courses[Picked].Name + (Courses[Picked].Location.IsEmpty() ? FString() : TEXT(", ") + Courses[Picked].Location)).Width(390.f).Mapping(true);
-		MapStart->OnPress = [this]() { OpenMapping(); };
-		MapStart->SetGoing(bOpen && Mapping.Greens + Mapping.Tees + Mapping.Fairways > 0);
-	}
+	MakeMapStart();
 	if (!bReady)
 	{
 		if (bOpen)
 		{
 			// (the counts as they come, without the page made again)
 			V->AddSlot().AutoHeight().Padding(0, 4, 0, 6)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(400).Text_Lambda([this]() {
-				const FMapping& Q = Mapping;
-				if (Q.Greens + Q.Tees + Q.Fairways + Q.Bunkers == 0) return FText::FromString(Q.bPreparing ? TEXT("Getting the aerial photo. Nothing marked yet.") : TEXT("Waiting for Claude. Nothing marked yet."));
-				return FText::FromString(FString::Printf(TEXT("Marked so far: %d greens, %d tees, %d fairways, %d bunkers. %s"), Q.Greens, Q.Tees, Q.Fairways, Q.Bunkers,
-					Q.Card ? TEXT("The scorecard is in.") : TEXT("No scorecard yet.")));
+				return FText::FromString(MappingSaid());
 			})];
 			if (!Mapping.Error.IsEmpty()) Say(TEXT("The aerial photo didn't come: ") + Mapping.Error + TEXT(" Press the button again."), Warn);
 		}
@@ -152,45 +211,10 @@ void SOTGCourseBuilder::MappingBox(const TSharedRef<SVerticalBox>& V)
 	}
 	// every hole: its number (another picked, the two change places), its length and the card's
 	Say(TEXT("Is every number on the right hole? To swap two holes, pick the other number."), Ink, 12, 10);
-	TArray<FString> Numbers;
-	for (const FMapping::FHole& Q : Mapping.Holes) Numbers.Add(FString::FromInt(Q.Number));
-	int32 Doubtful = 0;
-	for (const FMapping::FHole& Q : Mapping.Holes)
-	{
-		const int32 N = Q.Number;
-		Doubtful += Q.Why.IsEmpty() ? 0 : 1;
-		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).MinDesiredWidth(62)[Dropdown(Numbers, FString::FromInt(N), [](const FString& K) { return K; }, [this, N](const FString& K) {
-				if (FCString::Atoi(*K) == N) return;
-				const TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
-				B->SetNumberField(TEXT("a"), N);
-				B->SetNumberField(TEXT("b"), FCString::Atoi(*K));
-				MappingCall(TEXT("POST"), TEXT("/swap"), B);
-			}, 12)]]
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(10, 0, 0, 0)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[Text(FString::Printf(TEXT("Par %d, %d yards%s"), Q.Par, Q.Yards, Q.Card ? *FString::Printf(TEXT(" (card %d)"), Q.Card) : TEXT("")), 12, Ink)]
-				+ SVerticalBox::Slot().AutoHeight()[Q.Why.IsEmpty() ? SNullWidget::NullWidget
-					: StaticCastSharedRef<SWidget>(SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Gold).WrapTextAt(290).Text(FText::FromString(TEXT("Check this one: ") + Q.Why)))]
-			]
-		];
-	}
+	MappingHoles(V);
 	Say(TEXT("If a tee, green or fairway is wrong, tell Claude what to change. You can also move the outlines in the course editor once it's built."), Soft, 11, 10);
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[MapStart.ToSharedRef()];
-	if (bMappingAsk)
-	{
-		Say(TEXT("Start over? Everything marked on this course is thrown away."), Gold, 12, 8);
-		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Yes, start over"), [this]() { bMappingAsk = false; MapStart.Reset(); MappingCall(TEXT("DELETE")); }, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Keep it"), [this]() { bMappingAsk = false; Rebuild(); }, 12, true)]
-		];
-	}
-	else V->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Button(TEXT("Start over"), [this]() { bMappingAsk = true; Rebuild(); }, 11)];
+	MappingOver(V);
 }
 
 void SOTGCourseBuilder::ShowMapping()

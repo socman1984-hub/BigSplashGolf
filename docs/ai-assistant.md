@@ -134,15 +134,19 @@ changes first, then loads the course again.
 The game builds courses from OpenStreetMap. Some have only their boundary there: no tees, fairways or greens, and no
 lines for the holes. Claude can map one from the aerial photo. You need the Claude app, and it uses your own Claude plan.
 
-1. In the Course builder, find the course and press **See what's mapped there**.
-2. If it has no holes, the card says **No holes on the map**. Press **Map it with Claude**, and allow the game's tools
+1. In the Course builder, find the course and press **Next: check this course**.
+2. If it has no holes, step 2 says **No holes on the map**. Press **Map it with Claude**, and allow the game's tools
    when Claude asks. It can take half an hour or more. What it has marked is kept if it stops.
 3. Claude looks for the scorecard on the web. If there is none, it asks you for yours. It marks the greens, tees,
    fairways and bunkers it can see, and the game moves each outline onto the mown edge. The card's pars and yardages
    then settle which hole is which.
-4. Back on the course's card in the game, look at the map. Every hole shows its length beside the scorecard's, and the
-   ones to check are marked. To swap two holes, pick the other number. If an outline is wrong, tell Claude.
-5. Press **Build it from this map**. Nothing is built before that.
+4. Back in the Course builder, step 2 shows the finished map. Every hole has its length beside the scorecard's, and the
+   ones to check are marked. To swap two holes, pick the other number. If an outline is wrong, press **Open Claude**
+   and tell it.
+5. Press **Next: build from this map**, then **Build this course**. Nothing is built before that.
+
+In the Course builder's Classic view, the same buttons are on the course's card. There you start with **See what's mapped
+there** and end with **Build it from this map**.
 
 Trees can hide a tee or the edge of a fairway, and then it is a guess. After the course is built, you can move outlines
 in the course editor. Updating the course keeps the map.
@@ -154,8 +158,9 @@ with the request typed in, and you press Send. If Claude isn't connected to the 
 do that first. It uses your own Claude plan: the game sends nothing to the AI itself. A whole course uses a
 lot of a plan, and a survey that reaches your limit can go on later.
 
-To be reminded of it for a new course, tick **Have Claude compare it with photos** before you
-build it. The button is then on the course builder's page when the course is ready.
+The same button is in the Course builder, in step 4, **Make it better**, for any course you've built. (In its
+Classic view, tick **Have Claude compare it with photos** before you build, and the button is there when the
+course is ready.)
 
 With another assistant, press **Copy a request to survey it** and paste it there.
 

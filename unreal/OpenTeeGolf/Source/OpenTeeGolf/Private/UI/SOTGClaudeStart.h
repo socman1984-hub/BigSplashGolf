@@ -16,12 +16,13 @@ class UOTGHelperSubsystem;
 class SOTGClaudeStart : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SOTGClaudeStart) : _Width(400.f), _Models(false), _Wishes(false), _Mapping(false) {}
+	SLATE_BEGIN_ARGS(SOTGClaudeStart) : _Width(400.f), _Models(false), _Wishes(false), _Mapping(false), _HideIdle(false) {}
 		SLATE_ARGUMENT(FString, Course)   // (its name, as the assistant is told it)
 		SLATE_ARGUMENT(float, Width)
 		SLATE_ARGUMENT(bool, Models)
 		SLATE_ARGUMENT(bool, Wishes)      // (the request to do what's on the wish list)
 		SLATE_ARGUMENT(bool, Mapping)     // (the request to map a course that has no holes on the map, from the course builder)
+		SLATE_ARGUMENT(bool, HideIdle)    // (the page has its own button that calls Press: only what comes after it is shown)
 	SLATE_END_ARGS()
 	void Construct(const FArguments& Args);
 	// (a survey under way: the button says it goes on with it)
@@ -30,6 +31,8 @@ public:
 	TFunction<void()> OnPress;            // (as the button is pressed)
 	void Press();                         // (the button: testing too)
 	void Connect();
+	bool IsIdle() const { return Step == EStep::Idle; }
+	bool IsOpened() const { return Step == EStep::Opened; }
 
 private:
 	enum class EStep : uint8 { Idle, Asking, NoClaude, NoBlender, OpenBlender, Offer, Connecting, Connected, Opened, Failed };
@@ -43,7 +46,7 @@ private:
 	EStep Step = EStep::Idle;
 	FString Course, Said;
 	float Width = 400.f;
-	bool bModels = false, bWishes = false, bMapping = false, bNeedClaude = false, bNeedAddon = false, bNeedOnline = false;   // (still to set up)
+	bool bHideIdle = false, bModels = false, bWishes = false, bMapping = false, bNeedClaude = false, bNeedAddon = false, bNeedOnline = false;   // (still to set up)
 	bool bGoing = false, bCopied = false, bAsking = false, bTimer = false;
 	TSharedPtr<SBox> Body;
 };
