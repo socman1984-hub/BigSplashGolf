@@ -702,7 +702,7 @@ const TArray<SOTGHud::FShotItem>& SOTGHud::ShotItems()
 		{ TEXT("face"), TEXT("Face to target"), false },
 		{ TEXT("loft"), TEXT("Dynamic loft"), false },
 		{ TEXT("carry"), TEXT("Carry"), true },
-		{ TEXT("lmcarry"), TEXT("Monitor's carry"), false },
+		{ TEXT("lmcarry"), TEXT("Raw carry"), false },
 		{ TEXT("total"), TEXT("Total"), true },
 		{ TEXT("offline"), TEXT("Offline"), true },
 		{ TEXT("apex"), TEXT("Height"), true },
