@@ -16,6 +16,7 @@
 #include "Misc/Paths.h"
 #include "Round/OTGBallRecordings.h"
 #include "Round/OTGClubs.h"
+#include "Round/OTGCartAudio.h"
 #include "Round/OTGRound.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -225,6 +226,50 @@ void FOTGRoundSounds::Play(const otg::sound::Clip& Clip, const FVector& At, floa
 	if (Sound) Playing.Add({ Wave, Sound, FPlatformTime::Seconds() + double(Clip.size()) / otg::sound::Rate + 0.4 });
 }
 
+void FOTGRoundSounds::StopDriveAudio()
+{
+	if (CartSound) CartSound->Stop();
+	if (CartWave) Playing.Add({CartWave,CartSound,FPlatformTime::Seconds()});
+	CartSound=nullptr;
+	CartWave=nullptr;
+	CartSynth.Reset();
+}
+
+void FOTGRoundSounds::DriveAudio(const otg::cart::FMotion& Motion,const otg::cart::FGround& Ground,bool Reverse,double Jolt,bool Seat)
+{
+	const float Volume=otg::prefs::BallVolume()*(Seat ? 1.f : .75f);
+	if (Quiet() || Volume<.005f) { StopDriveAudio(); return; }
+	if (!Reverse && !Motion.Speed && (!CartSynth || (CartSynth->Speed<.001f && CartSynth->Switch<.0001f && CartSynth->Squeak<.001f)))
+	{
+		StopDriveAudio();
+		return;
+	}
+	if (!CartWave)
+	{
+		CartSynth=MakeShared<otg::cart::FDriveSynth>();
+		CartWave=NewObject<USoundWaveProcedural>(GetTransientPackage());
+		CartWave->SetSampleRate(otg::sound::Rate);
+		CartWave->NumChannels=1;
+		CartWave->Duration=INDEFINITELY_LOOPING_DURATION;
+		CartWave->SoundGroup=SOUNDGROUP_Effects;
+		CartWave->bLooping=false;
+	}
+	CartSynth->Squeak=FMath::Max(CartSynth->Squeak,float(Jolt));
+	const int32 Needed=otg::sound::Rate/10-CartWave->GetAvailableAudioByteCount()/int32(sizeof(int16));
+	if (Needed>0)
+	{
+		DriveBuffer.SetNumUninitialized(Needed,EAllowShrinking::No);
+		CartSynth->Render(DriveBuffer,Motion,Ground,Reverse);
+		CartWave->QueueAudio(reinterpret_cast<const uint8*>(DriveBuffer.GetData()),Needed*sizeof(int16));
+	}
+	if (!CartSound)
+	{
+		CartSound=UGameplayStatics::SpawnSound2D(Round,CartWave,Volume,1.f,0.f,nullptr,false,false);
+		if (!CartSound) StopDriveAudio();
+	}
+	else CartSound->SetVolumeMultiplier(Volume);
+}
+
 void FOTGRoundSounds::CartNoise(const FVector& At,double Speed,bool Rattle,bool Cutout)
 {
 	if (Quiet()) return;
@@ -309,6 +354,7 @@ void FOTGRoundSounds::Birds(float Dt)
 // (FOTGRoundScene::ReleaseWeatherSound says why)
 void FOTGRoundSounds::Stop()
 {
+	StopDriveAudio();
 	static TArray<TPair<USoundWaveProcedural*, double>> Retired;
 	const double Now = FPlatformTime::Seconds();
 	for (int32 i = Retired.Num() - 1; i >= 0; i--)
@@ -326,6 +372,8 @@ void FOTGRoundSounds::Stop()
 void FOTGRoundSounds::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(Surround);
+	Collector.AddReferencedObject(CartWave);
+	Collector.AddReferencedObject(CartSound);
 	for (FPlaying& P : Playing) { Collector.AddReferencedObject(P.Wave); Collector.AddReferencedObject(P.Sound); }
 }
 

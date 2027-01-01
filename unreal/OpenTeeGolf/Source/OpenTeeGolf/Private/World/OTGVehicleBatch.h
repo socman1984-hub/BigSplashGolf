@@ -29,7 +29,9 @@ struct FOTGVehicleBatch
 
 	void Submit()
 	{
+		// UE queues changed instances automatically. Rebuilding the whole scene
+		// proxy here would discard its rendering history on every frame.
 		if (!Current.IsEmpty())
-			Mesh->BatchUpdateInstancesTransforms(0,Current,Previous,true,true);
+			Mesh->BatchUpdateInstancesTransforms(0,Current,Previous,/*bWorldSpace*/true,/*bMarkRenderStateDirty*/false);
 	}
 };

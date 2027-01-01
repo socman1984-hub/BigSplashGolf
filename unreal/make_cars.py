@@ -145,7 +145,8 @@ def cart_wear(m, kind):
     pos = node(m, unreal.MaterialExpressionPreSkinnedPosition, -1540, 800)
     corners = node(m, D3, -1470, 970, data_index=5, const_default_value=unreal.LinearColor(0,0,0,0))
     state = node(m, D3, -1470, 1120, data_index=8, const_default_value=unreal.LinearColor(0,0,0,0))
-    inputs = {"LocalCm": (pos, ""), "Hits": (corners, ""), "Wear": (state, "")}
+    sway = node(m, D3, -1470, 1290, data_index=11, const_default_value=unreal.LinearColor(0,0,0,0))
+    inputs = {"LocalCm": (pos, ""), "Hits": (corners, ""), "Wear": (state, ""), "Sway": (sway, "")}
     # Body mesh axes in centimetres. +Y is forward, +X driver's left.
     bend = custom(m, """
 float3 p = LocalCm;
@@ -160,6 +161,10 @@ float3 delta;
 delta.x = -sign(p.x)*flank*panel*6 + rack*(Hits.z-Wear.x)*6;
 delta.y = -sign(p.y)*crumple*13 + rack*(Hits.y-Hits.x)*8;
 delta.z = -crumple*4 - rack*(4+3*p.x/60) + Wear.z*(bumper+panel);
+// Mounted bags flex above the rear well. Club shafts move farther than the straps.
+float bag = smoothstep(74,91,-p.y)*(1-smoothstep(35,40,abs(p.x)))*(1-smoothstep(158,172,p.z));
+float shaft = smoothstep(117,150,p.z);
+delta += bag*(smoothstep(45,125,p.z)+shaft*.85)*float3(Sway.xy,Sway.z*shaft);
 return delta;
 """, inputs, F3)
     to_world = node(m, unreal.MaterialExpressionTransform, -180, 770,

@@ -15,6 +15,7 @@ class AOTGRound;
 class UAudioComponent;
 class USoundAttenuation;
 class USoundWaveProcedural;
+namespace otg::cart { struct FMotion; struct FGround; struct FDriveSynth; }
 
 struct FOTGRoundSounds
 {
@@ -25,6 +26,8 @@ struct FOTGRoundSounds
 	void Tick(float Dt);                                        // (the birds, and the clips that are over put away)
 	void Stop();                                                // (as the round ends)
 	void AddReferencedObjects(FReferenceCollector& Collector);
+	void DriveAudio(const otg::cart::FMotion& Motion,const otg::cart::FGround& Ground,bool Reverse,double Jolt,bool Seat);
+	void StopDriveAudio();
 	void CartNoise(const FVector& At, double Speed, bool Rattle=false, bool Cutout=false);
 	void Test();                                                // (OTG.Sound.Test: every one in turn)
 
@@ -46,6 +49,10 @@ private:
 
 	struct FPlaying { TObjectPtr<USoundWaveProcedural> Wave; TObjectPtr<UAudioComponent> Sound; double Until = 0; };
 	TArray<FPlaying> Playing;
+	TSharedPtr<otg::cart::FDriveSynth> CartSynth;
+	TObjectPtr<USoundWaveProcedural> CartWave;
+	TObjectPtr<UAudioComponent> CartSound;
+	TArray<int16> DriveBuffer;
 	TObjectPtr<USoundAttenuation> Surround;   // (a sound comes from its side; how loud is worked out here)
 
 	double NextBird = 3;         // (seconds to the next call)

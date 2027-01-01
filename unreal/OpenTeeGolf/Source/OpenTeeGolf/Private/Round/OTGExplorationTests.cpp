@@ -1,6 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
-#include "Round/OTGCartMotion.h"
+#include "Round/OTGCartRide.h"
+#include "Round/OTGCartAudio.h"
+#include "Audio.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Round/OTGCartDamage.h"
 #include "Round/OTGCartTracks.h"
 #include "World/OTGTrafficFlow.h"
@@ -21,7 +26,7 @@ bool FOTGCartTest::RunTest(const FString&)
 	TestTrue(TEXT("Speed limit and wheel motion"),FMath::IsNearlyEqual(M.Speed,7.2) && M.P.X>30. && M.Wheel!=0.);
 	M.Step(.25,1.,1.,false,7.2,Free);
 	TestTrue(TEXT("Right turn"),M.P.Y>0. && M.Yaw>0.);
-	for (int32 I=0; I<5; ++I) M.Step(.2,1.,0.,true,7.2,Free);
+	for (int32 I=0; I<7; ++I) M.Step(.2,1.,0.,true,7.2,Free);
 	TestTrue(TEXT("Brake takes priority"),M.Speed==0. && M.Steer==0.);
 	const double X=M.P.X;
 	M.Step(.2,-1.,1.,false,7.2,Free);
@@ -160,6 +165,101 @@ bool FOTGTrafficTest::RunTest(const FString&)
 	TestTrue(TEXT("Full stop even with no cross traffic"),Stop.Cars[0].Ticket!=0 && Stop.Cars[0].Speed==0.);
 	Stop.Advance(.25);
 	TestTrue(TEXT("Dwell at the stop line"),Stop.Cars[0].Speed==0.);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartTerrainTest,"OpenTeeGolf.Round.CartTerrain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCartTerrainTest::RunTest(const FString&)
+{
+	using namespace otg::cart;
+	auto Free=[](const FMotion&) { return true; };
+	auto Run=[&](FMotion M,FGround G,double Gas,double Turn,bool Brake,int32 Frames)
+	{
+		for (int32 I=0;I<Frames;++I) M.Step(.02,Gas,Turn,Brake,7.2+1.3*G.Hard,Free,1.,G);
+		return M;
+	};
+	FGround Hill,Wet,Path,Side;
+	Hill.Grade=.19; Wet.Wet=1.; Path.Hard=1.; Side.Bank=.18;
+	const auto Uphill=Run({},Hill,1.,0.,false,260);
+	TestTrue(TEXT("Climbing costs speed"),Uphill.Speed>2. && Uphill.Speed<6.5);
+	TestTrue(TEXT("Roll back when released"),Run({},Hill,0.,0.,false,55).Speed<-.3);
+	TestTrue(TEXT("Hold on incline"),Run({},Hill,0.,0.,true,55).Speed==0.);
+	Hill.Grade=-.19;
+	FMotion Fast;
+	Fast.Speed=7.2;
+	TestTrue(TEXT("Gains speed freewheeling downhill"),Run(Fast,Hill,0.,0.,false,55).Speed>Fast.Speed);
+	TestTrue(TEXT("Wet braking distance"),Run(Fast,Wet,0.,0.,true,150).P.X>1.6*Run(Fast,{},0.,0.,true,150).P.X);
+	TestTrue(TEXT("Drifts down a side slope"),Run(Fast,Side,1.,0.,false,50).P.Y<-.1);
+	const auto Slide=Run(Fast,Wet,1.,1.,false,60);
+	TestTrue(TEXT("Wet slide instead of rollover"),Slide.Slide<-.5 && !Slide.Tipped && Slide.Slip>.5);
+	const auto Over=Run(Fast,Path,1.,1.,false,65);
+	TestTrue(TEXT("Sustained high grip tip"),Over.Tipped==1 && Over.Speed==0.);
+	TestTrue(TEXT("Brief turn stays upright"),!Run(Fast,Path,1.,1.,false,16).Tipped);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartRideTest,"OpenTeeGolf.Round.CartSuspension",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCartRideTest::RunTest(const FString&)
+{
+	using namespace otg::cart;
+	FRide Ride;
+	FContact C;
+	FMotion M;
+	Ride.Step(C,M,.02,true);
+	C.Z[0]=.07;
+	C.Measure();
+	Ride.Step(C,M,.02,false);
+	TestTrue(TEXT("One raised tire, body follows behind"),Ride.Hub[0]==.07 && Ride.Hub[1]==0. && Ride.Z>0. && Ride.Z<C.Mean());
+	M.Accel=-6.; M.Lateral=4.;
+	for (int32 I=0;I<15;++I) Ride.Step(C,M,.02,false);
+	TestTrue(TEXT("Nose dips and weight rolls out"),Ride.Pitch.X<-.03 && Ride.Roll.X>.03 && Ride.BagsX.X>.5);
+	M.Stop();
+	for (int32 I=0;I<130;++I) Ride.Step(C,M,.02,false);
+	TestTrue(TEXT("Settles at rest"),FMath::Abs(Ride.Pitch.X)+FMath::Abs(Ride.Roll.X)+FMath::Abs(Ride.Z-C.Mean())<.001);
+	Ride.Step({},M,.02,true);
+	TestTrue(TEXT("Reset clears spring travel"),Ride.Z==0. && Ride.Bump==0.);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartAudioTest,"OpenTeeGolf.Round.CartAudio",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCartAudioTest::RunTest(const FString&)
+{
+	using namespace otg::cart;
+	FDriveSynth Synth;
+	FMotion M;
+	FGround G;
+	TArray<int16> Samples;
+	auto Segment=[&](double Speed,bool Reverse)
+	{
+		M.Speed=Speed;
+		const int32 N=otg::sound::Rate;
+		const int32 Start=Samples.AddUninitialized(N);
+		Synth.Render(MakeArrayView(Samples.GetData()+Start,N),M,G,Reverse);
+		int32 Peak=0;
+		for (int32 I=Start+N/2;I<Start+N;++I) Peak=FMath::Max(Peak,FMath::Abs(int32(Samples[I])));
+		return Peak;
+	};
+	TestEqual(TEXT("Silent at rest"),Segment(0.,false),0);
+	M.Load=1.;
+	TestTrue(TEXT("Motor and tires"),Segment(3.,false)>500);
+	G.Hard=1.;
+	Segment(8.,false);
+	G.Hard=0.; G.Sand=1.; Synth.Squeak=.8f;
+	Segment(3.,false);
+	M.Load=0.;
+	TestEqual(TEXT("Silent after stop"),Segment(0.,false),0);
+	TestTrue(TEXT("Reverse buzzer at rest"),Segment(0.,true)>1000);
+	Segment(-3.,true);
+	TestEqual(TEXT("Reverse releases"),Segment(0.,false),0);
+	if (FParse::Param(FCommandLine::Get(),TEXT("CartSoundPreview")))
+	{
+		TArray<uint8> Wave;
+		SerializeWaveFile(Wave,reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16),1,otg::sound::Rate);
+		TestTrue(TEXT("Saved preview"),FFileHelper::SaveArrayToFile(Wave,*(FPaths::ProjectSavedDir()/TEXT("CartDrivePreview.wav"))));
+	}
 	return true;
 }
 
