@@ -36,6 +36,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
+#include "UI/OTGUi.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
@@ -58,6 +59,90 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 static FString RangeFlag(int32 Yards) { return otg::units::Metric() ? otg::units::Distance(Yards / M_TO_YD) : FString::FromInt(Yards); }
 
 double FOTGRoundRangeMode::ClubCarryM() const { return FMath::Max(10.0, Round->CarryYdOf(Round->Club) / M_TO_YD); }
+
+// ------------------------------------------------------------------ who's hitting
+
+void AOTGRound::SetHitter(const FString& Id)
+{
+	if (!Turns.Game || !Turns.Game->Players.Num()) return;
+	FOTGGamePlayer& P = Turns.Game->Players[0];   // (the range, and its games on a course, have the one: whoever's hitting)
+	if (P.Id == Id) { RangePlayer = Id; return; }
+	if (Id.IsEmpty())
+	{
+		P.Id.Reset();
+		P.Name = TEXT("You");
+		P.Colour = FLinearColor(0.85f, 0.85f, 0.85f);
+		P.Handicap = 0;
+		P.bLeftHanded = false;
+	}
+	else
+	{
+		const TArray<FOTGPlayerProfile> Profiles = FOTGPlayers::Load();
+		const FOTGPlayerProfile* X = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& Y) { return Y.Id == Id; });
+		if (!X) return;
+		P.Id = X->Id; P.Name = X->Name; P.Colour = X->Colour; P.Handicap = X->Handicap; P.bLeftHanded = X->bLeftHanded;
+	}
+	RangePlayer = Id;
+	UE_LOG(LogOTGRound, Display, TEXT("Hitting now: %s (%s-handed)"), *P.Name, P.bLeftHanded ? TEXT("left") : TEXT("right"));
+}
+
+bool AOTGRound::CanChangeHitter() const
+{
+	return bRange && Turns.Game && Turns.Game->Players.Num() && !Replay.bWatch && !(RangeMode.Game && RangeMode.Game->TakesTurns());
+}
+
+void AOTGRound::ChangeHitter(const FString& Id)
+{
+	if (!CanChangeHitter() || Id == RangePlayer) return;
+	if (Phase == EPhase::Flying) { HudView.Toast(TEXT("The ball's still moving: Enter skips to where it stops"), 2.5f); return; }
+	// (the last player's shot done with first: scored, and their club kept)
+	PendingShot.Reset();
+	if (Phase == EPhase::Resting) RangeMode.NewBall();
+	const FString Was = RangePlayer;
+	SetHitter(Id);
+	if (RangePlayer == Was) return;
+	RangeMode.ChangePlayer(Was, RangePlayer);
+	if (Calib.bOn) Calib.ChangePlayer(RangePlayer);
+	else if (RangeMode.Game) RangeMode.StartGame();   // (a game's one player's: from the start)
+	else
+	{
+		if (!Bag().Contains(Club)) Club = ClubFor(150);
+		AimDist = RangeMode.ClubCarryM();
+		Coach.ChangePlayer(Was, RangePlayer);
+	}
+	ShowAim();
+	RangeMode.UpdateRange();
+	HudView.UpdateHudInfo();
+	TellLaunchMonitor(Phase == EPhase::Ready);
+	UpdatePracticeBar();
+	if (!Calib.Reviewing()) HudView.Toast(FString::Printf(TEXT("%s to hit"), *Turns.Game->Players[0].Name), 2.5f);   // (it would cover the review)
+}
+
+TSharedPtr<SWidget> AOTGRound::HitterPick(int32 Size)
+{
+	if (!CanChangeHitter()) return nullptr;
+	TArray<FString> Ids = { FString() };
+	TMap<FString, FString> NameOf;
+	NameOf.Add(FString(), TEXT("You (no player picked)"));
+	for (const FOTGPlayerProfile& P : FOTGPlayers::Load()) { Ids.Add(P.Id); NameOf.Add(P.Id, P.Name); }
+	if (Ids.Num() < 2) return nullptr;
+	return otg::ui::Dropdown(Ids, RangePlayer, [NameOf](const FString& Id) { return NameOf.FindRef(Id); },
+		[Self = TWeakObjectPtr<AOTGRound>(this)](const FString& Id) {
+			if (!Self.IsValid()) return;
+			Self->ChangeHitter(Id);
+			if (Self->bPaused) Self->ShowMenu();
+			else Self->UpdatePracticeBar();   // (not changed, the ball in the air: the list back as it was)
+		}, Size);
+}
+
+// Each player's shots this session are their own: the panel's recent ones and averages, and the marks
+void FOTGRoundRangeMode::ChangePlayer(const FString& From, const FString& To)
+{
+	OtherShots.Add(From, MoveTemp(RangeShots));
+	RangeShots.Reset();
+	OtherShots.RemoveAndCopyValue(To, RangeShots);
+	Live.Reset();
+}
 
 // The shot being played, its numbers as the range's panel lists them
 FOTGRangeShot FOTGRoundRangeMode::ShotNow() const
@@ -119,7 +204,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 	else if (Near && Rest == otg::Surface::Green && NearM < Near->R * 1.4) Say = FString::Printf(TEXT("On the %s green, %s from the flag"), *RangeFlag(Near->Yards), *Round->Putt(NearM));
 	else if (Near && NearM < 25) Say = FString::Printf(TEXT("%s from the %s flag"), *Round->Len(NearM), *RangeFlag(Near->Yards));
 	else Say = FString::Printf(TEXT("In the %s"), *SurfaceDisplay(Rest).ToLower());
-	Round->HudView.Toast(Say, 3.f);
+	if (!Round->Calib.Reviewing()) Round->HudView.Toast(Say, 3.f);   // (the calibration's review says it itself)
 	if (bScored) Round->Commentary.RangeBall(Game->Kind, Say, Score.bOver, Score.bNewBest);   // (the commentators' word on it)
 	UE_LOG(LogOTGRound, Display, TEXT("Range ball %d, %s: carry %.0f yd, total %.0f yd, offline %.1f yd, apex %.0f ft (%s)"), RangeBalls, *S.ClubName, S.CarryYd, S.TotalYd, S.OfflineYd, S.ApexFt, *Say);
 	Round->HudView.ShowShotData();
@@ -146,13 +231,7 @@ void FOTGRoundRangeMode::NewBall()
 	if (Score.bCounting) CountKnock(true);
 	if (Game && Score.bOver) StartGame();
 	else if (Game && bTargetDue) NextTarget();
-	// (calibrating: the next club, once this one's done - a ball hit before the player could see that isn't its)
-	if (Round->Calib.bOn && Round->Calib.NextBall() && Round->PendingShot)
-	{
-		Round->PendingShot.Reset();
-		Round->HudView.Toast(TEXT("That shot wasn't counted: the club had changed"), 3.f);
-	}
-	if (Round->Calib.bOn) UpdateRange();
+	if (Round->Calib.bOn) { Round->Calib.UpdateBar(); UpdateRange(); }
 	Round->ShowAim();
 	// (back from out by the last ball at once: gliding, it swung right round the mat on its way, and the next
 	// ball could be hit before it was there)
@@ -324,6 +403,11 @@ void FOTGRoundRangeMode::NextTarget()
 	bTargetDue = false;
 	const TArray<otg::range::FTarget>& T = otg::range::Targets();
 	if (!Game || !T.Num()) return;
+	// (taking turns: whoever's up hits with their own clubs, and the launch monitor's told their hand)
+	auto WhoseTurn = [this]() {
+		if (const int32 Up = Score.Turn(); Game->TakesTurns() && Game->Players.IsValidIndex(Up) && !Game->Players[Up].Id.IsEmpty()) Round->SetHitter(Game->Players[Up].Id);
+	};
+	WhoseTurn();
 	if (Game->IsDrill()) { NextFlag(); return; }
 	// (balloons, hoops, boats: what was popped or sunk back, the ball shown again, aimed at one of them -
 	// the club whose carry is nearest it)
@@ -373,6 +457,7 @@ void FOTGRoundRangeMode::NextTarget()
 					Round->SetClub(Round->ClubFor(100));
 					AimAtTarget();
 				}
+		if (!Round->Bag().Contains(Round->Club)) Round->SetClub(Round->ClubFor(T.IsValidIndex(TargetIdx) ? T[TargetIdx].Yards : 100));   // (the last player's, and not in this one's bag)
 		Score.TargetYards = T.IsValidIndex(TargetIdx) ? T[TargetIdx].Yards : 100;
 		if (Game->NumPlayers() > 1 && Score.Shot > 0) Round->HudView.Toast(FString::Printf(TEXT("%s to hit  ·  %d"), *Game->PlayerName(Score.Turn()), Score.Totals.IsValidIndex(Score.Turn()) ? Score.Totals[Score.Turn()] : 0), 2.f);
 		UpdateRange();
@@ -436,6 +521,7 @@ void FOTGRoundRangeMode::NextTarget()
 			Score.Shot = 0;
 			Score.End++;
 			Score.EndStarter = (Score.EndStarter + 1) % Game->NumPlayers();
+			WhoseTurn();   // (a new end: someone else starts it)
 		}
 		const otg::V3 P = Round->Pin();
 		const double D = FMath::Sqrt(FMath::Square(P.x - Round->Ball.x) + FMath::Square(P.z - Round->Ball.z));
@@ -900,6 +986,8 @@ void FOTGRoundRangeMode::RecordGame()
 		FOTGGameRecord::FPlayer P;
 		P.Name = Game->PlayerName(p);
 		P.Colour = Game->PlayerColour(p);
+		// (a game for one: whoever's on the range)
+		if (!Game->TakesTurns() && !Round->RangePlayer.IsEmpty() && Round->Turns.Game) { P.Name = Round->Turns.Game->Players[0].Name; P.Colour = Round->Turns.Game->Players[0].Colour; }
 		for (const FOTGTargetScore::FBall& B : Score.Balls) if (B.Player == p) { P.Balls++; if (B.bCounts) P.Counted++; }
 		const int32 Best = Score.BestOf(p);
 		if (Best >= 0) P.BestM = Score.Balls[Best].DistM;

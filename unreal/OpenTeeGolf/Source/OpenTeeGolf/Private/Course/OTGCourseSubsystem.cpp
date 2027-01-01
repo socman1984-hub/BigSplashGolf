@@ -201,6 +201,9 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 				for (int32 i = 0; i < Parts.Num(); i++) G.Players.Add({ Parts[i], Colours.Num() ? Colours[i % Colours.Num()] : FLinearColor::Red });
 			}
 		}
+		// (a name that's one of the players': theirs, with their clubs and hand)
+		for (const FOTGPlayerProfile& P : FOTGPlayers::Load())
+			for (FOTGTargetGame::FPlayer& X : G.Players) if (X.Name == P.Name) X.Id = P.Id;
 		FParse::Value(FCommandLine::Get(), TEXT("targetshots="), G.Shots);
 		FParse::Value(FCommandLine::Get(), TEXT("targets="), G.Targets);
 		if (!G.IsDrill()) G.bWhereStops = FParse::Param(FCommandLine::Get(), TEXT("targetstops"));
@@ -490,9 +493,10 @@ bool UOTGCourseSubsystem::PlayCalibration(const FOTGCalibrationAsk& Ask)
 	return true;
 }
 
-bool UOTGCourseSubsystem::PlayRange(const FOTGTargetGame* Game)
+bool UOTGCourseSubsystem::PlayRange(const FOTGTargetGame* Game, const TOptional<FString>& Who)
 {
 	RangeGame.Reset();
+	RangeWho = Who;
 	Calibration.Reset();
 	if (Game) RangeGame = *Game;
 	FString Dir, Why;

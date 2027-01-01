@@ -67,8 +67,9 @@ public:
 	void StopRenaming();
 
 	// Open the driving range (otg::range, OTGRange.h: written by the game the first time, then built
-	// in the template level as an exported course is); with a game, target practice on it
-	bool PlayRange(const FOTGTargetGame* Game = nullptr);
+	// in the template level as an exported course is); with a game, target practice on it. Who: who's hitting
+	// (a profile's id, empty for nobody picked); not given, the first player picked on the Play page
+	bool PlayRange(const FOTGTargetGame* Game = nullptr, const TOptional<FString>& Who = TOptional<FString>());
 	// (the range, to calibrate these clubs: Round/OTGCalibration.h)
 	bool PlayCalibration(const FOTGCalibrationAsk& Ask);
 	// Golf bocce on a course's par 3 (hole number): practice on that hole, played as the range's games are
@@ -100,6 +101,7 @@ public:
 	bool bPendingReplayAll = false;
 	// (target practice: the game the range opened last plays - unset, the plain range)
 	TOptional<FOTGTargetGame> RangeGame;
+	TOptional<FString> RangeWho;   // (who's hitting on it, if the menu said: PlayRange)
 	// (the clubs to calibrate on it, till the range has them)
 	TOptional<FOTGCalibrationAsk> Calibration;
 };

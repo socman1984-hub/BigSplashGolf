@@ -481,6 +481,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			const FString Team = Setup.Teams.Contains(Id) ? Setup.Teams[Id] : TEXT("A");
 			TSharedRef<SHorizontalBox> One = SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()[Chip(At >= 0 ? FString::Printf(TEXT("%d. %s"), At + 1, *P.Name) : P.Name, [this, Id]() {
+					CalibPlayer.Reset();   // (the Practice page follows who's picked here)
 					const int32 I = Setup.Picked.IndexOfByKey(Id);
 					if (I >= 0) Setup.Picked.RemoveAt(I);
 					else

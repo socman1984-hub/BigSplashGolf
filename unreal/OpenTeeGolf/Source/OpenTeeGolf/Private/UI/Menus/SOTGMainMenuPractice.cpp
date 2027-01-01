@@ -524,6 +524,9 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 		const TFunction<void()> Open = M.Open;
 		const FLinearColor Tint = i % 2 ? FLinearColor(0.10f, 0.30f, 0.30f, 1.f) : FLinearColor(0.12f, 0.32f, 0.16f, 1.f);
 		const FSlateBrush* Picture = PracticePicture(M.Name == TEXT("Calibrate your clubs") ? FString(TEXT("Driving range")) : M.Name);
+		static const TCHAR* ForOne[] = { TEXT("Driving range"), TEXT("Target practice"), TEXT("Balloon pop"), TEXT("Hoops"), TEXT("Sink the boats"), TEXT("Knock-down"), TEXT("Approach ladder"), TEXT("Target scoring"), TEXT("On a course") };
+		bool bOnePlayer = false;
+		if (Profiles.Num()) for (const TCHAR* Name : ForOne) bOnePlayer |= M.Name == Name;
 		// (the clubs to calibrate, opened on their own: wide and without the picture, so Start is in sight)
 		const bool bWide = bModern && !PracticeFocus.IsEmpty() && M.Name == TEXT("Calibrate your clubs");
 		Cards->AddSlot()
@@ -548,6 +551,11 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bReady ? SNullWidget::NullWidget : Pill(TEXT("Coming soon"), FLinearColor(1.f, 0.82f, 0.35f, 0.18f), Gold)]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(bWide ? 0 : 60)[Para(M.About, 14)]]
+					// (who's hitting: the cards for one player. Calibrating has its own, and the games that take turns
+					// have everyone picked on the Play page)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[bOnePlayer ? StaticCastSharedRef<SWidget>(SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(TEXT("Player"), 14, Soft)]]
+						+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[PracticeWhoPick()]) : SNullWidget::NullWidget]
 					// (on a course: which one)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Calibrate your clubs") ? CalibratePick() : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Approach ladder") ? DrillPick(LadderDrill) : M.Name == TEXT("Target scoring") ? DrillPick(ScoringDrill) : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : M.Name == TEXT("Putt-putt") ? PuttPick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)

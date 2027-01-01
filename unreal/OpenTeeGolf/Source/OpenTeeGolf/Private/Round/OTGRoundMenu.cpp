@@ -152,6 +152,13 @@ void AOTGRound::ShowMenu(int32 Tab)
 				Note(TEXT("Click a player's name at the top left to make it their turn."));
 			}
 		}
+		// ---- the range: who's hitting
+		if (const TSharedPtr<SWidget> Who = HitterPick())
+		{
+			Section(TEXT("Who's hitting"));
+			Row(TEXT("Player"), Who.ToSharedRef(), Phase != EPhase::Flying);
+			if (RangeMode.Game) Note(TEXT("Changing player starts the game again."));
+		}
 		Section(TEXT("The round"));
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);

@@ -120,7 +120,7 @@ void FOTGRoundCoach::Load()
 	if (bLoaded) return;
 	bLoaded = true;
 	const FString K = Key();
-	FString Name = K.StartsWith(TEXT("name:")) ? K.Mid(5) : K;
+	FString Name = K.StartsWith(TEXT("name:")) ? K.Mid(5) : Round && Round->Turns.Game ? Round->Turns.Game->SideLabel(Round->Turns.SideIdx) : K;
 	const double T0 = FPlatformTime::Seconds();
 	Progress = FProgress::Load(K, Name);
 	Course = OnCourse(K);
@@ -243,6 +243,33 @@ void FOTGRoundCoach::Start()
 void FOTGRoundCoach::Stop()
 {
 	if (bLoaded && Progress.Sessions.Num()) Progress.Save();
+}
+
+void FOTGRoundCoach::ChangePlayer(const FString& From, const FString& To)
+{
+	OtherSwings.Add(From, MoveTemp(Swings));
+	Swings.Reset();
+	OtherSwings.RemoveAndCopyValue(To, Swings);
+	if (!bLoaded) return;
+	Stop();   // (the last player's kept)
+	bLoaded = false;
+	Progress = FProgress();
+	// (nothing said of the last player's swing, nor their set or test, carried over)
+	Marks.Reset();
+	DrillNote.Reset();
+	Answer_.Reset();
+	TestClubs.Reset();
+	TestPts.Reset();
+	TestLine.Reset();
+	Look.Reset();
+	Best.Reset();
+	LookFiles.Reset();
+	SendFrames.Reset();
+	bAskLook = false;
+	if (Mode == EMode::Test) Mode = EMode::Coach;
+	Load();
+	UpdateBar();
+	Refresh();
 }
 
 TArray<FSwing> FOTGRoundCoach::ClubSwings(const FString& Club) const

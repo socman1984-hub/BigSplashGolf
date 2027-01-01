@@ -322,8 +322,18 @@ TSharedRef<SWidget> AOTGRound::PauseHome()
 	auto Hero = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[PauseLabel(Art,Replay.bWatch ? TEXT("Replay paused") : Practice ? TEXT("Practice paused") : TEXT("Round paused"))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,14,0,16)[SNew(SBox).WidthOverride(722)[PauseTitle(Title)]]
-		+ SVerticalBox::Slot().AutoHeight()[Summary]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0,42,0,0)[Buttons];
+		+ SVerticalBox::Slot().AutoHeight()[Summary];
+	// (the range: who's hitting, to hand over to someone else)
+	if (const TSharedPtr<SWidget> Who = HitterPick(15))
+	{
+		Hero->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0,28,0,0)
+		[SNew(SHorizontalBox).IsEnabled(Phase != EPhase::Flying)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,16,0)[Text(TEXT("Who's hitting"),17,Ink,"Bold")]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(320)[Who.ToSharedRef()]]];
+		if (RangeMode.Game)
+			Hero->AddSlot().AutoHeight().Padding(0,8,0,0)[Text(TEXT("Changing player starts the game again."),14,Mist)];
+	}
+	Hero->AddSlot().AutoHeight().Padding(0,42,0,0)[Buttons];
 	auto Page = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().FillHeight(1).HAlign(HAlign_Left).VAlign(VAlign_Center)[Hero];
 	if (!HasHole) return Page;

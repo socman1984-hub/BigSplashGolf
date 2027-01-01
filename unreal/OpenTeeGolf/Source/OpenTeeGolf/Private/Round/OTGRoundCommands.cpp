@@ -95,6 +95,13 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs QuitCmd(TEXT("OTG.Round.Quit"), TEXT("Back to the main menu, the round kept to carry on with (the menu's Save and quit)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->QuitToMenu(); }));
 	FAutoConsoleCommandWithWorldAndArgs FinishCmd(TEXT("OTG.Round.Finish"), TEXT("Finish this hole: the strokes it would likely take, and a penalty stroke"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->FinishHole(); }));
 	FAutoConsoleCommandWithWorldAndArgs TurnCmd(TEXT("OTG.Round.Turn"), TEXT("OTG.Round.Turn <side>: (as a click on a player's name) their turn, 0 the first"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->PickTurn(FCString::Atoi(*A[0])); }));
+	FAutoConsoleCommandWithWorldAndArgs HitterCmd(TEXT("OTG.Range.Player"), TEXT("OTG.Range.Player [name]: who's hitting on the range (as picked from the pause menu); nothing given, nobody picked"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		AOTGRound* R = RoundIn(W);
+		if (!R) return;
+		if (!A.Num()) { R->ChangeHitter(FString()); return; }
+		const FString Name = FString::Join(A, TEXT(" "));
+		for (const FOTGPlayerProfile& P : FOTGPlayers::Load()) if (P.Name == Name) { R->ChangeHitter(P.Id); return; }
+	}));
 	FAutoConsoleCommandWithWorldAndArgs OrderCmd(TEXT("OTG.Round.Order"), TEXT("OTG.Round.Order <away|finish|hands>: who plays next, changed part way round (the menu's Play order)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->SetTurnOrder(A[0]); }));
 	FAutoConsoleCommand PictureCmd(TEXT("OTG.Picture"), TEXT("OTG.Picture <Graphics_quality|Render_resolution|Video_memory|Display_mode|Monitor|Resolution> <value>: as picked from the round's menu (testing; _ for a space)"), FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) {
 		if (A.Num() < 2) return;

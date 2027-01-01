@@ -124,7 +124,9 @@ private:
 	void EndOffer();
 	void OpenCalibrate(const FString& Player);
 	void StartCalibration();
-	TOptional<FString> CalibPlayer;   // (a profile's id, empty for nobody picked; unset, the Play page's first)
+	TOptional<FString> CalibPlayer;   // (who's practicing, on every card for one: a profile's id, empty for nobody picked; unset, the Play page's first)
+	FString PracticeWho() const;
+	TSharedRef<SWidget> PracticeWhoPick();   // (the list they're picked from)
 	TSet<FString> CalibSkip;          // (the clubs unticked)
 	int32 CalibShots = 5;
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
