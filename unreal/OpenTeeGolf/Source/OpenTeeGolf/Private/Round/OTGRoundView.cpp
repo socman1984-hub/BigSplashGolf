@@ -277,7 +277,7 @@ void FOTGRoundCamera::ResetFlight()
 	FlightTopZ = ShotFrom.Z;
 	PinLean = 0;
 	bChasing = false;
-	FVector2D Flag;
+	FVector2D Flag = FVector2D::ZeroVector;
 	bRangeFlag = Round->bRange && Round->RangeMode.FlagToHit(Flag);
 	if (bRangeFlag) RangeFlag = Round->World(Round->OnGround(Flag.X, Flag.Y));
 	ChaseDir = FVector::ZeroVector;
@@ -285,7 +285,41 @@ void FOTGRoundCamera::ResetFlight()
 	ChaseSide = 0;
 	ChaseSideSign = 0;
 	bFrameSolved = bFrameFits = false;
+	bFraming = bDown = bPastPin = bFrameAround = false;
+	FrameIn = 0;
 	bChip = false;
+}
+
+FVector FOTGRoundCamera::Steady(const FVector& Ball, float Dt)
+{
+	const auto& P = Round->Res.points;
+	const double T = Round->AnimT, Carry = Round->Res.hasCarryPoint ? Round->Res.carryPoint.t : 0;
+	// (how far off the ground it comes at the lowest within 3/4 second: nothing for a bounce; a bridge's height on a bridge)
+	double Lift = 1e30;
+	for (const otg::PathPoint& Q : P)
+	{
+		if (Q.t < FMath::Max(Carry, T - 0.75)) continue;
+		if (Q.t > T + 0.75 && Lift < 1e29) break;
+		const double G = Round->Course.HeightAt(Q.x, Q.z);
+		if (FMath::IsFinite(G)) Lift = FMath::Min(Lift, Q.y - G);
+	}
+	const FVector C = Round->Data->WorldToCourse(Ball);
+	const double G = Round->Course.HeightAt(C.X, C.Z);
+	// (at rest past the end of its path: where it is)
+	const bool bOver = P.empty() || T >= P.back().t;
+	const double Want = bOver || Lift > 1e29 || !FMath::IsFinite(G) ? Ball.Z : Round->Data->CourseToWorld(FVector(C.X, G + Lift, C.Z)).Z;
+	if (!bDown) { bDown = true; SteadyZ = Ball.Z; LandFrom = CamPos; }
+	SteadyZ += (Want - SteadyZ) * (1.0 - FMath::Exp(-Dt * 8.0));
+	return FVector(Ball.X, Ball.Y, SteadyZ);
+}
+
+void FOTGRoundCamera::EaseToFrame(const FVector& Ball, float Dt)
+{
+	FrameIn += (1.0 - FrameIn) * (1.0 - FMath::Exp(-Dt * 3.0));
+	CamGoal = FMath::Lerp(Follow, Framed, FrameIn);
+	// (still carried on by its speed past where it'll stop: it stays there - but 6 m off a ball that spun back)
+	const double Behind = FVector::DotProduct(CamPos - CamGoal, FramePath), Room = FVector::DotProduct(Ball - CamGoal, FramePath) - 600;
+	if (Behind > 0 && Room > 0) CamGoal += FramePath * FMath::Min(Behind, Room);
 }
 
 void FOTGRoundCamera::PlanFrame(double Back, double Up, double Side)
@@ -364,8 +398,8 @@ void FOTGRoundCamera::SolveFrame(const FVector& Rest, const FVector& Path, doubl
 	// is watched from a little further back. One too far past it or too wide of it for that: left where it is
 	struct FTry { double Back, Up, Cost; };
 	TArray<FTry> Tries;
-	// (no further back than where the camera sets off from: it only ever goes forward)
-	const double Room = FMath::Max(0.0, FVector::DotProduct(Rest - ChaseFrom, Path) - Back0) / 100;
+	// (no further back than where the camera's got to, and 5 m more to slow down in: it only ever goes forward)
+	const double Room = FMath::Max(0.0, FVector::DotProduct(Rest - (LandFrom + Path * 500), Path) - Back0) / 100;
 	for (double B : { 0.0, 3.0, 6.0, 10.0, 14.0, 19.0, 24.0, 30.0, 36.0, 43.0, 50.0, 60.0, 72.0, 86.0 })
 	{
 		if (B > Room) break;
@@ -395,6 +429,26 @@ void FOTGRoundCamera::SolveFrame(const FVector& Rest, const FVector& Path, doubl
 	const double Out = Over(EyeFor(Best.Back, Best.Up), Rest);
 	bFrameFits = Out <= 8.0;
 	if (!bFrameFits) Best = FTry{ Back0, Height0, 0 };
+	// (the pin off to a side of it: round the ball the shorter way, as far as it takes to face them both - a quarter turn at the most, or it would cut across the ball)
+	bFrameAround = false;
+	if (!bFrameFits)
+	{
+		const double Way = FVector::CrossProduct(Path, (Foot - Rest) * FVector(1, 1, 0)).Z > 0 ? 1 : -1;
+		for (double A = 10; A <= 90 && !bFrameAround; A += 5)
+		{
+			const FVector Dir = Path.RotateAngleAxis(A * Way, FVector::UpVector);
+			FVector Eye = Rest - Dir * Back0 + FVector(0, 0, Height0);
+			const FVector C = Round->Data->WorldToCourse(Eye);
+			const double G = Round->Course.HeightAt(C.X, C.Z);
+			if (!FMath::IsFinite(G)) continue;
+			Eye.Z = FMath::Max(Eye.Z, Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + 200);
+			bool bGround = false;
+			if (Over(Eye, Rest) > 0 || InLeaves(Eye) || Blocked(Eye, Rest + FVector(0, 0, 20), bGround) || Blocked(Eye, Foot + FVector(0, 0, 170), bGround)) continue;
+			bFrameAround = bFrameFits = true;
+			FrameEye = Eye;
+			UE_LOG(LogOTGRound, Display, TEXT("The camera at the landing: %.0f degrees round the ball"), A);
+		}
+	}
 	FrameBack = Best.Back;
 	FrameHeight = Best.Up;
 	UE_LOG(LogOTGRound, Display, TEXT("The camera at the landing: %.0f m back, %.1f m up, over by %.1f%s (%.1f ms)"), Best.Back / 100, Best.Up / 100, Out, bFrameFits ? TEXT("") : TEXT(": the ball only"), (FPlatformTime::Seconds() - Started) * 1000);
@@ -406,7 +460,7 @@ void FOTGRoundCamera::SolveFrame(const FVector& Rest, const FVector& Path, doubl
 // picture. The settings put back after, the game closed)
 void FOTGRoundCamera::StartTest()
 {
-	struct FCase { const TCHAR* What; double Yards; double Aim; const TCHAR* Club; const TCHAR* Start; const TCHAR* Distance; const TCHAR* Shot = nullptr; };
+	struct FCase { const TCHAR* What; double Yards; double Aim; const TCHAR* Club; const TCHAR* Start; const TCHAR* Distance; const TCHAR* Shot = nullptr; int32 Slope = 0; };   // (Slope: from the lowest ground that far from the pin, -1, or the highest, 1)
 	static const TArray<FCase> Cases = {
 		{ TEXT("at the pin"), 150, 0, TEXT("I7"), TEXT("top"), TEXT("usual") },
 		{ TEXT("25 yards past"), 130, 0, TEXT("I6"), TEXT("top"), TEXT("usual") },
@@ -423,8 +477,12 @@ void FOTGRoundCamera::StartTest()
 		{ TEXT("a wedge over the green"), 93, 0, TEXT("PW"), TEXT("top"), TEXT("usual"), TEXT("OTG.LM.TestShot 95 25 0 9000 0") },
 		{ TEXT("a wedge well over it"), 75, 0, TEXT("GW"), TEXT("top"), TEXT("usual"), TEXT("OTG.LM.TestShot 95 25 2 9000 0") },
 		{ TEXT("a thinned chip over the green"), 25, 0, TEXT("SW"), TEXT("top"), TEXT("usual"), TEXT("OTG.LM.TestShot 50 24 1 5000 0") },
+		{ TEXT("a chip up to the green"), 30, 0, TEXT("SW"), TEXT("top"), TEXT("usual"), TEXT("OTG.LM.TestShot 47 42 0 5000 0"), -1 },
+		{ TEXT("a chip down to the green"), 30, 0, TEXT("SW"), TEXT("top"), TEXT("usual"), nullptr, 1 },
+		{ TEXT("a long iron"), 185, 0, TEXT("I4"), TEXT("top"), TEXT("usual") },
+		{ TEXT("a long iron, followed at once"), 205, 3, TEXT("I4"), TEXT("hit"), TEXT("usual") },
 	};
-	struct FRun { int32 I = 0, Step = 0, Frames = 0, Both = 0, BallOut = 0, Swaps = 0; bool bSaw = false, bNext = false; double At = 0, Ahead = -1e30, Backed = 0; bool bTop = false, bLand = false, bRest = false; FString Start, Distance; };
+	struct FRun { int32 I = 0, Step = 0, Frames = 0, Both = 0, BallOut = 0, Swaps = 0; bool bSaw = false, bNext = false; double At = 0, Ahead = -1e30, Backed = 0, UpMin = 1e30, UpMax = -1e30, ZFrom = 0, Jump = 0, WasZ = 0, LeanAir = 0, LagLand = 0, Still = 0, Rose = 0, Fell = 0, GroundZ = 0, BallHop = 0; bool bTop = false, bLand = false, bRest = false; FString Start, Distance; };
 	TSharedRef<FRun> T = MakeShared<FRun>();
 	T->At = FPlatformTime::Seconds() + 10;
 	T->Start = otg::prefs::CameraGet(TEXT("Start"));
@@ -452,6 +510,19 @@ void FOTGRoundCamera::StartTest()
 			const FCase& C = Cases[T->I];
 			R->GoToHoleNow(R->HoleIndex);   // (the hole from the start again: every shot from its tee's line)
 			R->Flyover.Stop(true);
+			if (C.Slope)
+			{
+				double Best = -1e30;
+				otg::V3 From = R->Ball;
+				for (int32 A = 0; A < 36; A++)
+				{
+					const double Yaw = A * UE_DOUBLE_PI / 18, M = C.Yards / M_TO_YD;
+					const otg::V3 Q = R->OnGround(R->Pin().x + FMath::Sin(Yaw) * M, R->Pin().z + FMath::Cos(Yaw) * M);
+					if (FMath::IsFinite(Q.y) && Playable(R->Course.SurfaceAt(Q.x, Q.z)) && Q.y * C.Slope > Best) { Best = Q.y * C.Slope; From = Q; }
+				}
+				R->Ball = From;
+				UE_LOG(LogOTGRound, Display, TEXT("cameratest %d: the pin is %.1f m over the ball"), T->I, R->Pin().y - From.y);
+			}
 			if (C.Yards > 0) R->DropNearPin(C.Yards);
 			R->SetClub(C.Club);
 			R->AimBy(C.Aim);
@@ -459,7 +530,7 @@ void FOTGRoundCamera::StartTest()
 			otg::prefs::CameraSet(TEXT("Start"), C.Start);
 			otg::prefs::CameraSet(TEXT("Distance"), C.Distance);
 			T->Frames = T->Both = T->BallOut = T->Swaps = 0;
-			T->bSaw = T->bNext = false; T->Ahead = -1e30; T->Backed = 0;
+			T->bSaw = T->bNext = false; T->Ahead = -1e30; T->Backed = 0; T->UpMin = 1e30; T->UpMax = -1e30; T->Jump = T->LagLand = T->Still = T->LeanAir = T->Rose = T->Fell = T->BallHop = 0;
 			T->bTop = T->bLand = T->bRest = false;
 			T->Step = 1; T->At = Now + 3;
 		}
@@ -486,8 +557,29 @@ void FOTGRoundCamera::StartTest()
 				const double Ahead = FVector::DotProduct(R->Camera.CamPos - R->Camera.ShotFrom, (R->World(R->Res.rest) - R->Camera.ShotFrom).GetSafeNormal2D());
 				T->Ahead = FMath::Max(T->Ahead, Ahead);
 				T->Backed = FMath::Max(T->Backed, T->Ahead - Ahead);
+				// (and how high it was over the ground)
+				const FVector Eye = R->Camera.CamPos, Ec = R->Data->WorldToCourse(Eye);
+				const double Up = Ec.Y - R->Course.HeightAt(Ec.X, Ec.Z);
+				if (T->UpMax < -1e29) T->ZFrom = T->WasZ = Eye.Z;
+				T->UpMin = FMath::Min(T->UpMin, Up); T->UpMax = FMath::Max(T->UpMax, Up);
+				T->Jump = FMath::Max(T->Jump, FMath::Abs(Eye.Z - T->WasZ) / 100 / FMath::Max(0.001, double(R->GetWorld()->GetDeltaSeconds()))); T->WasZ = Eye.Z;
 			}
 			T->bSaw = bPin;
+			if (!bDown && R->Camera.bChasing)
+			{
+				// (seconds of the flight the camera was after the ball but hardly moving, past its first half second)
+				if (R->AnimT > R->Camera.ApexAt + 0.5 && R->Camera.ApexAt >= 0 && FVector::Dist2D(R->Camera.CamPos, R->Camera.CamGoal) * R->Camera.CamSpeed < 200) T->Still += R->GetWorld()->GetDeltaSeconds();
+				T->LagLand = FVector::Dist2D(R->Camera.CamPos, Ball) / 100;
+			}
+			if (!bDown) { T->LeanAir = FMath::Max(T->LeanAir, R->Camera.PinLean); T->GroundZ = R->Camera.CamPos.Z; }
+			else
+			{
+				// (the bounces: how far the camera went up and down, and how high the ball hopped)
+				const double Dz = R->Camera.CamPos.Z - T->GroundZ;
+				(Dz > 0 ? T->Rose : T->Fell) += FMath::Abs(Dz); T->GroundZ = R->Camera.CamPos.Z;
+				const FVector Bc = R->Data->WorldToCourse(Ball);
+				T->BallHop = FMath::Max(T->BallHop, Bc.Y - R->Course.HeightAt(Bc.X, Bc.Z));
+			}
 			if (bDown) { T->Frames++; T->Both += bBall && bPin; }
 			if (R->Camera.ApexAt >= 0 && R->AnimT > R->Camera.ApexAt + 0.5 && !T->bTop) { T->bTop = true; Photo(TEXT("top")); }
 			if (bDown && !T->bLand) { T->bLand = true; Photo(TEXT("land")); }
@@ -512,10 +604,31 @@ void FOTGRoundCamera::StartTest()
 			UE_LOG(LogOTGRound, Display, TEXT("cameratest %d, %s: ball and pin both in the picture %d of %d frames after it landed; the ball out of it %d frames of the flight; stopped %.0f m from the pin, camera %.0f m from the ball"),
 				T->I, C.What, T->Both, T->Frames, T->BallOut, Dist(R->Res.rest, R->Pin()), FVector::Dist(R->Camera.CamPos, R->BallMesh->GetComponentLocation()) / 100);
 			UE_LOG(LogOTGRound, Display, TEXT("cameratest %d: after the ball, the pin came or went %d times, the camera went back %.1f m"), T->I, T->Swaps, T->Backed / 100);
+			UE_LOG(LogOTGRound, Display, TEXT("cameratest %d: after the ball, the camera %.2f to %.2f m over the ground, %+.2f m higher at the end than it set off, %.1f m/s up or down at the most"), T->I, T->UpMin, T->UpMax, (R->Camera.CamPos.Z - T->ZFrom) / 100, T->Jump);
+			UE_LOG(LogOTGRound, Display, TEXT("cameratest %d: turned to the pin %.2f in the air, stood still %.1f s of it, %.0f m behind the ball as it landed; after the landing the ball hopped %.1f m, the camera went up %.2f m and down %.2f m"), T->I, T->LeanAir, T->Still, T->LagLand, T->BallHop, T->Rose / 100, T->Fell / 100);
 			T->bNext = true; T->At = Now + 4;
 		}
 		return true;
 	}));
+}
+
+double FOTGRoundCamera::FloorAlong(const FVector& At, const FVector& Dir) const
+{
+	// (the nearest counting most: a bunker's lip or a bank's edge is a rise, not a jolt)
+	const AOTGRuntimeCourse* RC = CourseOf(Round->GetWorld());
+	double Sum = 0, Weight = 0;
+	for (int32 I = -6; I <= 6; I++)
+	{
+		const FVector W = At + Dir * (I * 50.0), C = Round->Data->WorldToCourse(W);
+		const double G = Round->Course.HeightAt(C.X, C.Z);
+		if (!FMath::IsFinite(G)) continue;
+		double Z = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z;
+		if (RC) Z = FMath::Max(Z, RC->WaterTopAt(W));
+		const double K = 7 - FMath::Abs(I);
+		Sum += Z * K;
+		Weight += K;
+	}
+	return Weight > 0 ? Sum / Weight : At.Z - ChipUp;
 }
 
 void FOTGRoundCamera::UpdateCamera(float Dt)
@@ -540,6 +653,8 @@ void FOTGRoundCamera::UpdateCamera(float Dt)
 	else
 	{
 		CamPos += (CamGoal - CamPos) * K;
+		// (after a chip: as high over the ground it's crossing as it stood, not cutting through the bank to where it's going)
+		if (bChip && CamGoal.Equals(ChipGoal, 0.1)) CamPos.Z = FloorAlong(CamPos, ChipDir) + ChipUp;
 		if (Round->Phase != AOTGRound::EPhase::Flying) CamLookNow += (CamLook - CamLookNow) * K;
 	}
 	// (never under the ground)
