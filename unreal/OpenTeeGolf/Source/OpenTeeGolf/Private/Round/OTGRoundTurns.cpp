@@ -285,6 +285,7 @@ void FOTGRoundTurns::BeginTurn(int32 I, bool bSameSpot)
 	LoadSide(I);
 	if (Last && Game->Sides.IsValidIndex(Last->SideIdx) && !Game->Sides[Last->SideIdx].bHoled) Round->Undo = Last;
 	Round->Phase = AOTGRound::EPhase::Ready;
+	Round->SetPuttCircleIn(0);   // (the ring lit by the last player's ball: white dashes again)
 	UE_LOG(LogOTGRound, Display, TEXT("Turn: %s, stroke %d next"), *Game->SideLabel(SideIdx), Round->Strokes + 1);
 	Round->ClearTracer();
 	Round->ResetAim(Round->Strokes > 0);

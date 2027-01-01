@@ -2,6 +2,11 @@
 // lie, heading, turn and undo history throughout.
 #include "Round/OTGRound.h"
 #include "Round/OTGCartRide.h"
+#include "Round/OTGCartEquipment.h"
+#include "Round/SOTGCartNav.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Notifications/SProgressBar.h"
+#include "Widgets/SOverlay.h"
 #include "Round/OTGCartDamage.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Materials/MaterialInterface.h"
@@ -49,7 +54,198 @@ struct FOTGCartDrive
 	AOTGRound& R;
 	FMotion M, Home;
 	otg::cart::FRide Ride;
+	otg::cart::FEquipment Equip;
+	otg::cart::FHardware Hardware;
+	TSharedPtr<SOTGCartNav> Nav;
+	TSharedPtr<SBox> NavPanel,MirrorPanel;
+	TSharedPtr<STextBlock> NavTitle,NavInfo,PowerLabel,Controls,ChargeHint;
+	TSharedPtr<SProgressBar> Meter;
+	bool Braking=false;
+	double NoticeUntil=0., HornDue=0.;
+	FString Notice;
+	TOptional<V2> Nearest() const
+	{
+		TOptional<V2> Pick;
+		for (const auto& P : R.Fleet->Stations)
+			if (!Pick || (P-M.P).SizeSquared()<(*Pick-M.P).SizeSquared()) Pick=P;
+		return Pick;
+	}
+	bool NearCharger() const
+	{
+		const auto Point=Nearest();
+		return Point && (*Point-M.P).Size()<=5.;
+	}
+	void Stations()
+	{
+		if (R.Fleet->Stations.IsEmpty())
+		{
+			for (int32 Index : {0,9})
+			{
+				if (!R.Data->Holes.IsValidIndex(Index)) continue;
+				const auto& Hole=R.Data->Holes[Index];
+				const auto T=R.TeeOf(Hole,R.TeeName);
+				const V2 Tee(T.x,-T.z);
+				const auto Aim=Hole.Aims.Num() ? Hole.Aims[0] : Hole.GreenCenter;
+				const V2 U=(V2(Aim.X,-Aim.Z)-Tee).GetSafeNormal(), V(-U.Y,U.X);
+				// Try either side of the tee, then further out if the first
+				// positions are on a path, steep bank or in the trees.
+				for (double Offset : {6.6,-6.6,9.,-9.,12.,-12.,16.,-16.})
+				{
+					FMotion Test;
+					Test.P=Tee+U*2.7+V*Offset;
+					const auto S=R.Course.SurfaceAt(Test.P.X,-Test.P.Y);
+					if (S==otg::Surface::Path || S==otg::Surface::Sand || S==otg::Surface::Green ||
+						S==otg::Surface::Tee || (Test.P-M.P).Size()<2. || !Fits(Test)) continue;
+					R.Fleet->Stations.Add(Test.P);
+					break;
+				}
+			}
+			Strike.Reset(); Shore.Reset(); Vehicle=false;
+		}
+		for (auto P : R.Fleet->Stations)
+			Hardware.AddPost(R,R.Data->CourseToWorld({P.X,Height(P),-P.Y}));
+	}
+	void Notify(const FString& Text) { Notice=Text; NoticeUntil=Clock+2.2; }
+	void EquipmentCommand(const FString& Op)
+	{
+		if (Op==TEXT("gps")) { Equip.GPS=!Equip.GPS; return; }
+		if (Op==TEXT("mirror")) { Equip.Mirror=!Equip.Mirror; return; }
+		if (M.Tipped || Disabled()) return;
+		if (Op==TEXT("park")) { Equip.Park(); return; }
+		if (Op==TEXT("charge"))
+		{
+			if (!Equip.Plug(NearCharger(),M.Velocity().Size()))
+				Notify(!NearCharger() ? TEXT("Park within 5 m of a charger") : M.Velocity().Size()>.12 ? TEXT("Stop to connect") : TEXT("Battery full"));
+			return;
+		}
+		if (Equip.Battery<=0.) return;
+		if (Op==TEXT("lights")) Equip.Lights=!Equip.Lights;
+		if (Op==TEXT("signal-left")) Equip.Indicate(-1);
+		if (Op==TEXT("signal-right")) Equip.Indicate(1);
+		if (Op==TEXT("horn") && Clock>=HornDue)
+		{
+			HornDue=Clock+.37;
+			R.Sounds.CartHorn(R.Data->CourseToWorld({M.P.X,Height(M.P)+.65,-M.P.Y}));
+		}
+	}
+	void Instruments(bool Metric,bool Running)
+	{
+		const V2 Ball(R.Ball.x,-R.Ball.z);
+		const auto Pin=R.Pin();
+		const V2 Flag(Pin.x,-Pin.z);
+		const auto Charger=Nearest();
+		const TCHAR* Unit=Metric ? TEXT("m") : TEXT("yd");
+		const double Scale=Metric ? 1. : 1.093613;
+		MirrorPanel->SetVisibility(Equip.Mirror && Running ? EVisibility::Visible : EVisibility::Collapsed);
+		NavPanel->SetVisibility(Equip.GPS ? EVisibility::Visible : EVisibility::Collapsed);
+		if (Equip.GPS)
+		{
+			Nav->Refresh(M.P,M.Forward(),Flag,Ball,Charger,[&](V2 P){return R.Course.SurfaceAt(P.X,-P.Y);});
+			NavTitle->SetText(FText::FromString(FString::Printf(TEXT("HOLE %02d     PAR %d                   N ↑"),R.Hole().Number,R.Hole().Par)));
+			const FString Post=Charger ? FString::Printf(TEXT("Charge  %.0f %s"),(*Charger-M.P).Size()*Scale,Unit) : TEXT("");
+			NavInfo->SetText(FText::FromString(FString::Printf(TEXT("Pin  %.0f %s      %s"),(Flag-M.P).Size()*Scale,Unit,*Post)));
+		}
+		const FLinearColor Mint(.26f,1.f,.58f), Amber(1.f,.62f,.16f);
+		Meter->SetPercent(float(Equip.Battery));
+		Meter->SetFillColorAndOpacity(Equip.Battery<=.15 ? Amber : Mint);
+		PowerLabel->SetText(FText::FromString(FString::Printf(TEXT("Battery  %.1f%%"),Equip.Battery*100.)));
+		PowerLabel->SetColorAndOpacity(Equip.Battery<=.15 ? Amber : Mint);
+		const FString Direction=Equip.Signal==0 ? TEXT("") : Equip.Signal<0 ? TEXT("◀ LEFT    ") : TEXT("RIGHT ▶    ");
+		Controls->SetColorAndOpacity(Equip.Flash() ? Amber : Mint);
+		Controls->SetText(FText::FromString(Direction+(Equip.Lights ? TEXT("LIGHTS    ") : TEXT(""))+(Equip.Parking ? TEXT("PARK") : TEXT(""))));
+		FString Status;
+		if (Running)
+		{
+			if (Clock<NoticeUntil) Status=Notice;
+			else if (Equip.Charging) Status=TEXT("Charging  •  C  Disconnect     P  Drive");
+			else if (Equip.Battery<=0.) Status=NearCharger() ? TEXT("Battery empty  •  C  Charge") : TEXT("Battery empty  •  R  Tow to charger");
+			else if (Equip.Parking) Status=NearCharger() ? TEXT("P  Release brake     C  Charge") : TEXT("P  Release parking brake");
+			else if (NearCharger() && Equip.Battery<.9995 && FMath::Abs(M.Speed)<.12) Status=TEXT("Charging station nearby  •  C  Connect");
+			else if (Equip.Battery<=.15) Status=TEXT("Low battery  •  G  Charger map");
+		}
+		ChargeHint->SetText(FText::FromString(Status));
+		ChargeHint->SetVisibility(Status.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
+	}
+
 	double NextClink=0.;
+	otg::cart::FDig Dig;
+	otg::cart::FSpray Spray;
+	TOptional<V2> Shore;
+	double Flood=0., FloodDirection=0., NextSplash=0., LastShore=-1.;
+	int32 PuddleWheels=0;
+	void EnterWater(const FMotion& At)
+	{
+		if (!Shore || FMath::Abs(At.Speed)<.65 || Clock-LastShore<.7) return;
+		LastShore=Clock;
+		const double Dir=FMath::Sign(At.Speed);
+		const auto U=At.Forward();
+		const auto Q=Shore.GetValue()+U*(Dir*.45);
+		const FVector Hit=R.Data->CourseToWorld({Q.X,Height(M.P),-Q.Y});
+		R.WaterFx.AddRipple(Hit,FVector(At.Velocity(),-2.));
+		// A slow approach stops at the lip. Require sustained open water
+		// beyond the front axle so a shallow ditch can't retire the cart.
+		if (Mode!=EMode::Realistic || FMath::Abs(At.Speed)<3.) return;
+		for (double Distance : {1.45,2.15})
+		{
+			const V2 Ahead=M.P+U*(Dir*Distance);
+			if (R.Course.SurfaceAt(Ahead.X,-Ahead.Y)!=otg::Surface::Water) return;
+		}
+		FloodDirection=Dir;
+		Damage.Health=0;
+		Seat=false;
+		Shock=.65;
+		UE_LOG(LogTemp,Display,TEXT("Cart flooded at %.2f m/s"),At.Speed);
+	}
+
+	void TerrainFx(double Dt,const FMotion& Before,const otg::cart::FContact& ContactNow,double Gas)
+	{
+		using S=otg::Surface;
+		using K=otg::cart::FSpray::EKind;
+		const double Distance=(M.P-Before.P).Size();
+		const auto U=M.Forward(), V=otg::traffic::Side(U);
+		const double Wet=ContactNow.Ground.Wet;
+		PuddleWheels=0;
+		const bool Spinning=Dig.Stuck && FMath::Abs(Gas)>.1;
+		for (int32 I=0;I<4 && !M.Tipped && (Distance>.0001 || Spinning);++I)
+		{
+			const int32 Side=I%2 ? 1 : -1;
+			const V2 P=M.P+U*(I<2 ? .82 : -.84)+V*(Side*.5);
+			const auto Lie=R.Course.SurfaceAt(P.X,-P.Y);
+			const bool Bunker=Lie==S::Sand, Rough=Lie==S::Rough || Lie==S::DeepRough || Lie==S::Native;
+			const bool Turf=Rough || Lie==S::Fairway || Lie==S::Tee || Lie==S::Green || Lie==S::Fringe || Lie==S::FirstCut;
+			// Standing water on saturated ground collects in local hollows.
+			double Film=0.;
+			if (Wet>.47 && !Bunker)
+			{
+				const double Z=ContactNow.Z[I];
+				const double Rim=(Height(P+U)+Height(P-U)+Height(P+V)+Height(P-V))*.25;
+				if (FMath::IsFinite(Rim))
+					Film=FMath::SmoothStep(.47,1.,Wet)*FMath::SmoothStep(-.003,.025,Rim-Z);
+			}
+			const double Speed=Spinning && I>=2 ? Gas*4. : M.Speed;
+			auto& Dirt=Damage.TiresCoat[I];
+			Dirt.Travel(Distance+(Spinning && I>=2 ? Dt*1.5 : 0.),Wet,Turf,Bunker,Rough,Film);
+			const FVector At=R.Data->CourseToWorld({P.X,ContactNow.Z[I]+.02,-P.Y});
+			if (Bunker) Spray.Emit(At,FVector(U,0.),Side,K::Sand,Speed*(I<2 ? .45 : 1.25),Dt);
+			if (Turf && I>=2)
+			{
+				Spray.Emit(At,FVector(U,0.),Side,K::Grass,Speed*(Rough ? 1. : .23),Dt);
+				Spray.Emit(At,FVector(U,0.),Side,K::Mud,Speed*Wet,Dt);
+			}
+			if (Film>.08)
+			{
+				++PuddleWheels;
+				Spray.Emit(At,FVector(U,0.),Side,K::Water,Speed*Film,Dt);
+				if (Clock>=NextSplash && Film*FMath::Abs(Speed)>2.)
+				{
+					R.Sounds.Splash(At,FMath::Abs(Speed)*.5);
+					NextSplash=Clock+.48;
+				}
+			}
+		}
+		Spray.Update(R,R.Camera.Cam->GetActorLocation(),Dt);
+	}
+
 	otg::cart::FContact Contact() const
 	{
 		using S=otg::Surface;
@@ -107,10 +303,19 @@ struct FOTGCartDrive
 		// Same channels on the paint, glass and badge keep the pieces joined.
 		const bool Hide=Mode==EMode::Off;
 		const double Loose=Disabled() ? 0. : FMath::Max(0.,Damage.Wear()-.59)*FMath::Sin(Clock*43.)*FMath::Abs(M.Speed)*.58;
+		otg::cart::FSoil Film;
+		for (const auto& C : Damage.TiresCoat)
+		{
+			Film.Mud+=C.Mud*.25f;
+			Film.Grass+=C.Grass*.25f;
+			Film.Sand+=C.Sand*.25f;
+		}
 		Body.SetCustomData(0,{.009f,.126f,.078f,.37f,.08f,Hide ? 0.f : float(Damage.Front),
 			Hide ? 0.f : float(Damage.Rear),Hide ? 0.f : float(Damage.Left),Hide ? 0.f : float(Damage.Right),
 			Hide ? 0.f : float(Damage.Wear()),Hide ? 0.f : float(Loose),
-			float(Ride.BagsX.X),float(Ride.BagsY.X),float((Ride.Corners[2].V-Ride.Corners[0].V)*1.2)},false);
+			float(Ride.BagsX.X),float(Ride.BagsY.X),float((Ride.Corners[2].V-Ride.Corners[0].V)*1.2),
+			Film.Mud,Film.Grass,Film.Sand,0.f,Equip.Lights ? 14.f : 0.f,
+			Braking ? 12.f : Equip.Lights ? 1.5f : 0.f,float(Equip.Flash())},false);
 	}
 	explicit FOTGCartDrive(AOTGRound& In) : R(In)
 	{
@@ -124,9 +329,10 @@ struct FOTGCartDrive
 		if (At.Tipped)
 		{
 			// Resting on the side, the canopy extends outward from the tires.
-			Body.P-=otg::traffic::Side(Body.Axis)*(At.Tipped*1.51);
-			Body.HalfWidth=1.;
+			Body.P-=otg::traffic::Side(Body.Axis)*(At.Tipped*1.51*At.TipFraction());
+			Body.HalfWidth=.66+.34*At.TipFraction();
 		}
+		else if (FloodDirection) Body.P+=Body.Axis*(FloodDirection*.92*FMath::SmoothStep(0.,1.,Flood));
 		return Body;
 	}
 	void Publish(bool On)
@@ -145,6 +351,7 @@ struct FOTGCartDrive
 		if (!R.CartTracks) R.CartTracks=MakeShared<FOTGCartTracks>();
 		for (int32 WheelIndex=0; WheelIndex<4; ++WheelIndex)
 		{
+			if (M.Tipped && (M.RollTime>=FMotion::Landing || (WheelIndex%2 ? 1 : -1)==M.Tipped)) continue;
 			const double X=WheelIndex<2 ? .82 : -.84, Y=WheelIndex%2 ? .5 : -.5;
 			auto Wheel=[&](const FMotion& At){ return At.P+At.Forward()*X+otg::traffic::Side(At.Forward())*Y; };
 			const auto Start=Wheel(Before), End=Wheel(M);
@@ -171,7 +378,17 @@ struct FOTGCartDrive
 		const double H = Height(At.P);
 		Vehicle=false;
 		Strike.Reset();
+		Shore.Reset();
 		if (!FMath::IsFinite(H)) return false;
+		for (const auto& Post : R.Fleet->Stations)
+		{
+			const auto D=Post-At.P;
+			if (FMath::Abs(D|U)<1.36 && FMath::Abs(D|V)<.83)
+			{
+				Strike=V2(D|U,D|V);
+				return false;
+			}
+		}
 		if (auto* Flow=Traffic())
 		{
 			const auto Body=Footprint(At);
@@ -194,7 +411,8 @@ struct FOTGCartDrive
 			{
 				const V2 Q = A + U * Along;
 				const auto Lie = R.Course.SurfaceAt(Q.X, -Q.Y);
-				if (Lie == otg::Surface::Water || Lie == otg::Surface::None ||
+				if (Lie==otg::Surface::Water) { Shore=Q; return false; }
+				if (Lie == otg::Surface::None ||
 					!(FMath::Abs(Height(Q) - H) < .44)) return false;
 			}
 		}
@@ -218,6 +436,13 @@ struct FOTGCartDrive
 			if (Hit(A - U * 1.15, A + U * 1.15)) return false;
 		}
 		return true;
+	}
+
+	void CoatTire(UInstancedStaticMeshComponent& Wheels,int32 I)
+	{
+		const auto& Dirt=Damage.TiresCoat[I];
+		Wheels.SetCustomData(I,{.009f,.126f,.078f,.37f,.08f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,
+			Dirt.Mud,Dirt.Grass,Dirt.Sand,1.f},false);
 	}
 
 	bool Spawn()
@@ -251,8 +476,8 @@ struct FOTGCartDrive
 			C->SetReceivesDecals(false);
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			C->SetCanEverAffectNavigation(false);
-			C->NumCustomDataFloats = Parts.IsEmpty() ? 14 : 5;
-			if (Parts.IsEmpty())
+			C->NumCustomDataFloats = Parts.IsEmpty() ? 21 : Parts.Num()==1 ? 18 : 5;
+			if (Parts.Num()<2)
 			{
 				for (int32 Slot=0; Slot<Mesh->GetStaticMaterials().Num(); ++Slot)
 				{
@@ -269,6 +494,7 @@ struct FOTGCartDrive
 			{
 				Batch.Add(FTransform::Identity);
 				if (Parts.IsEmpty()) Wear(*C);
+				else if (Parts.Num()==1) CoatTire(*C,I);
 				else C->SetCustomData(I,{.009f,.126f,.078f,.37f,.08f},false);
 			}
 			C->RegisterComponent();
@@ -292,14 +518,46 @@ struct FOTGCartDrive
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 					[
 						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,8,0)
+						[SNew(SBox).WidthOverride(76).HeightOverride(9)[SAssignNew(Meter,SProgressBar).Percent(1.f)]]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,22,0)[SAssignNew(PowerLabel,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))]
 						+ SHorizontalBox::Slot().AutoWidth()[SAssignNew(SpeedLabel,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",17)).ColorAndOpacity(FLinearColor(.47f,1.f,.69f))]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(24,0,0,0)[SAssignNew(DistanceLabel,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",17)).ColorAndOpacity(FLinearColor::White)]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16,0,0,0)[SAssignNew(Controls,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))]
 					]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(ChargeHint,STextBlock).ColorAndOpacity(FLinearColor(1.f,.81f,.46f)).Font(FCoreStyle::GetDefaultFontStyle("Bold",14))]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(ConditionLabel,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",15)).Visibility(EVisibility::Collapsed)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0,6,0,0)[SAssignNew(HelpLabel,STextBlock).Text(FText::FromString(Help)).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(FLinearColor(.78f,.84f,.82f))]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,4,0,0)
+					[SNew(STextBlock).Text(FText::FromString(TEXT("L  Lights      Z / X  Signals      H  Horn      P  Park      C  Charge      M  Mirror      G  GPS"))).Font(FCoreStyle::GetDefaultFontStyle("Regular",12)).ColorAndOpacity(FLinearColor(.56f,.74f,.68f))]
 				]
 			]
 		];
+		TSharedPtr<SWidget> BasePanel=Panel;
+		const auto* White=FCoreStyle::Get().GetBrush("WhiteBrush");
+		const FLinearColor Dark(.006f,.023f,.022f,.94f), Mint(.47f,1.f,.69f);
+		Panel=SNew(SOverlay).Visibility(EVisibility::HitTestInvisible)
+			+ SOverlay::Slot()[BasePanel.ToSharedRef()]
+			+ SOverlay::Slot().VAlign(VAlign_Top).HAlign(HAlign_Right).Padding(18)
+			[
+				SAssignNew(NavPanel,SBox)
+				[
+					SNew(SBorder).BorderImage(White).BorderBackgroundColor(Dark).Padding(7)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(5,2,5,7)
+						[SAssignNew(NavTitle,STextBlock).ColorAndOpacity(Mint).Font(FCoreStyle::GetDefaultFontStyle("Bold",12))]
+						+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Nav,SOTGCartNav)]
+						+ SVerticalBox::Slot().AutoHeight().Padding(5,7,5,2)
+						[SAssignNew(NavInfo,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",12))]
+					]
+				]
+			]
+			+ SOverlay::Slot().VAlign(VAlign_Top).HAlign(HAlign_Center).Padding(0,17)
+			[
+				SAssignNew(MirrorPanel,SBox).Visibility(EVisibility::Collapsed).WidthOverride(396).HeightOverride(120)
+				[SNew(SBorder).BorderImage(White).BorderBackgroundColor(Dark).Padding(6)[SNew(SImage).Image(&Hardware.MirrorBrush)]]
+			];
 		GEngine->GameViewport->AddViewportWidgetContent(Panel.ToSharedRef(), 12);
 	}
 
@@ -320,41 +578,60 @@ struct FOTGCartDrive
 		if (Input == TEXT("reverse")) Gas = -1;
 		if (Input == TEXT("left")) Turn = -1;
 		if (Input == TEXT("right")) Turn = 1;
-		Brake |= Input == TEXT("brake");
+		Brake |= Input == TEXT("brake") || Equip.Parking;
 		Blocked = FMath::Max(0., Blocked-Dt);
 		Clock+=Dt;
 		Delivery=FMath::Max(0.,Delivery-Dt);
 		Shock*=FMath::Exp(-8.*Dt);
-		const double Power=Damage.Power(Mode,Clock);
+		const double Power=Equip.Battery>0. ? Damage.Power(Mode,Clock) : 0.;
 		Turn=FMath::Clamp(Turn+Damage.Steering(Mode,M.Wheel),-1.,1.);
 		const FMotion Before=M;
 		const auto Ground=Contact().Ground;
-		const double Limit=7.2+1.3*Ground.Hard-4.2*Ground.Sand-1.25*Ground.Rough;
-		if (Disabled()) M.Stop();
+		const double Drive=Disabled() || M.Tipped || Brake || Power<=0. ? 0. : Gas;
+		const V2 Probe=M.P+M.Forward()*(Drive<0. ? -1.7 : 1.7);
+		const bool Deep=Ground.Sand>=.75 && R.Course.SurfaceAt(Probe.X,-Probe.Y)==otg::Surface::Sand;
+		Dig.Step(Dt,M,Ground,Drive,Brake,Deep);
+		const double Limit=(7.2+1.3*Ground.Hard-4.2*Ground.Sand-1.25*Ground.Rough)*(1.-.75*Dig.Depth);
+		if ((Disabled() && !M.Tipped) || Dig.Stuck) M.Stop();
 		else M.Step(Dt,Gas,Turn,Brake,Limit,[&](const FMotion& Next) {
 			if (Fits(Next)) return true;
 			if (Strike) Crash(Next.Velocity().Size(),*Strike);
+			else if (Shore && !Next.Tipped) EnterWater(Next);
 			Blocked=.75;
 			return false;
-		},Power,Ground);
+		},Power*(Deep && Dig.Released<=0. && FMath::Abs(M.Speed)<1.35 ? .29 : 1.),Ground);
 		if (M.Tipped && !Before.Tipped)
 		{
 			Crash(FMath::Max(6.5,FMath::Abs(Before.Speed)),{0.,-.55*M.Tipped});
 			Seat=false;
+		}
+		if (Before.RollTime<FMotion::Landing && M.RollTime>=FMotion::Landing)
+		{
+			Shock=.43;
+			R.Sounds.CartNoise(R.Data->CourseToWorld({M.P.X,Height(M.P),-M.P.Y}),Before.Velocity().Size());
 		}
 		Publish(true);
 		Tracks(Before,Brake);
 
 		const auto ContactNow=Contact();
 		Ride.Step(ContactNow,M,Dt,Teleport);
+		TerrainFx(Dt,Before,ContactNow,Drive);
+		if (FloodDirection) Flood=FMath::Min(1.,Flood+Dt*1.3);
 		const V2 U=M.Forward(), V(-U.Y,U.X);
 		const FQuat Road=FRotationMatrix::MakeFromZX(FVector(-U*Ride.Grade-V*Ride.Bank,1.),FVector(U,0.)).ToQuat();
-		const double Tip=M.Tipped*UE_HALF_PI*FMath::SmoothStep(0.,1.,Ride.Tip);
-		const FQuat Axles=Road*FQuat(FVector::ForwardVector,Tip);
+		const double Rebound=FMath::Max(0.,M.RollTime-FMotion::Landing);
+		const double Tip=M.Tipped*(UE_HALF_PI*Ride.Tip-.085*FMath::Abs(FMath::Sin(Rebound*19.))*FMath::Exp(-7.*Rebound));
+		const double Sink=FloodDirection*FMath::SmoothStep(0.,1.,Flood);
+		const FQuat Axles=Road*FQuat(FVector::ForwardVector,Tip)*FQuat(FVector::RightVector,.29*Sink);
 		const FQuat Q=Axles*FQuat(FVector::RightVector,-Ride.Pitch.X)*FQuat(FVector::ForwardVector,Ride.Roll.X);
 		const FVector Pivot(0.,-63.*M.Tipped,0.);
-		const FVector Base=R.Data->CourseToWorld({M.P.X,Ride.Z+.018,-M.P.Y})+Road.RotateVector(Pivot)-Axles.RotateVector(Pivot);
+		const FVector Base=R.Data->CourseToWorld({M.P.X,Ride.Z+.018-.19*Flood-.075*Dig.Depth,-M.P.Y})
+			+FVector(U,0.)*(Sink*92.)+Road.RotateVector(Pivot)-Axles.RotateVector(Pivot);
 		const bool Running=!Disabled() && !M.Tipped;
+		Equip.Update(Dt,(M.P-Before.P).Size(),Running ? M.Load : 0.,M.Steer,NearCharger());
+		if (!Running) { Equip.Lights=false; Equip.Indicate(0); Equip.Charging=false; }
+		Braking=Running && Equip.Battery>0. && (Brake || M.Speed*Gas<-.1);
+		Hardware.Update(R,Base,Q,Equip.Lights,Equip.Mirror && Running,Dt);
 		const double Jolt=FMath::Max(Ride.Bump,FMath::Abs(Ride.Pitch.V)*1.25);
 		const bool Clink=Running && Clock>=NextClink && Jolt>.28 && (FMath::Abs(M.Speed)>.45 || Brake);
 		if (Clink)
@@ -362,7 +639,9 @@ struct FOTGCartDrive
 			NextClink=Clock+FMath::FRandRange(.34f,.64f);
 			R.Sounds.CartNoise(Base,2.+4.*Jolt,true);
 		}
-		R.Sounds.DriveAudio(M,ContactNow.Ground,Running && Power>0. && Gas<-.05 && !Brake,
+		FMotion Audible=M;
+		if (Dig.Stuck && Drive!=0.) { Audible.Speed=Drive*3.; Audible.Load=1.; Audible.Slip=1.; }
+		R.Sounds.DriveAudio(Audible,ContactNow.Ground,Running && Power>0. && Gas<-.05 && !Brake,
 			Clink ? Jolt : 0.,Seat);
 		if (Power==0. && !Stalled && !Disabled() && Gas!=0.) R.Sounds.CartNoise(Base,M.Speed,false,true);
 		Stalled=Power==0.;
@@ -385,7 +664,8 @@ struct FOTGCartDrive
 			const FVector Hub=Base+Axles.RotateVector(FVector(100.*X,100.*Y,(Flat ? 17. : 23.)+100.*Extension));
 			const FQuat Facing = Axles * FQuat(FVector::UpVector,(I<2 ? M.Steer : 0.)-UE_HALF_PI) * FQuat(FVector::RightVector,Cant);
 			Parts[2+I].Set(0,FTransform(Facing,Hub),Teleport);
-			const FQuat Roll = FQuat(FVector::ForwardVector,-M.Wheel) * FQuat(FVector::UpVector,I%2 ? UE_PI : 0.);
+			CoatTire(*Parts[1].Mesh,I);
+			const FQuat Roll = FQuat(FVector::ForwardVector,-M.Wheel-(I>=2 ? Dig.Spin : 0.)) * FQuat(FVector::UpVector,I%2 ? UE_PI : 0.);
 			Parts[1].Set(I,FTransform(Facing*Roll,Hub,Flat ? FVector(1.15,.74,.74) : FVector::OneVector),Teleport);
 		}
 		for (auto& Part : Parts) Part.Submit();
@@ -418,17 +698,24 @@ struct FOTGCartDrive
 		if (Seat && !M.Tipped) View.Roll=Q.Rotator().Roll*.55;
 		R.Camera.Cam->SetActorLocationAndRotation(Eye,View);
 		const bool Metric = otg::units::Metric();
+		Instruments(Metric,Running);
 		ConditionLabel->SetVisibility(Show || Delivery>0. ? EVisibility::Visible : EVisibility::Collapsed);
 		if (Show || Delivery>0.)
 		{
 			const TCHAR* Status=Mode==EMode::Cosmetic ? TEXT("Cosmetic wear") :
-				Disabled() ? TEXT("Motor disabled") : Stalled ? TEXT("Motor cutout") :
+				FloodDirection ? TEXT("Motor flooded") : Disabled() ? TEXT("Motor disabled") : Stalled ? TEXT("Motor cutout") :
 				Damage.Health<20 ? TEXT("Limp mode") : Damage.Health<40 ? TEXT("Motor fault") :
 				Damage.Health<60 ? TEXT("Reduced power") : Damage.Health<80 ? TEXT("Steering pull") : TEXT("Body scuffs");
 			const FString Label=Show ? FString::Printf(TEXT("Cart  %d%%    •    %s%s"),Damage.Health,Status,Damage.AnyFlat() ? TEXT("    •    Flat tire") : TEXT("")) :
 				TEXT("Clubhouse  •  Replacement cart delivered");
 			ConditionLabel->SetText(FText::FromString(Label));
 			ConditionLabel->SetColorAndOpacity(Damage.Health<40 ? FLinearColor(1.f,.33f,.21f) : FLinearColor(1.f,.78f,.34f));
+		}
+		if (Dig.Stuck && !Disabled())
+		{
+			SpeedLabel->SetText(FText::FromString(TEXT("Stuck in sand")));
+			DistanceLabel->SetText(FText::FromString(Dig.Stuck>0 ? TEXT("Hold reverse to back out    •    R  Reset") : TEXT("Hold forward to get out    •    R  Reset")));
+			return;
 		}
 		if (M.Tipped && !Disabled())
 		{
@@ -472,8 +759,13 @@ void AOTGRound::ToggleCart()
 	if (!Fleet) Fleet=MakeShared<FOTGCartFleet>();
 	auto Drive = MakeShared<FOTGCartDrive>(*this);
 	if (NeedsReplacementCart()) Drive->Delivery=3.;
-	else Drive->Damage=Fleet->Condition;
+	else
+	{
+		Drive->Damage=Fleet->Condition;
+		Drive->Equip.Battery=Fleet->Battery;
+	}
 	if (!Drive->Spawn()) { HudView.Toast(TEXT("Couldn't place a cart near this ball")); return; }
+	Drive->Stations();
 	Flyover.Stop(true);
 	DropStick();
 	Fleet->AwaitingReplacement=false;
@@ -488,9 +780,12 @@ void AOTGRound::ToggleCart()
 void AOTGRound::LeaveCart(bool Restore)
 {
 	if (!Cart) return;
+	Cart->Spray.Clear();
 	Cart->Publish(false);
 	Sounds.StopDriveAudio();
 	if (GEngine && GEngine->GameViewport && Cart->Panel) GEngine->GameViewport->RemoveViewportWidgetContent(Cart->Panel.ToSharedRef());
+	Cart->Hardware.Clear();
+	Fleet->Battery=Cart->Equip.Battery;
 	Fleet->Condition=Cart->Damage;
 	if (Cart->Disabled())
 	{
@@ -522,12 +817,24 @@ void AOTGRound::CartControl(const FString& Command)
 #if !UE_BUILD_SHIPPING
 	// Exercise the same contact and recovery path on courses with no
 	// parked vehicles near the tee. Supply a speed and local contact.
+	if (Cart && Command.StartsWith(TEXT("battery=")))
+	{
+		Cart->Equip.Battery=FMath::Clamp(FCString::Atod(*Command.Mid(8))*.01,0.,1.);
+		return;
+	}
 	if (Cart && Command==TEXT("telemetry"))
 	{
 		const auto& M=Cart->M;
 		const auto& Ride=Cart->Ride;
+		const auto& E=Cart->Equip;
+		UE_LOG(LogTemp,Display,TEXT("Equipment: %.3f%% park %d charging %d near %d lights %d brake %d signal %d mirror %d GPS %d stations %d"),
+			E.Battery*100.,E.Parking,E.Charging,Cart->NearCharger(),E.Lights,Cart->Braking,E.Signal,E.Mirror,E.GPS,Fleet->Stations.Num());
+		const auto& Soil=Cart->Damage.TiresCoat[2];
+		UE_LOG(LogTemp,Display,TEXT("Terrain stats: sand %.2f dig %.2f stuck %d mud %.2f grass %.2f debris %d flooded %.2f puddle tires %d"),
+			Soil.Sand,Cart->Dig.Depth,Cart->Dig.Stuck,Soil.Mud,Soil.Grass,Cart->Spray.Count(),Cart->Flood,Cart->PuddleWheels);
 		UE_LOG(LogTemp,Display,TEXT("Drive stats: speed %.2f side %.2f grade %.3f pitch %.3f roll %.3f bump %.3f tip %d health %d"),
 			M.Speed,M.Slide,Ride.Grade,Ride.Pitch.X,Ride.Roll.X,Ride.Bump,M.Tipped,Cart->Damage.Health);
+		UE_LOG(LogTemp,Display,TEXT("Cart position %.2f %.2f roll %.3f velocity %.2f"),M.P.X,M.P.Y,M.RollTime,M.Velocity().Size());
 		return;
 	}
 	if (Cart && Command.StartsWith(TEXT("impact=")))
@@ -555,13 +862,49 @@ void AOTGRound::CartControl(const FString& Command)
 		ToggleCart();
 		return;
 	}
-	if (Command == TEXT("camera")) Cart->Seat = !Cart->Seat;
+	if (Command==TEXT("lights") || Command==TEXT("park") || Command==TEXT("charge") || Command==TEXT("horn")
+		|| Command==TEXT("signal-left") || Command==TEXT("signal-right") || Command==TEXT("gps") || Command==TEXT("mirror"))
+	{
+		Cart->EquipmentCommand(Command);
+		return;
+	}
+	if (Command == TEXT("camera"))
+	{
+		Cart->Seat=!Cart->Seat;
+		Cart->Equip.Mirror=Cart->Seat;
+	}
 	else if (Command == TEXT("reset"))
 	{
-		if (!Cart->Fits(Cart->Home)) { Cart->Blocked=1.; return; }
+		auto Destination=Cart->Home;
+		const bool Tow=Cart->Equip.Battery<=0.;
+		if (Tow)
+		{
+			bool Found=false;
+			if (const auto Station=Cart->Nearest())
+			{
+				for (int32 I=0;I<16;++I)
+				{
+					Destination.Yaw=I*UE_PI/8.;
+					Destination.P=*Station-Destination.Forward()*3.2;
+					if (Cart->Fits(Destination)) { Found=true; break; }
+				}
+			}
+			if (!Found)
+			{
+				Cart->Equip.Battery=.08;
+				Cart->Notify(TEXT("Mobile service  •  8% reserve charge"));
+				Destination=Cart->Home;
+			}
+		}
+		if (!Cart->Fits(Destination)) { Cart->Blocked=1.; return; }
 		Sounds.StopDriveAudio();
-		Cart->M = Cart->Home;
+		Cart->Equip.Charging=false;
+		Cart->Equip.Parking=Tow;
+		Cart->Equip.Indicate(0);
+		Cart->M = Destination;
 		Cart->Ride={};
+		Cart->Dig={};
+		Cart->Spray.Clear();
 		Cart->Shock=Cart->NextClink=0.;
 		Cart->Teleport=true;
 		Cart->Publish(true);

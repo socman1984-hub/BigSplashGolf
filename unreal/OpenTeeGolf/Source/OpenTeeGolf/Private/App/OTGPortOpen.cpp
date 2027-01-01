@@ -5,6 +5,8 @@
 #include "Common/UdpSocketBuilder.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Interfaces/IPv4/IPv4Address.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "IPAddress.h"
@@ -208,7 +210,10 @@ namespace
 otg::net::FPortResult otg::net::OpenPort(int32 Port, const FString& What)
 {
 	FPortResult R;
-	const FString Location = FindRouter();
+	R.Port = Port;
+	// (testing: -router=<address of a router's description> in place of the search for one)
+	FString Location;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("router="), Location)) Location = FindRouter();
 	if (Location.IsEmpty())
 	{
 		R.Why = TEXT("The router didn't answer (UPnP is off, or it has none)");
@@ -225,23 +230,41 @@ otg::net::FPortResult otg::net::OpenPort(int32 Port, const FString& What)
 	FString Answer;
 	int32 Error = 0;
 	if (Soap(R.Control, R.Service, TEXT("GetExternalIPAddress"), FString(), Answer, Error)) R.Router = Tag(Answer, TEXT("NewExternalIPAddress"));
-	auto Add = [&](int32 Lease) {
+	auto Request = [&](int32 Lease) {
 		const FString Args = FString::Printf(TEXT("<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>TCP</NewProtocol><NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>%s</NewPortMappingDescription><NewLeaseDuration>%d</NewLeaseDuration>"),
-			Port, Port, *Local, *What, Lease);
+			R.Port, Port, *Local, *What, Lease);
 		return Soap(R.Control, R.Service, TEXT("AddPortMapping"), Args, Answer, Error);
 	};
 	// (for four hours, so a game that's closed badly doesn't leave the port open for good; a router
 	// that only keeps them for good - error 725 - is asked that way, and ClosePort takes it away)
-	bool bAdded = Add(4 * 3600);
-	if (!bAdded && Error == 725) bAdded = Add(0);
-	if (!bAdded)
+	auto Add = [&]() { return Request(4 * 3600) || (Error == 725 && Request(0)); };
+	bool bAdded = Add();
+	// Taken (718): often by a rule the host made by hand for this very computer, which does the job as it
+	// is (and is theirs: ClosePort leaves it alone). Routers don't always tell of those, and the port can
+	// be another computer's: then the next one that's free on the router's side, still sent to ours here.
+	// The game code and the internet address carry it.
+	bool bByHand = false;
+	if (!bAdded && Error == 718)
 	{
-		R.Why = Error == 718 ? FString(TEXT("Another computer on your network already has that port: pick another port")) : FString::Printf(TEXT("The router wouldn't open the port (its answer: %d)"), Error);
+		int32 Ignored = 0;
+		const FString Ask = FString::Printf(TEXT("<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>TCP</NewProtocol>"), Port);
+		if (Soap(R.Control, R.Service, TEXT("GetSpecificPortMappingEntry"), Ask, Answer, Ignored))
+			bByHand = Tag(Answer, TEXT("NewInternalClient")) == Local && FCString::Atoi(*Tag(Answer, TEXT("NewInternalPort"))) == Port && Tag(Answer, TEXT("NewEnabled")) != TEXT("0");
+		for (int32 i = 1; i <= 10 && !bByHand && !bAdded && Error == 718 && Port + i <= 65535; i++)
+		{
+			R.Port = Port + i;
+			bAdded = Add();
+		}
+	}
+	if (!bAdded && !bByHand)
+	{
+		R.Port = Port;
+		R.Why = Error == 718 ? FString(TEXT("It says the port is already taken, which is fine if you forwarded it to this computer yourself")) : FString::Printf(TEXT("The router wouldn't open the port (its answer: %d)"), Error);
 		UE_LOG(LogOTGPort, Warning, TEXT("AddPortMapping %d to %s failed: %d"), Port, *Local, Error);
 		return R;
 	}
-	R.bMapped = true;
-	UE_LOG(LogOTGPort, Display, TEXT("The router sends port %d to %s (its own address: %s)"), Port, *Local, R.Router.IsEmpty() ? TEXT("not said") : *R.Router);
+	R.bMapped = bAdded;
+	UE_LOG(LogOTGPort, Display, TEXT("The router sends port %d to %s:%d%s (its own address: %s)"), R.Port, *Local, Port, bByHand ? TEXT(", by a rule it already had") : TEXT(""), R.Router.IsEmpty() ? TEXT("not said") : *R.Router);
 	if (IsPrivate(R.Router))
 	{
 		// (the router's own address is a private one: there's another router, or the provider's, in
@@ -253,13 +276,13 @@ otg::net::FPortResult otg::net::OpenPort(int32 Port, const FString& What)
 	return R;
 }
 
-void otg::net::ClosePort(const FPortResult& Opened, int32 Port)
+void otg::net::ClosePort(const FPortResult& Opened)
 {
 	if (!Opened.bMapped || Opened.Control.IsEmpty()) return;
 	FString Answer;
 	int32 Error = 0;
-	Soap(Opened.Control, Opened.Service, TEXT("DeletePortMapping"), FString::Printf(TEXT("<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>TCP</NewProtocol>"), Port), Answer, Error);
-	UE_LOG(LogOTGPort, Display, TEXT("Port %d closed on the router%s"), Port, Error ? *FString::Printf(TEXT(" (its answer: %d)"), Error) : TEXT(""));
+	Soap(Opened.Control, Opened.Service, TEXT("DeletePortMapping"), FString::Printf(TEXT("<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>TCP</NewProtocol>"), Opened.Port), Answer, Error);
+	UE_LOG(LogOTGPort, Display, TEXT("Port %d closed on the router%s"), Opened.Port, Error ? *FString::Printf(TEXT(" (its answer: %d)"), Error) : TEXT(""));
 }
 
 FString otg::net::MakeCode(const FString& Address, int32 Port, int32 DefaultPort)

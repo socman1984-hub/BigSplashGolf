@@ -599,6 +599,7 @@ void AOTGRound::NextShot()
 	if (bPractice && otg::prefs::PracticeSameSpot()) { PracticeAgain(); return; }
 	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
 	Phase = EPhase::Ready;
+	SetPuttCircleIn(0);   // (lit by the last shot: white dashes again)
 	if (OnGreen()) ClearTracer();
 	ResetAim(true);
 	Camera.AddressView(false);

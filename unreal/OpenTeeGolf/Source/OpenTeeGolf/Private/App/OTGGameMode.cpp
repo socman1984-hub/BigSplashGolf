@@ -490,6 +490,14 @@ void AOTGPlayerController::PlayerTick(float Dt)
 			if (Toggle || WasInputKeyJustPressed(EKeys::Escape)) R->ToggleCart();
 			else if (Reset) R->CartControl(TEXT("reset"));
 			else if (View) R->CartControl(TEXT("camera"));
+			else if (WasInputKeyJustPressed(EKeys::L)) R->CartControl(TEXT("lights"));
+			else if (WasInputKeyJustPressed(EKeys::P)) R->CartControl(TEXT("park"));
+			else if (WasInputKeyJustPressed(EKeys::H)) R->CartControl(TEXT("horn"));
+			else if (WasInputKeyJustPressed(EKeys::Z)) R->CartControl(TEXT("signal-left"));
+			else if (WasInputKeyJustPressed(EKeys::X)) R->CartControl(TEXT("signal-right"));
+			else if (WasInputKeyJustPressed(EKeys::C)) R->CartControl(TEXT("charge"));
+			else if (WasInputKeyJustPressed(EKeys::M)) R->CartControl(TEXT("mirror"));
+			else if (WasInputKeyJustPressed(EKeys::G)) R->CartControl(TEXT("gps"));
 			return;
 		}
 		if (Toggle && !R->IsFreeView()) { R->ToggleCart(); return; }

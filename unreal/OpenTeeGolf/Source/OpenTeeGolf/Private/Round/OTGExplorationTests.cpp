@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "Round/OTGCartRide.h"
 #include "Round/OTGCartAudio.h"
+#include "Round/OTGCartEquipment.h"
 #include "Audio.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -168,6 +169,41 @@ bool FOTGTrafficTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartEquipmentTest,"OpenTeeGolf.Round.CartEquipment",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCartEquipmentTest::RunTest(const FString&)
+{
+	using namespace otg::cart;
+	FEquipment E;
+	E.Indicate(-1);
+	TestTrue(TEXT("Left flashes immediately"),E.Flash()==-1);
+	E.Update(.5,2.,.3,-.25,false);
+	TestTrue(TEXT("Dark phase"),E.Signal==-1 && E.Flash()==0);
+	E.Update(.35,1.,.3,0.,false);
+	TestTrue(TEXT("Straightening cancels signal"),E.Signal==0);
+	E.Indicate(1); E.Indicate(1);
+	TestTrue(TEXT("Repeat cancels signal"),!E.Signal);
+	E.Lights=true;
+	E.Update(60.,250.,.8,0.,false);
+	TestTrue(TEXT("Travel and lights consume charge"),E.Battery<.98);
+	TestFalse(TEXT("No charging on the move"),E.Plug(true,1.));
+	TestFalse(TEXT("No charging away from post"),E.Plug(false,0.));
+	E.Battery=.20;
+	TestTrue(TEXT("Connecting sets the brake"),E.Plug(true,0.) && E.Parking);
+	E.Update(5.,0.,0.,0.,true);
+	TestTrue(TEXT("Charge accumulates"),FMath::IsNearlyEqual(E.Battery,.40));
+	E.Park();
+	TestTrue(TEXT("Releasing brake disconnects"),!E.Parking && !E.Charging);
+	E.Plug(true,0.);
+	E.Update(30.,0.,0.,0.,true);
+	TestTrue(TEXT("Full charge stops and remains parked"),E.Battery==1. && E.Parking && !E.Charging);
+	E.Indicate(1);
+	E.Battery=.00001;
+	E.Update(1.,0.,0.,0.,true);
+	TestTrue(TEXT("Flat battery cuts lights"),!E.Battery && !E.Lights && !E.Signal);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartTerrainTest,"OpenTeeGolf.Round.CartTerrain",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FOTGCartTerrainTest::RunTest(const FString&)
@@ -194,8 +230,42 @@ bool FOTGCartTerrainTest::RunTest(const FString&)
 	const auto Slide=Run(Fast,Wet,1.,1.,false,60);
 	TestTrue(TEXT("Wet slide instead of rollover"),Slide.Slide<-.5 && !Slide.Tipped && Slide.Slip>.5);
 	const auto Over=Run(Fast,Path,1.,1.,false,65);
-	TestTrue(TEXT("Sustained high grip tip"),Over.Tipped==1 && Over.Speed==0.);
+	TestTrue(TEXT("Sustained high grip tip carries momentum"),Over.Tipped==1 && Over.RollTime>=FMotion::Landing && Over.Speed>1.);
+	const auto Rest=Run(Over,Path,1.,-1.,true,110);
+	TestTrue(TEXT("Slides after touchdown"),(Rest.P-Over.P).Size()>.45 && Rest.Speed==0.);
+	TestTrue(TEXT("Throttle cannot restart a tipped cart"),Run(Rest,Path,1.,0.,false,55).P==Rest.P);
+	auto Wall=Over;
+	Wall.Step(.2,1.,1.,false,8.5,[&](const FMotion& At){ return (At.P-Over.P).Size()<.25; },1.,Path);
+	TestTrue(TEXT("Slide respects obstacles"),Wall.Speed==0. && (Wall.P-Over.P).Size()<.25);
 	TestTrue(TEXT("Brief turn stays upright"),!Run(Fast,Path,1.,1.,false,16).Tipped);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartEnvironmentTest,"OpenTeeGolf.Round.CartEnvironment",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCartEnvironmentTest::RunTest(const FString&)
+{
+	using namespace otg::cart;
+	FSoil Dirt;
+	Dirt.Travel(20.,.9,true,false,true,0.);
+	TestTrue(TEXT("Wet rough transfers grass and mud"),Dirt.Grass>.4 && Dirt.Mud>.3);
+	const double Mud=Dirt.Mud;
+	Dirt.Travel(18.,1.,false,false,false,1.);
+	TestTrue(TEXT("Water washes mud off"),Dirt.Mud<Mud*.3);
+	Dirt.Travel(10.,0.,false,true,false,0.);
+	TestTrue(TEXT("Bunker sand sticks"),Dirt.Sand>.7);
+	FGround Sand;
+	Sand.Sand=1.;
+	FDig Rut;
+	FMotion Drive;
+	for (int32 I=0;I<75;++I) Rut.Step(.02,Drive,Sand,1.,false,true);
+	TestTrue(TEXT("Wheelspin digs in"),Rut.Stuck==1);
+	for (int32 I=0;I<35;++I) Rut.Step(.02,Drive,Sand,-1.,false,true);
+	TestTrue(TEXT("Rock out in reverse"),Rut.Stuck==0 && Rut.Released>0.);
+	Rut={};
+	Drive.Speed=3.;
+	for (int32 I=0;I<120;++I) Rut.Step(.02,Drive,Sand,1.,false,true);
+	TestTrue(TEXT("Momentum carries cart across sand"),Rut.Stuck==0);
 	return true;
 }
 

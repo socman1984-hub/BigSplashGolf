@@ -28,6 +28,7 @@ struct FOTGRoundSounds
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	void DriveAudio(const otg::cart::FMotion& Motion,const otg::cart::FGround& Ground,bool Reverse,double Jolt,bool Seat);
 	void StopDriveAudio();
+	void CartHorn(const FVector& At);
 	void CartNoise(const FVector& At, double Speed, bool Rattle=false, bool Cutout=false);
 	void Test();                                                // (OTG.Sound.Test: every one in turn)
 

@@ -189,10 +189,10 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 		{
 			// (what the others type: the port too when it isn't the usual one)
 			const int32 HostPortNum = N->Port();
-			auto WithPort = [HostPortNum](const FString& A) { return HostPortNum == UOTGNetSubsystem::DefaultPort ? A : FString::Printf(TEXT("%s:%d"), *A, HostPortNum); };
+			auto WithPort = [](const FString& A, int32 P) { return P == UOTGNetSubsystem::DefaultPort ? A : FString::Printf(TEXT("%s:%d"), *A, P); };
 			const TArray<FString> Addr = N->Addresses();
 			TArray<FString> Local;
-			for (const FString& A : Addr) Local.Add(WithPort(A));
+			for (const FString& A : Addr) Local.Add(WithPort(A, HostPortNum));
 			// one address a row: where the players are, then the address (or why there isn't one)
 			auto AddressRow = [&](const TCHAR* Where, const FString& Shown, bool bHave) {
 				Head->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
@@ -228,9 +228,9 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 			if (!RouterLine.IsEmpty()) Head->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(RouterLine, 13, N->RouterPortState() == EOTGRouterPort::Failed ? Gold : Dim)];
 			Head->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[Caps(TEXT("Your address"), 10, Gold)];
 			AddressRow(TEXT("On your network"), Local.Num() ? FString::Join(Local, TEXT("   or   ")) : FString(TEXT("No network found")), Local.Num() > 0);
-			switch (N->PublicAddressState())
+			switch (N->RouterPortState() == EOTGRouterPort::Asking ? EOTGPublicAddress::Looking : N->PublicAddressState())
 			{
-			case EOTGPublicAddress::Found: AddressRow(TEXT("Over the internet"), WithPort(N->PublicAddress()), true); break;
+			case EOTGPublicAddress::Found: AddressRow(TEXT("Over the internet"), WithPort(N->PublicAddress(), N->InternetPort()), true); break;
 			case EOTGPublicAddress::Failed: AddressRow(TEXT("Over the internet"), TEXT("Couldn't find it: no answer from the internet. Search \"what is my IP\" in a web browser on this computer to see it."), false); break;
 			default: AddressRow(TEXT("Over the internet"), TEXT("Finding it..."), false); break;
 			}
