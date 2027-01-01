@@ -219,6 +219,7 @@ void SOTGCourseEditor::HistShow(const FHistItem& I, const FString& Key)
 // (false, and why in the top bar: going back changes the saved course and rebuilds the game's)
 bool SOTGCourseEditor::HistCanGoBack()
 {
+	Settle();
 	if (bDirty) Status = TEXT("Save your own changes first (they're kept as a version too), or Undo them: going back changes the saved course.");
 	else if (bQuicking || bExporting) Status = TEXT("The course is still being put in the game: go back when that's done.");
 	else return !bHistBusy;

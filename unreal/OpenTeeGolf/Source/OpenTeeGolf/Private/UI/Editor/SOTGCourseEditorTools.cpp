@@ -63,7 +63,15 @@ void SOTGCourseEditor::Undo()
 	Restore(UndoStack.Pop());
 	ClearPick();
 	HoleI = FMath::Clamp(HoleI, 0, FMath::Max(0, Src.Holes.Num() - 1));
+	bDirty = ChangeList().Num() > 0;
 	Status = TEXT("Undone");
+	Changed();
+}
+
+void SOTGCourseEditor::Settle()
+{
+	if (!bDirty || ChangeList().Num()) return;
+	bDirty = false;
 	Changed();
 }
 

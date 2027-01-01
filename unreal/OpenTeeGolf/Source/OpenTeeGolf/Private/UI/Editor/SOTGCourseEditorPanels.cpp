@@ -1852,6 +1852,7 @@ void SOTGCourseEditor::AskSave(int32 Then)
 		: FString(TEXT("It's in the game in a few seconds."));
 	if (!L.Num())
 	{
+		Settle();
 		// (nothing new to save: the game brought up to date with what was - the full export, if saves
 		// before left it something to do, else the quick update if the game's behind)
 		if (Full.Num()) ShowDialog(TEXT("Finish putting it in the game?"), TEXT("Your changes are saved, but not all of them are in the game yet."), {},

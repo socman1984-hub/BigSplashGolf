@@ -383,7 +383,7 @@ void SOTGCourseEditor::LoadExtras()
 
 // ------------------------------------------------------------------ saving
 
-void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
+void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked, TFunction<void()> After)
 {
 	UOTGHelperSubsystem* H = Helper();
 	if (!H || !bLoaded) return;
@@ -392,10 +392,10 @@ void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
 	if (!bAssistChecked)
 	{
 		TWeakPtr<SOTGCourseEditor> WeakEd = SharedThis(this);
-		AssistRefresh([WeakEd, Then]() {
+		AssistRefresh([WeakEd, Then, After]() {
 			TSharedPtr<SOTGCourseEditor> Self = WeakEd.Pin();
 			if (!Self.IsValid()) return;
-			if (!Self->AssistStale()) { Self->Save(Then, true); return; }
+			if (!Self->AssistStale()) { Self->Save(Then, true, After); return; }
 			Self->Status = TEXT("Not saved: your AI assistant changed this course after you opened it here. Load it again on the AI assistant tab first.");
 			Self->Tab = AssistTab;
 			Self->Changed();
@@ -409,7 +409,7 @@ void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
 	Changed();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
 	TSharedRef<FOTGCourseSource> Sent = MakeShared<FOTGCourseSource>(Src);
-	H->SaveSource(Id, Src.SaveBody(), [Weak, Then, Sent](int32 Code, TSharedPtr<FJsonValue> J, const FString& Body) {
+	H->SaveSource(Id, Src.SaveBody(), [Weak, Then, Sent, After](int32 Code, TSharedPtr<FJsonValue> J, const FString& Body) {
 		TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
 		if (!Self.IsValid()) return;
 		if (Code != 200) { Self->Status = FString::Printf(TEXT("Save failed (%d): %s"), Code, *Body.Left(200)); Self->Changed(); return; }
@@ -418,6 +418,7 @@ void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
 		Self->bDirty = Self->ChangeList().Num() > 0;   // (changed again while it saved)
 		Self->PutRocksInGame();
 		Self->Status = FString::Printf(TEXT("Saved %s"), *FDateTime::Now().ToString(TEXT("%H:%M:%S")));
+		if (After) { Self->Changed(); After(); return; }
 		// (every save goes in the game at once - only the parts it changed, OTGQuickUpdate - so the next
 		// round on the course has it, and the full export after it for what that can't do; closing waits
 		// for the quick update, the full export carrying on without the editor)
@@ -666,16 +667,26 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 		else if (TestStep == 1 && AssistPending.Num() && !bApplyTested && FParse::Param(FCommandLine::Get(), TEXT("editortestassistapply")))
 		{
 			bApplyTested = true;
+			// (-editortestclicked: marked as changed, with nothing changed; -editortestown: a change of the player's own, asked about)
+			if (FParse::Param(FCommandLine::Get(), TEXT("editortestclicked"))) Change();
+			if (FParse::Param(FCommandLine::Get(), TEXT("editortestown"))) { Change(); Src.Stimp += 0.5; Changed(); }
 			TArray<FString> All;
 			for (const FAssistItem& I : AssistPending) if (I.Type != TEXT("build")) All.Add(I.Id);
 			AssistDecide(All, true);
+			if (FParse::Param(FCommandLine::Get(), TEXT("editortestown")))
+			{
+				Shot(TEXT("assist_own"));
+				// (as its buttons do: saved, or -editortestdrop)
+				if (FParse::Param(FCommandLine::Get(), TEXT("editortestdrop"))) { HideDialog(); DropOwn(); AssistDecide(All, true); }
+				else Save(0, false, [this, All]() { HideDialog(); AssistDecide(All, true); });
+			}
 			TestAt = FPlatformTime::Seconds() + 6;
 		}
 		else if (TestStep == 1 && bApplyTested && !bApplyShot) { bApplyShot = true; Shot(TEXT("assist_applied")); TestAt = FPlatformTime::Seconds() + 2; }   // (what to do now: Save)
 		else if (TestStep == 1 && bApplyTested)
 		{
 			const int32 Edited = Design.Trees.Num();
-			UE_LOG(LogTemp, Display, TEXT("editortest: applied: %s; %d tree edits read"), *Status, Edited);
+			UE_LOG(LogTemp, Display, TEXT("editortest: applied: %s; %d tree edits read; %d left, green speed %.1f, dirty %d"), *Status, Edited, AssistPending.Num(), Src.Stimp, bDirty ? 1 : 0);
 			Save(1);
 			TestStep = 4;
 			TestAt = FPlatformTime::Seconds() + 5;

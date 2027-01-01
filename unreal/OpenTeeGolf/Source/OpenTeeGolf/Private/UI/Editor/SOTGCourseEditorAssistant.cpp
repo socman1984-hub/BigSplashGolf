@@ -359,12 +359,37 @@ TSharedPtr<FSlateBrush> SOTGCourseEditor::AssistPhotoBrush(const FString& PhotoI
 	return B;
 }
 
+// (the course as it was last saved)
+void SOTGCourseEditor::DropOwn()
+{
+	Src = Saved;
+	Struct = StructSaved;
+	UndoStack.Reset();
+	ClearPick();
+	HoleI = FMath::Clamp(HoleI, 0, FMath::Max(0, Src.Holes.Num() - 1));
+	bDirty = false;
+	Changed();
+}
+
+void SOTGCourseEditor::WithOwnSaved(const FString& Do, TFunction<void()> Then)
+{
+	Settle();
+	if (!bDirty) { Then(); return; }
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	ShowDialog(TEXT("You have changes of your own"), TEXT("They aren't saved yet. What should happen to them?"), ChangeList(),
+		{ { FString::Printf(TEXT("Save mine and %s"), *Do), [Weak, Then]() { if (TSharedPtr<SOTGCourseEditor> S = Weak.Pin()) S->Save(0, false, Then); } },
+		{ FString::Printf(TEXT("Drop mine and %s"), *Do), [Weak, Then]() {
+			if (TSharedPtr<SOTGCourseEditor> S = Weak.Pin()) { S->DropOwn(); Then(); }
+		} }, { TEXT("Cancel"), nullptr } });
+}
+
 void SOTGCourseEditor::AssistDecide(const TArray<FString>& Ids, bool bApply)
 {
 	if (!Ids.Num()) return;
 	// (a yes to a building to model changes nothing on the course)
 	const bool bBuilds = !Ids.ContainsByPredicate([this](const FString& I) { return !AssistPending.ContainsByPredicate([&I](const FAssistItem& P) { return P.Id == I && P.Type == TEXT("build"); }); });
-	if (bApply && bDirty && !bBuilds) { Status = TEXT("Save your own changes first (or Undo them): applying these changes the saved course."); Changed(); return; }
+	if (bApply && !bBuilds) Settle();
+	if (bApply && bDirty && !bBuilds) { WithOwnSaved(TEXT("apply"), [this, Ids]() { AssistDecide(Ids, true); }); return; }
 	TArray<TSharedPtr<FJsonValue>> Answers;
 	for (const FString& I : Ids)
 	{
@@ -400,7 +425,8 @@ void SOTGCourseEditor::AssistUndo(const FString& SetId)
 {
 	const int32 At = AssistSets.IndexOfByPredicate([&](const FAssistSet& S) { return S.Id == SetId; });
 	if (!AssistSets.IsValidIndex(At) || !AssistSets[At].Undone.IsEmpty()) return;
-	if (bDirty) { Status = TEXT("Save your own changes first (or Undo them): taking these back changes the saved course."); Changed(); return; }
+	Settle();
+	if (bDirty) { WithOwnSaved(TEXT("go on"), [this, SetId]() { AssistUndo(SetId); }); return; }
 	// (newest first: taking one back takes back those made after it too)
 	int32 Later = 0;
 	for (int32 i = 0; i < At; i++) Later += AssistSets[i].Undone.IsEmpty() ? 1 : 0;
@@ -425,7 +451,8 @@ void SOTGCourseEditor::AssistUndo(const FString& SetId)
 
 void SOTGCourseEditor::AssistOne(const FString& SetId, int32 Index, bool bKeep)
 {
-	if (!bKeep && bDirty) { Status = TEXT("Save your own changes first (or Undo them): removing this changes the saved course."); Changed(); return; }
+	if (!bKeep) Settle();
+	if (!bKeep && bDirty) { WithOwnSaved(TEXT("remove this"), [this, SetId, Index]() { AssistOne(SetId, Index, false); }); return; }
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("set"), SetId);
 	if (Index == AssistLook) Body->SetStringField(TEXT("change"), TEXT("look"));

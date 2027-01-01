@@ -835,6 +835,7 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 	FOTGCourseSource& S = Ed->Src;
 	const EDrag Was = Drag;
 	Drag = EDrag::None;
+	if (!bMoved) Ed->Settle();   // (a tree or a shape's corner pressed on, and not moved)
 	if (Was == EDrag::Scribble)
 	{
 		const TArray<FVector2D> Stroke = Ed->DrawPts;

@@ -123,6 +123,7 @@ public:
 	// ---- changes (the canvas calls these)
 	void Change();                         // (before each: one undo step)
 	void Undo();
+	void Settle();                         // (marked as changed, but it's as it was saved: a click that moved nothing, all of it undone)
 	void Changed();                        // (after: the panels again)
 	void SetMode(EMode M, const FString& Kind = FString(), const FString& Key = FString());
 	void FinishDraw();
@@ -255,7 +256,11 @@ private:
 	void Rebuild();
 	// 0 (or 1) save and put it in the game - the quick update, then the full export by itself when the
 	// change needs it (PlanFull); 2 save and the full export; 3 as 0, then close
-	void Save(int32 Then, bool bAssistChecked = false);
+	void Save(int32 Then, bool bAssistChecked = false, TFunction<void()> After = nullptr);   // (After: once it's saved, instead of putting it in the game)
+	// The assistant's changes are made to the saved course: changes of the player's own not saved yet are asked about
+	// first (Do: "apply", as the button says it)
+	void DropOwn();
+	void WithOwnSaved(const FString& Do, TFunction<void()> Then);
 	TSharedRef<SWidget> AssistantPanel();
 	void AssistRead(const TSharedPtr<class FJsonObject>& O);
 	void AssistRefresh(TFunction<void()> Then = nullptr);
