@@ -103,6 +103,18 @@ struct FOTGPlacedLine
 // Something the ball can hit: its outline (course metres), how high over the lowest ground under it, and what
 struct FOTGPlacedSolid { TArray<FVector2D> Pts; double H = 0; bool bBuilding = false; };
 
+// The look of the sea cliffs, all of them or a stretch: the rock's colour as a photo shows it in the sun,
+// how its face is broken, how much grows on it, and whether sand or rock lies at its foot
+struct FOTGCoastLook
+{
+	FString Id;
+	double X = 0, Z = 0, Radius = 0;     // (course metres; Radius 0: the whole coast)
+	FString Rock;                        // ("#8a6a44"; empty: the game's own)
+	FString Face;                        // ("smooth" as the game has it, "layered", "blocky", "columns")
+	float Broken = 0.f, Plants = 0.f;    // (0-1)
+	bool bRockFoot = false;
+};
+
 struct OPENTEEGOLF_API FOTGStructures
 {
 	TArray<FOTGPlacedBuilding> Buildings;
@@ -110,8 +122,11 @@ struct OPENTEEGOLF_API FOTGStructures
 	// The course's own buildings (the map's) taken out: each by its middle, "x,z" to the metre - the key
 	// the course editor and the helper have for it (buildingtypes.js buildingKey)
 	TArray<FString> Gone;
+	// How the sea cliffs look, where the player's AI assistant matched them to photos of the real ones
+	// (lib/coursemcp.js, set_cliffs; drawn by OTGCoast.cpp). Later ones over earlier ones
+	TArray<FOTGCoastLook> Coast;
 
-	bool IsEmpty() const { return !Buildings.Num() && !Lines.Num() && !Gone.Num(); }
+	bool IsEmpty() const { return !Buildings.Num() && !Lines.Num() && !Gone.Num() && !Coast.Num(); }
 	static FString KeyOf(const TArray<FVector2D>& Pts);
 	bool IsGone(const FString& Key) const;               // (a metre either way is the same one)
 	void PutBack(const FString& Key);

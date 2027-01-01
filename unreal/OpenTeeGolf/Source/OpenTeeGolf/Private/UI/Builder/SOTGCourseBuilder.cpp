@@ -225,6 +225,7 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 	else if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), TestQuery, false) && !TestQuery.IsEmpty())
 	{
 		TestQuery.ReplaceInline(TEXT("+"), TEXT(" "));
+		bSurvey = FParse::Param(FCommandLine::Get(), TEXT("buildertestsurvey"));
 		bTestBuild = FParse::Param(FCommandLine::Get(), TEXT("buildertestbuild"));
 		TestStep = 1;
 		TestAt = FPlatformTime::Seconds() + 3;
@@ -581,7 +582,8 @@ void SOTGCourseBuilder::StartBuild()
 	const FOTGMapCourse& M = Courses[Picked];
 	const FString Name = NameDraft.TrimStartAndEnd();
 	const FString Area = bChoosing && bAreaChanged && Map->HasArea() ? Map->GetArea().Param() : FString();
-	H->Build(M.OsmType, M.OsmId, Name.IsEmpty() ? M.Name : Name, M.Location, Group, false, Area, bChoosing ? FCString::Atoi(*FarKm) : 0);
+	H->Build(M.OsmType, M.OsmId, Name.IsEmpty() ? M.Name : Name, M.Location, Group, false, Area, bChoosing ? FCString::Atoi(*FarKm) : 0, bSurvey);
+	bSurvey = false;
 	// (built as it was looked at: the card keeps what's mapped in the box)
 	bAreaChanged = false;
 	CloseArea();

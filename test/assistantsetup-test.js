@@ -67,6 +67,10 @@ try {
       for (let i = 0; i < 60; i++) { await wait(500); st = await s.status(); if (!st.job.busy) break; }
       check(!st.job.error && st.blender.addon && st.blender.online, `again: still ready (${Date.now() - t0} ms)`);
     } else { s.stop(); await wait(1700); check(!(await s.status()).job.busy, 'stopped waiting'); }
+    // (Start with Claude: Claude alone, Blender open or not)
+    fs.rmSync(path.join(now, F)); up = { claude: false, blender: true };
+    const c = make(); c.start('claude'); await wait(1200); st = await c.status();
+    check(st.claude.state === 'ready' && !st.job.busy && !st.job.error, 'Claude alone: connected, and Blender not waited for');
   }
 } finally { fs.rmSync(T, { recursive: true, force: true }); }
 process.exit(failed ? 1 : 0);

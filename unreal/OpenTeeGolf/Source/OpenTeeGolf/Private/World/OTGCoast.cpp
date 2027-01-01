@@ -4,6 +4,7 @@
 #include "Physics/OTGBallPhysics.h"
 #include "World/OTGCourseShared.h"
 #include "World/OTGScenery.h"
+#include "World/OTGStructures.h"
 
 // The ocean renderer continues past the rectangular limit of sea.glb.
 // There the export stops carving the bed and the survey can be within
@@ -63,6 +64,170 @@ namespace
 		double Ground = 0, Z = 0, Light = 0, Sand = 0;
 		bool Exposed = false;
 	};
+
+	// The cliffs' look at a spot (FOTGStructures::Coast), blended where one stretch meets the next
+	struct FCliff
+	{
+		FVector3f Rock = FVector3f(.176f, .139f, .106f);   // (the game's own: M_Coast's pale ledges)
+		float Layered = 0, Blocky = 0, Columns = 0, Plants = 0, RockFoot = 0;
+		float Broken() const { return Layered + Blocky + Columns; }
+	};
+	struct FCliffs
+	{
+		struct FOne { FCliff Look; FVector2D At; double Radius; };
+		TArray<FOne> All;
+		bool bBroken = false;
+
+		// Regional: what the material multiplies every coast by, taken out of a colour that was asked for
+		FCliffs(const FOTGStructures& S, FVector2D Origin, FLinearColor Regional)
+		{
+			// (a photo's colour is the rock in the sun: about this much of it is the rock's own)
+			constexpr float Own = .36f;
+			for (const FOTGCoastLook& C : S.Coast)
+			{
+				FOne& O = All.AddDefaulted_GetRef();
+				O.At = FVector2D(C.X - Origin.X, Origin.Y - C.Z);
+				O.Radius = C.Radius;
+				if (!C.Rock.IsEmpty())
+				{
+					// (and a photo's colours are stronger than the thing itself)
+					FLinearColor L = FLinearColor(FColor::FromHex(C.Rock.Mid(1)));
+					L = L.Desaturate(.12f);
+					O.Look.Rock = FVector3f(L.R / FMath::Max(.05f, Regional.R), L.G / FMath::Max(.05f, Regional.G), L.B / FMath::Max(.05f, Regional.B)) * Own;
+				}
+				(C.Face == TEXT("layered") ? O.Look.Layered : C.Face == TEXT("columns") ? O.Look.Columns : O.Look.Blocky) = C.Face == TEXT("smooth") ? 0.f : C.Broken;
+				O.Look.Plants = C.Plants;
+				O.Look.RockFoot = C.bRockFoot;
+				bBroken |= O.Look.Broken() > 0.f;
+			}
+		}
+		FCliff At(FVector2D P) const
+		{
+			FCliff L;
+			for (const FOne& O : All)
+			{
+				const float W = O.Radius > 0 ? 1.f - FMath::SmoothStep(.7f, 1.f, float((P - O.At).Size() / O.Radius)) : 1.f;
+				if (W <= 0) continue;
+				L.Rock = FMath::Lerp(L.Rock, O.Look.Rock, W);
+				L.Layered = FMath::Lerp(L.Layered, O.Look.Layered, W); L.Blocky = FMath::Lerp(L.Blocky, O.Look.Blocky, W); L.Columns = FMath::Lerp(L.Columns, O.Look.Columns, W);
+				L.Plants = FMath::Lerp(L.Plants, O.Look.Plants, W); L.RockFoot = FMath::Lerp(L.RockFoot, O.Look.RockFoot, W);
+			}
+			return L;
+		}
+	};
+
+	float Hash(int32 X, int32 Y, int32 Z)
+	{
+		uint32 H = uint32(X) * 73856093u ^ uint32(Y) * 19349663u ^ uint32(Z) * 83492791u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		return float((H ^ (H >> 16)) & 0xffff) / 65535.f;
+	}
+	// The block a spot is in: how far out it stands (0-1), less near the joint with the next
+	float Block(const FVector& P, bool bFlat)
+	{
+		const FIntVector C(FMath::FloorToInt32(P.X), FMath::FloorToInt32(P.Y), bFlat ? 0 : FMath::FloorToInt32(P.Z));
+		double A = 1.e9, B = 1.e9;
+		FIntVector Of = C;
+		for (int32 K = bFlat ? 0 : -1; K <= (bFlat ? 0 : 1); ++K)
+			for (int32 J = -1; J <= 1; ++J)
+				for (int32 I = -1; I <= 1; ++I)
+				{
+					const FIntVector N(C.X + I, C.Y + J, C.Z + K);
+					const FVector Q(N.X + Hash(N.X, N.Y, N.Z), N.Y + Hash(N.Y, N.Z, N.X + 7), bFlat ? P.Z : N.Z + Hash(N.Z, N.X, N.Y + 19));
+					const double D = (Q - P).Size();
+					if (D < A) { B = A; A = D; Of = N; } else B = FMath::Min(B, D);
+				}
+		return Hash(Of.X + 31, Of.Y, Of.Z) * .72f + .28f * float(FMath::SmoothStep(.02, .22, B - A));
+	}
+	// How far the rock stands out of the plain slope, metres (never in: the turf is under it)
+	double Relief(const FVector& P, const FCliff& L)
+	{
+		const double Fine = FMath::PerlinNoise3D(P / 1.7) * .5 + .5, Wide = FMath::PerlinNoise3D(P / 7.3) * .5 + .5;
+		double Out = 0;
+		if (L.Blocky > 0) Out += L.Blocky * (1.15 * Block(P / FVector(2.9, 2.9, 2.1), false) + .42 * Block(P / 1.15, false));
+		if (L.Columns > 0)
+		{
+			// (each broken off at its own heights)
+			const FVector Q(P.X / 1.75, P.Y / 1.75, 0);
+			const float Step = Hash(FMath::FloorToInt32(Q.X * .8), FMath::FloorToInt32(Q.Y * .8), FMath::FloorToInt32((P.Z + 3. * Wide) / 5.2));
+			Out += L.Columns * (1.7 * Block(FVector(P.X / 4.8 + 9., P.Y / 4.8, 0), true) + .8 * Block(Q, true) + .5 * Step);
+		}
+		if (L.Layered > 0)
+		{
+			const double Bed = (P.Z + .15 * P.X - .08 * P.Y + 1.5 * Wide) / 1.05;
+			const int32 N = FMath::FloorToInt32(Bed);
+			const double Edge = FMath::SmoothStep(0., .16, Bed - N) * (1. - FMath::SmoothStep(.86, 1., Bed - N));
+			Out += L.Layered * (Edge * (.25 + 1.1 * Hash(N, 3, 11)) + .35 * Block(P / FVector(2.6, 2.6, 1.05), false));
+		}
+		return Out + L.Broken() * (.32 * Fine + .75 * Wide);
+	}
+
+	// The height grid has one point a metre across but none down a face: a cliff 20 m high was a few long
+	// triangles. Its long edges are split until they're short, then the rock pushed out of the slope.
+	// An edge is split by its own two ends alone, so the sections either side of a seam still meet
+	struct FRockVertex
+	{
+		FVector P, N;             // (metres, z up from still water)
+		FVector4f Mask;           // (light, sand, height, how broken)
+		FCliff Look;
+		float Loose = 0;          // (how much of the relief it takes: none in sand, at the rim or on the flat)
+	};
+	void BreakFace(TArray<FRockVertex>& V, TArray<int32>& Tris, double Longest)
+	{
+		for (int32 Pass = 0; Pass < 6; ++Pass)
+		{
+			TMap<uint64, int32> Mid;
+			TArray<int32> Out;
+			Out.Reserve(Tris.Num() * 2);
+			auto Split = [&](int32 A, int32 B) {
+				if (A > B) Swap(A, B);
+				const uint64 Key = uint64(A) << 32 | uint32(B);
+				if (const int32* Had = Mid.Find(Key)) return *Had;
+				int32 M = INDEX_NONE;
+				if (FMath::Max(V[A].Loose, V[B].Loose) > .03f && FVector::DistSquared(V[A].P, V[B].P) > Longest * Longest)
+				{
+					FRockVertex X;
+					const FRockVertex& S = V[A]; const FRockVertex& T = V[B];
+					X.P = (S.P + T.P) * .5; X.N = (S.N + T.N).GetSafeNormal(); X.Mask = (S.Mask + T.Mask) * .5f; X.Loose = (S.Loose + T.Loose) * .5f;
+					X.Look.Rock = (S.Look.Rock + T.Look.Rock) * .5f;
+					X.Look.Layered = (S.Look.Layered + T.Look.Layered) * .5f; X.Look.Blocky = (S.Look.Blocky + T.Look.Blocky) * .5f; X.Look.Columns = (S.Look.Columns + T.Look.Columns) * .5f;
+					X.Look.Plants = (S.Look.Plants + T.Look.Plants) * .5f;
+					M = V.Add(X);
+				}
+				Mid.Add(Key, M);
+				return M;
+			};
+			for (int32 T = 0; T < Tris.Num(); T += 3)
+			{
+				int32 C[3] = { Tris[T], Tris[T+1], Tris[T+2] }, M[3];
+				int32 N = 0;
+				for (int32 E = 0; E < 3; ++E) { M[E] = Split(C[E], C[(E+1)%3]); N += M[E] != INDEX_NONE; }
+				if (N == 0) Out.Append({ C[0], C[1], C[2] });
+				else if (N == 3) Out.Append({ C[0], M[0], M[2], M[0], C[1], M[1], M[2], M[1], C[2], M[0], M[1], M[2] });
+				else
+				{
+					// (turned so the first edge is a split one, and with two the last isn't)
+					int32 R = 0;
+					while (M[R] == INDEX_NONE || (N == 2 && M[(R+1)%3] == INDEX_NONE)) ++R;
+					const int32 A = C[R], B = C[(R+1)%3], D = C[(R+2)%3], AB = M[R], BD = M[(R+1)%3];
+					if (N == 1) Out.Append({ A, AB, D, AB, B, D });
+					else Out.Append({ AB, B, BD, A, AB, BD, A, BD, D });
+				}
+			}
+			const bool bDone = Out.Num() == Tris.Num();
+			Tris = MoveTemp(Out);
+			if (bDone) break;
+		}
+		for (FRockVertex& X : V)
+		{
+			if (X.Loose <= 0) continue;
+			const FVector Dir = (FVector(X.N.X, X.N.Y, 0).GetSafeNormal() + FVector(0, 0, .12)) * X.Loose;
+			const double Out = Relief(X.P, X.Look);
+			X.P += Dir * Out;
+			const float B = X.Look.Broken();
+			X.Mask.X = FMath::Lerp(X.Mask.X, float(FMath::SmoothStep(.25, 2.5, Out / FMath::Max(.15f, B))), FMath::Min(1.f, X.Loose * 1.5f));
+		}
+	}
 
 	// The wave front runs along the intersection of the finished beach
 	// and still water, including the boulders projecting into the sea.
@@ -147,10 +312,13 @@ bool FOTGCourseWater::BuildCoast(const FSeaGrid& Grid, double Level)
 {
 	UMaterialInterface* Material = Load<UMaterialInterface>(TEXT("M_Coast"));
 	if (!Material) return false;
-	if (const auto* Site=FOTGScenery::For(Course)) Material=Site->RegionalStone(Material);
+	if (const auto* Region=FOTGScenery::For(Course)) Material=Region->RegionalStone(Material);
 
 	const auto& Data = *Course->Data;
 	const double Step = Data.MetresPerSample, SeaM = Level * .01;
+	const auto* Site = FOTGScenery::For(Course);
+	const FCliffs Cliffs(Data.Structures, FVector2D(Data.HeightX0, Data.HeightZ1), Site ? Site->Profile().Rock : FLinearColor::White);
+	Course->Turf.CliffShrubs.Reset();
 	const FVector2D Min = Grid.C - Grid.Half;
 	const int32 Size = Grid.Size;
 	auto DistanceM = [&](FVector2D P)
@@ -249,7 +417,7 @@ bool FOTGCourseWater::BuildCoast(const FSeaGrid& Grid, double Level)
 			V.Z = FMath::Min(V.Z, H + .025 + 1.8*FMath::Max(0., LocalRise-.26));
 		if (V.Z < -1.2) return V;
 		V.Light = .32 + .55*Block;
-		V.Sand = (1.-Rock) * (1.-FMath::SmoothStep(1.4,2.4,H));
+		V.Sand = (1.-Rock) * (1.-FMath::SmoothStep(1.4,2.4,H)) * (1. - (Cliffs.All.Num() ? Cliffs.At(P).RockFoot : 0.));
 		V.Exposed = V.Z > H;
 		return V;
 	};
@@ -373,9 +541,50 @@ bool FOTGCourseWater::BuildCoast(const FSeaGrid& Grid, double Level)
 					G.Indices.Append({A,C,B, B,C,D});
 				}
 			if (G.Indices.IsEmpty()) continue;
-			Course->Parts.Add(MeshFromGlb(Course,G,Data.LevelOrigin,0,true,Material));
+			TArray<FVector4f> Extra;
+			if (!Cliffs.bBroken)
+				for (const FVector3f& P : G.Positions) { const FCliff L = Cliffs.At(FVector2D(P.X, P.Z)); Extra.Add(FVector4f(L.Rock, L.Plants)); }
+			TArray<FRockVertex> Rock;
+			if (Cliffs.All.Num())
+			{
+				Rock.SetNum(G.Positions.Num());
+				for (int32 I=0; I<Rock.Num(); ++I)
+				{
+					FRockVertex& V = Rock[I];
+					const FVector3f& P = G.Positions[I], &Up = G.Normals[I];
+					const FLinearColor C(G.Colors[I].R, G.Colors[I].G, G.Colors[I].B);
+					V.P = FVector(P.X, P.Z, P.Y - SeaM); V.N = FVector(Up.X, Up.Z, Up.Y);
+					V.Look = Cliffs.At(FVector2D(P.X, P.Z));
+					V.Mask = FVector4f(C.R, C.G, C.B, FMath::Min(1.f, V.Look.Broken()));
+					const FCoastPoint& Under = Points[FMath::RoundToInt(P.Z/Step-Y+Pad)*Stride + FMath::RoundToInt(P.X/Step-X)+Pad];
+					V.Loose = Under.Exposed && V.Look.Broken() > 0 ? float((1.-FMath::SmoothStep(.55, .87, V.N.Z)) * (1.-Under.Sand)) : 0.f;
+					// Shrubs keep to the gentler ledges above the spray, in patches
+					if (Under.Exposed && V.Look.Plants > 0 && Under.Ground > 3.5 && V.N.Z > .38 && P.X >= X*Step && P.Z >= Y*Step && P.X < (X+W)*Step && P.Z < (Y+H)*Step)
+					{
+						const double Patch = FMath::PerlinNoise2D(FVector2D(P.X, P.Z) / 9.) * .5 + .5;
+						if (Hash(FMath::RoundToInt32(P.X*10), FMath::RoundToInt32(P.Z*10), 5) < V.Look.Plants * .16 * FMath::SmoothStep(.35, .65, Patch))
+							Course->Turf.CliffShrubs.Emplace(P.X*100., P.Z*100., .38 + .4*Hash(FMath::RoundToInt32(P.X*10), 9, FMath::RoundToInt32(P.Z*10)));
+					}
+				}
+			}
+			if (Cliffs.bBroken)
+			{
+				BreakFace(Rock, G.Indices, .8);
+				G.Positions.Reset(); G.Normals.Reset(); G.Colors.Reset();
+				for (const FRockVertex& V : Rock)
+				{
+					G.Positions.Emplace(V.P.X, V.P.Z + SeaM, V.P.Y);
+					G.Normals.Emplace(V.N.X, V.N.Z, V.N.Y);
+					G.Colors.Emplace(V.Mask.X, V.Mask.Y, V.Mask.Z, V.Mask.W);
+					Extra.Add(FVector4f(V.Look.Rock, V.Look.Plants));
+				}
+			}
+			else for (auto& C : G.Colors) C.A = 0.f;
+			Course->Parts.Add(MeshFromGlb(Course,G,Data.LevelOrigin,0,true,Material,false,false,&Extra));
 			Triangles += G.Indices.Num()/3;
 		}
-	UE_LOG(LogTemp, Display, TEXT("Sea: coastal rock and sand, %d triangles, surf %d"), Triangles, SurfTriangles);
+	// (the bushes were planted before the sea was made)
+	if (Course->Turf.CliffShrubs.Num()) Course->Trees.BuildBushes();
+	UE_LOG(LogTemp, Display, TEXT("Sea: coastal rock and sand, %d triangles, surf %d, %d looks, %d shrubs"), Triangles, SurfTriangles, Cliffs.All.Num(), Course->Turf.CliffShrubs.Num());
 	return Triangles > 0;
 }

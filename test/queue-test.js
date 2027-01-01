@@ -28,6 +28,7 @@ ok('a build moves forward only, whatever order its steps come in');
 const seen = [], look = () => seen.push(queueState().items.at(-1));
 initQueue(path.join(dir, 'queue.json'), {
   exportBusy: () => false, cancelExport() {},
+  async build(args) { await wait(); return { courseId: `built${args.osmId}` }; },
   async update(id, log) { for (const step of ['features', 'elevation', 'imagery', 'roads']) { log(`${step}…`, { step }); look(); await wait(); } return { courseId: id }; },
   async exportCourse(id, on) { for (const frac of [0.1, 0.5, 0.9]) { on({ frac, msg: `Exporting ${frac}` }); look(); await wait(); } },
 });
@@ -56,5 +57,12 @@ await wait(1);
 assert.ok(queueState().items.at(-1).whole < 0.6);
 for (let i = 0; i < 100 && queueState().items.at(-1).state !== 'done'; i++) await wait(5);
 ok('an export alone starts from nothing');
+
+// Claude wanted to look at it once it's built: kept with the build to the end, and only when it was asked for
+addToQueue({ kind: 'build', name: 'C', args: { osmId: 7 }, survey: true });
+addToQueue({ kind: 'build', name: 'D', args: { osmId: 8 }, survey: 'yes' });
+for (let i = 0; i < 200 && queueState().items.some((x) => x.state === 'waiting' || x.state === 'run'); i++) await wait(5);
+assert.deepEqual(queueState().items.slice(-2).map((x) => [x.name, x.state, x.survey]), [['C', 'done', true], ['D', 'done', undefined]]);
+ok('a build remembers that Claude was wanted');
 await wait(600);   // (its file is written half a second later)
 fs.rmSync(dir, { recursive: true, force: true });

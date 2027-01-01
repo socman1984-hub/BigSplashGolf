@@ -413,6 +413,30 @@ fs.writeFileSync(sfile, '{ half');
 assert.match(await gtool('edit_course', { course: ID, note: 'x', changes: [{ type: 'place_model', model: 'mod:Village/arch', x: 0, z: 0 }] }), /failed/);
 assert.equal(fs.readFileSync(sfile, 'utf8'), '{ half');
 
+// ---- the sea cliffs' look: refused without a sea, a stretch over the whole coast, taken back as it was
+fs.writeFileSync(sfile, JSON.stringify({ version: 1, buildings: [], lines: [] }));
+const cliffs = (o) => gtool('edit_course', { course: ID, note: 'cliffs', changes: [{ type: 'set_cliffs', x: 10, z: 20, ...o }] });
+assert.match(await cliffs({ whole_coast: true }), /no sea/);
+fs.writeFileSync(path.join(gameDir, ID, 'sea.glb'), 'x');
+assert.match(JSON.parse(await gtool('get_course', { course: ID })).sea_cliffs, /pale/);
+for (const [o, why] of [[{ whole_coast: true, rock_color: 'brown' }, /rrggbb/], [{}, /radius_m/], [{ whole_coast: true, face: 'wavy' }, /face must be/], [{ whole_coast: true, plants: 3 }, /plants must be 0 to 1/]]) assert.match(await cliffs(o), why);
+await cliffs({ radius_m: 100, face: 'columns', broken: 0.8 });
+assert.match(await cliffs({ whole_coast: true, rock_color: '#8A6A44', face: 'blocky', plants: 0.3, foot: 'rock' }), /all the sea cliffs: brown rock, broken into blocks, some plants, rock at the foot/);
+assert.deepEqual(put().coast.map((q) => [q.radius, q.face, q.broken, q.foot]), [[undefined, 'blocky', 0.5, 'rock'], [100, 'columns', 0.8, 'sand']], 'the whole coast first');
+assert.match(await cliffs({ whole_coast: true, rock_color: '#8a6a44', face: 'blocky', plants: 0.3, foot: 'rock' }), /already/);
+await cliffs({ whole_coast: true, rock_color: '#333333' });
+assert.equal(put().coast.length, 2);
+await gtool('undo_changes', { course: ID });
+assert.equal(put().coast[0].rock, '#8a6a44', 'the look before it is back');
+await gtool('undo_changes', { course: ID });
+await gtool('undo_changes', { course: ID });
+assert.equal(put().coast, undefined);
+await gtool('edit_course', { course: ID, note: 'ask', mode: 'suggest', changes: [{ type: 'set_cliffs', x: 10, z: 20, whole_coast: true, rock_color: '#8a6a44' }] });
+assert.equal(put().coast, undefined);
+gm.editors.decide(ID, [{ id: gm.editors.state(ID).pending.at(-1).id, do: 'apply' }]);
+assert.equal(put().coast[0].rock, '#8a6a44');
+fs.rmSync(path.join(gameDir, ID, 'sea.glb'));
+
 // ---- where something will go, marked for the player to check on the game's little map
 assert.match(await gtool('mark_spot', { course: ID, what: 'Red barn', x: 1e6, z: 0, width_m: 12, depth_m: 8, facing_deg: 0 }), /off the course/);
 assert.match(await gtool('mark_spot', { course: ID, what: 'Red barn', width_m: 12, depth_m: 8, facing_deg: 0 }), /needs x and z/);

@@ -68,6 +68,9 @@ private:
 	void CloseArea();
 	bool bChoosing = false;
 	SOTGWorldMap::FArea OwnArea;   // (the course's own, as the helper first gave it)
+	bool bSurvey = false;          // (Claude to compare the course with photos once it's built: offered when it's done)
+	TMap<FString, TSharedPtr<class SOTGClaudeStart>> Starts;   // (by course: kept as the page is made again)
+	void ClaudeLine(const TSharedRef<SVerticalBox>& Into, const FString& CourseId, const FString& Name);
 	bool bAreaChanged = false;     // (the player moved or resized the box)
 	FString FarKm = TEXT("40");    // (km the distant land reaches: 10, 20, 40)
 	FString LayerBefore;

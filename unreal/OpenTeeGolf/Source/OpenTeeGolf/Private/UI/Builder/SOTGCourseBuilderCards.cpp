@@ -5,6 +5,8 @@
 #include "App/OTGAddOns.h"
 
 #include "UI/OTGUi.h"
+#include "UI/SOTGClaudeStart.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "UI/Menus/OTGMenuTheme.h"
 #include "Course/OTGTextures.h"
 #include "Course/OTGCourseSubsystem.h"
@@ -120,12 +122,30 @@ TSharedRef<SWidget> SOTGCourseBuilder::JobCard()
 		if (J.IsWaiting() || bFailed) Add(TEXT("Remove"), [this, QId]() { if (UOTGHelperSubsystem* H2 = Helper()) H2->Remove(QId); Rebuild(); });
 		if (bRun) Add(J.Kind == TEXT("export") ? TEXT("Stop") : TEXT("Stop after this step"), [this, QId]() { if (UOTGHelperSubsystem* H2 = Helper()) H2->Remove(QId); Rebuild(); });
 		R->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[B];
+		// (asked for when it was built: Claude to compare it with photos, now it's here. The course picked has
+		// it on its own card, above this one)
+		if (bDone && J.bSurvey && !CourseId.IsEmpty() && !(Courses.IsValidIndex(Picked) && Courses[Picked].BuiltId == CourseId))
+		{
+			if (J.bNeedsReview) R->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(400)
+				.Text(FText::FromString(TEXT("Look over its holes and save it first. Then start Claude from the course editor's AI assistant tab.")))];
+			else ClaudeLine(R, CourseId, J.Name);
+		}
 		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[R];
 	}
 	if (Active)
 		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text(FText::FromString(TEXT("Go and play meanwhile: they carry on in the background (two built at a time, one got ready for the game at a time), you're told in the round when one is ready, and what's left carries on next time if you close the game.")))];
 	return Box(V, FMargin(12, 10), Solid);
+}
+
+// "Start with Claude" for a course whose build had the box ticked
+void SOTGCourseBuilder::ClaudeLine(const TSharedRef<SVerticalBox>& Into, const FString& CourseId, const FString& Name)
+{
+	TSharedPtr<SOTGClaudeStart>& S = Starts.FindOrAdd(CourseId);
+	if (!S.IsValid()) S = SNew(SOTGClaudeStart).Course(Name).Width(390.f);
+	Into->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Ink).WrapTextAt(400)
+		.Text(FText::FromString(TEXT("You asked for Claude to compare it with photos of the real course.")))];
+	Into->AddSlot().AutoHeight()[S.ToSharedRef()];
 }
 
 TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
@@ -160,6 +180,8 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Btns];
 		if (B && B->bInGame) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text_Lambda([]() { return FText::FromString(otg::addons::On(TEXT("editor")) ? TEXT("To change it, pick it on the Play page and choose Edit this course.") : TEXT("To change it, turn on Course editing on the Add-ons page.")); })];
+		if (B && B->bInGame && !bBusy && H && H->GetQueue().ContainsByPredicate([&](const FOTGHelperJob& X) { return X.bSurvey && X.State == TEXT("done") && X.CourseId == Id; }))
+			ClaudeLine(V, Id, M.Name);
 		// (somebody's version says it on its own card)
 		if (Queued && !(bOnlyTheirs && SharedCount(M))) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text_Lambda([QId = Queued->QueueId]() {
 			const UOTGHelperSubsystem* H2 = HelperSub();
@@ -303,6 +325,18 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 			Picks->AddSlot()[Button(Suggestion, [this, Suggestion]() { if (NameBox.IsValid()) NameBox->SetText(FText::FromString(Suggestion)); NameDraft = Suggestion; bNameBad = NameBad(&NameOwner); }, 12)];
 		Offer->AddSlot().AutoHeight()[Picks];
 		V->AddSlot().AutoHeight()[Offer];
+		// (only kept with the build: when it's done the page offers Start with Claude)
+		if (!bBusy)
+		{
+			V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
+			[
+				SNew(SCheckBox).IsChecked_Lambda([this]() { return bSurvey ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState S) { bSurvey = S == ECheckBoxState::Checked; })
+				[SNew(SBox).Padding(FMargin(8, 0, 0, 0))[Text(TEXT("Have Claude compare it with photos"), 13)]]
+			];
+			V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
+				.Text(FText::FromString(TEXT("Needs the Claude app and your own Claude plan. When the course is ready you get a button that opens Claude with the request typed in. It looks for photos of the real course, then lists the trees, buildings and cliffs it would change. Nothing changes until you say yes.")))];
+		}
 		// (Build opens the box to choose what's built; there, it builds)
 		TSharedRef<SHorizontalBox> Go = SNew(SHorizontalBox);
 		if (bBusy) Go->AddSlot().FillWidth(1)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text_Lambda([QId = Queued->QueueId]() {

@@ -8,6 +8,7 @@
 // taken back the editor loads the source again (ReloadSource), and neither is done over changes not
 // saved. Save won't write over changes the assistant made after the editor opened the course.
 
+#include "UI/SOTGClaudeStart.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "UI/Editor/SOTGSpotMap.h"
 
@@ -81,6 +82,8 @@ namespace
 		double X = 0, Z = 0;
 		if (O->TryGetNumberField(TEXT("x"), X) && O->TryGetNumberField(TEXT("z"), Z)) { I.bAt = true; I.P = FVector2D(X, Z); }
 		O->TryGetNumberField(TEXT("r"), I.R);
+		O->TryGetStringArrayField(TEXT("photos"), I.Photos);
+		O->TryGetStringField(TEXT("sure"), I.Sure);
 		FString When;
 		I.bKept = O->TryGetStringField(TEXT("kept"), When);
 		I.bRemoved = O->TryGetStringField(TEXT("removed"), When);
@@ -152,6 +155,41 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			Stamp += S.Id + (S.Undone.IsEmpty() ? TEXT("+") : TEXT("-")) + (Out ? FString::Printf(TEXT("%d "), Out) : FString(TEXT(" ")));
 			AssistSets.Add(MoveTemp(S));
 		}
+	// (the survey, and the photos the findings name)
+	AssistSurvey = FAssistSurvey();
+	const TSharedPtr<FJsonObject>* Sv = nullptr;
+	if (O->TryGetObjectField(TEXT("survey"), Sv))
+	{
+		(*Sv)->TryGetStringField(TEXT("state"), AssistSurvey.State);
+		(*Sv)->TryGetStringField(TEXT("next"), AssistSurvey.Next);
+		(*Sv)->TryGetNumberField(TEXT("done"), AssistSurvey.Done);
+		(*Sv)->TryGetNumberField(TEXT("of"), AssistSurvey.Of);
+		auto Each = [Sv](const TCHAR* Field, TFunctionRef<void(const TSharedPtr<FJsonObject>&)> Do) {
+			const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+			if ((*Sv)->TryGetArrayField(Field, A))
+				for (const TSharedPtr<FJsonValue>& V : *A) if (V.IsValid() && V->Type == EJson::Object) Do(V->AsObject());
+		};
+		Each(TEXT("areas"), [this](const TSharedPtr<FJsonObject>& A) { FString N, S; A->TryGetStringField(TEXT("area"), N); A->TryGetStringField(TEXT("summary"), S); AssistSurvey.Areas.Emplace(N, S); if (!A->HasField(TEXT("photos"))) AssistSurvey.NoPhoto.Add(N.StartsWith(TEXT("the grounds")) ? FString(TEXT("the grounds")) : N); });
+		Each(TEXT("builds"), [this](const TSharedPtr<FJsonObject>& A) { FString N; if (A->TryGetStringField(TEXT("what"), N)) AssistSurvey.Builds.Add(N); });
+		Each(TEXT("notes"), [this](const TSharedPtr<FJsonObject>& A) {
+			FAssistItem I = AssistReadItem(A);
+			FString Area;
+			if (A->TryGetStringField(TEXT("area"), Area) && Area.IsNumeric()) I.Text = FString::Printf(TEXT("Hole %s: %s"), *Area, *I.Text);
+			AssistSurvey.Notes.Add(I);
+		});
+		Sig += FString::Printf(TEXT("survey %s %d/%d %d %d "), *AssistSurvey.State, AssistSurvey.Done, AssistSurvey.Of, AssistSurvey.Notes.Num(), AssistSurvey.Builds.Num());
+	}
+	AssistPhotos.Reset();
+	const TSharedPtr<FJsonObject>* Ph = nullptr;
+	if (O->TryGetObjectField(TEXT("photos"), Ph))
+		for (const auto& KV : (*Ph)->Values)
+		{
+			const TSharedPtr<FJsonObject> P = KV.Value.IsValid() && KV.Value->Type == EJson::Object ? KV.Value->AsObject() : nullptr;
+			if (!P.IsValid()) continue;
+			FAssistPhoto& A = AssistPhotos.Add(FString(*KV.Key));
+			P->TryGetStringField(TEXT("file"), A.File); P->TryGetStringField(TEXT("caption"), A.Caption); P->TryGetStringField(TEXT("page"), A.Page);
+			P->TryGetNumberField(TEXT("w"), A.W); P->TryGetNumberField(TEXT("h"), A.H);
+		}
 	WishCount = 0;
 	WishParts.Reset();
 	const TSharedPtr<FJsonObject>* Wl = nullptr;
@@ -169,6 +207,8 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			}
 	// (-editortestassistopen: the newest change set's list open, to see its changes)
 	if (AssistSets.Num() && !AssistOpen.Num() && AssistSets[0].Archived.IsEmpty() && FParse::Param(FCommandLine::Get(), TEXT("editortestassistopen"))) AssistOpen.Add(AssistSets[0].Id);
+	// (-editortestassistshow=N: the Nth change waiting shown, with its photos)
+	if (int32 Nth = 0; AssistPicked.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("editortestassistshow="), Nth) && AssistPending.IsValidIndex(Nth)) AssistPicked = AssistPending[Nth].Id;
 	AssistStamp = Stamp;
 	Sig += TEXT("| ") + Stamp;
 	// (and what changes the list but not the course: a change kept, a set archived, the wish list -
@@ -287,10 +327,32 @@ void SOTGCourseEditor::ReloadSource(const FString& Say, TFunction<void()> Then)
 	});
 }
 
+// A photo a finding names, read from the course's source folder the first time it's shown (null: not there)
+TSharedPtr<FSlateBrush> SOTGCourseEditor::AssistPhotoBrush(const FString& PhotoId)
+{
+	if (const TSharedPtr<FSlateBrush>* Had = AssistPhotoBrushes.Find(PhotoId)) return *Had;
+	const FAssistPhoto* A = AssistPhotos.Find(PhotoId);
+	UOTGHelperSubsystem* H = Helper();
+	if (!A || !H || A->File.IsEmpty() || A->File != FPaths::GetCleanFilename(A->File)) return nullptr;
+	TSharedPtr<FSlateBrush> B;
+	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(H->SourcesDir(), Id, Id + TEXT(".sat"), TEXT("refs"), A->File), otg::ETexKind::Photo, 1024, GetTransientPackage()))
+	{
+		AssistPhotoTex.Emplace(T);
+		B = MakeShared<FSlateBrush>();
+		B->SetResourceObject(T);
+		B->ImageSize = FVector2D(T->GetSizeX(), T->GetSizeY());
+		B->DrawAs = ESlateBrushDrawType::Image;
+	}
+	AssistPhotoBrushes.Add(PhotoId, B);
+	return B;
+}
+
 void SOTGCourseEditor::AssistDecide(const TArray<FString>& Ids, bool bApply)
 {
 	if (!Ids.Num()) return;
-	if (bApply && bDirty) { Status = TEXT("Save your own changes first (or Undo them): applying these changes the saved course."); Changed(); return; }
+	// (a yes to a building to model changes nothing on the course)
+	const bool bBuilds = !Ids.ContainsByPredicate([this](const FString& I) { return !AssistPending.ContainsByPredicate([&I](const FAssistItem& P) { return P.Id == I && P.Type == TEXT("build"); }); });
+	if (bApply && bDirty && !bBuilds) { Status = TEXT("Save your own changes first (or Undo them): applying these changes the saved course."); Changed(); return; }
 	TArray<TSharedPtr<FJsonValue>> Answers;
 	for (const FString& I : Ids)
 	{
@@ -305,9 +367,9 @@ void SOTGCourseEditor::AssistDecide(const TArray<FString>& Ids, bool bApply)
 	AssistPost(TEXT("decide"), Body, [Weak, bApply](TSharedPtr<FJsonObject> O) {
 		TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
 		if (!Self.IsValid()) return;
-		int32 Applied = 0;
+		int32 Applied = 0, Agreed = 0;
 		const TArray<TSharedPtr<FJsonValue>>* Left = nullptr;
-		if (O.IsValid()) { O->TryGetNumberField(TEXT("applied"), Applied); O->TryGetArrayField(TEXT("left"), Left); }
+		if (O.IsValid()) { O->TryGetNumberField(TEXT("applied"), Applied); O->TryGetNumberField(TEXT("agreed"), Agreed); O->TryGetArrayField(TEXT("left"), Left); }
 		const int32 NLeft = Left ? Left->Num() : 0;
 		if (bApply && Applied > 0)
 		{
@@ -315,7 +377,7 @@ void SOTGCourseEditor::AssistDecide(const TArray<FString>& Ids, bool bApply)
 				NLeft ? *FString::Printf(TEXT(" (%d no longer fit the course)"), NLeft) : TEXT(""), Applied == 1 ? TEXT("it") : TEXT("them")));
 			return;
 		}
-		Self->Status = bApply ? TEXT("Nothing applied: they no longer fit the course.") : TEXT("Skipped.");
+		Self->Status = Agreed > 0 ? TEXT("Noted. Ask your assistant to build it: it can see you said yes.") : bApply ? TEXT("Nothing applied: they no longer fit the course.") : TEXT("Skipped.");
 		Self->Changed();
 		Self->AssistRefresh();
 	});
@@ -425,10 +487,16 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 	// (SetId and Index: a change made, which the player can keep or remove; empty: waiting, or nothing to decide)
 	auto ItemRow = [this, &Wrap](const FAssistItem& I, const FString& Key, const FLinearColor& Dot, bool bWaiting, const FString& SetId = FString(), int32 Index = 0) -> TSharedRef<SWidget> {
 		const bool bDecide = !SetId.IsEmpty(), bOut = I.bRemoved;
-		const float W = bWaiting ? 210.f : 310.f;
+		const float W = bWaiting ? 190.f : 310.f;
 		TSharedRef<SVerticalBox> Words = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Wrap((bOut ? TEXT("Removed: ") : TEXT("")) + AssistCapital(I.Text), 12, bOut ? FSlateColor(Soft) : AssistPicked == Key ? FSlateColor(Gold) : FSlateColor(Ink), false, W)];
 		if (!I.Why.IsEmpty()) Words->AddSlot().AutoHeight()[Wrap(I.Why, 11, FSlateColor(Soft), false, W)];
+		if (!I.Sure.IsEmpty() || I.Photos.Contains(TEXT("aerial")))
+		{
+			const FString How = I.Sure == TEXT("high") ? TEXT("Sure of it") : I.Sure == TEXT("medium") ? TEXT("Fairly sure") : I.Sure == TEXT("low") ? TEXT("Not sure") : TEXT("");
+			const FString From = I.Photos.Contains(TEXT("aerial")) ? TEXT("seen in the aerial photo") : TEXT("");
+			Words->AddSlot().AutoHeight()[Wrap(AssistCapital(How + (!How.IsEmpty() && !From.IsEmpty() ? TEXT(", ") : TEXT("")) + From), 11, FSlateColor(I.Sure == TEXT("low") ? Warn : Soft), true, W)];
+		}
 		if (bDecide && I.bKept) Words->AddSlot().AutoHeight()[Wrap(TEXT("Kept"), 11, FSlateColor(FLinearColor(0.40f, 0.86f, 0.48f, 1.f)), true, W)];
 		// (keep or remove: on a line under the words, the panel being narrow)
 		if (bDecide && !I.bKept && !bOut)
@@ -443,17 +511,111 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 			[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(FSlateColor(bOut ? FLinearColor(0.45f, 0.48f, 0.46f, 1.f) : Dot))]]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Words];
 		const FAssistItem Copy = I;
-		if (I.bAt && !bOut) R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Show"), [this, Copy, Key]() { AssistShow(Copy, Key); }, 11, AssistPicked == Key)];
+		const bool bPhoto = I.Photos.ContainsByPredicate([this](const FString& P) { return AssistPhotos.Contains(P); });
+		if ((I.bAt || bPhoto) && !bOut) R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Show"), [this, Copy, Key]() { AssistShow(Copy, Key); }, 11, AssistPicked == Key)];
 		if (bWaiting)
 		{
 			const FString TheId = I.Id;
-			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Apply"), [this, TheId]() { AssistDecide({ TheId }, true); }, 11)];
-			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Skip"), [this, TheId]() { AssistDecide({ TheId }, false); }, 11)];
+			const bool bBuild = I.Type == TEXT("build");
+			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(bBuild ? TEXT("Yes") : TEXT("Apply"), [this, TheId]() { AssistDecide({ TheId }, true); }, 11)];
+			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(bBuild ? TEXT("No") : TEXT("Skip"), [this, TheId]() { AssistDecide({ TheId }, false); }, 11)];
 		}
-		return R;
+		if (!bPhoto || bOut || AssistPicked != Key) return R;
+		// (shown: the photos it was seen in, under it)
+		TSharedRef<SVerticalBox> With = SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[R];
+		for (const FString& P : I.Photos)
+		{
+			const FAssistPhoto* A = AssistPhotos.Find(P);
+			if (!A) continue;
+			const TSharedPtr<FSlateBrush> B = AssistPhotoBrush(P);
+			const float PW = 380.f, PH = B.IsValid() && B->ImageSize.X > 0 ? FMath::Min(300.f, PW * B->ImageSize.Y / B->ImageSize.X) : 0.f;
+			if (PH > 0) With->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[SNew(SBox).WidthOverride(PH * B->ImageSize.X / B->ImageSize.Y).HeightOverride(PH)[SNew(SImage).Image(B.Get())]];
+			else With->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(TEXT("Its photo couldn't be read."), 11, FSlateColor(Warn), false, PW)];
+			if (!A->Caption.IsEmpty()) With->AddSlot().AutoHeight()[Wrap(A->Caption, 11, FSlateColor(Soft), false, PW)];
+			const FString Page = A->Page;
+			if (Page.StartsWith(TEXT("https://")) || Page.StartsWith(TEXT("http://")))
+				With->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 2, 0, 4)[Button(TEXT("Open the page it's from"), [Page]() { FPlatformProcess::LaunchURL(*Page, nullptr, nullptr); }, 11)];
+		}
+		return With;
 	};
 
 	TSharedRef<SVerticalBox> Out = SNew(SVerticalBox);
+
+	// ---- waiting for the player (buildings to model apart: a yes there changes nothing on the course yet)
+	TArray<FString> All, Sure;
+	int32 NBuild = 0;
+	for (const FAssistItem& I : AssistPending)
+	{
+		if (I.Type == TEXT("build")) { NBuild++; continue; }
+		All.Add(I.Id);
+		if (I.Sure == TEXT("high")) Sure.Add(I.Id);
+	}
+	if (All.Num())
+	{
+		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(FString::Printf(TEXT("Apply all %d"), All.Num()), [this, All]() { AssistDecide(All, true); }, 12, true)];
+		if (Sure.Num() && Sure.Num() < All.Num()) Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(FString::Printf(TEXT("Only the %d it's sure of"), Sure.Num()), [this, Sure]() { AssistDecide(Sure, true); }, 12)];
+		Row->AddSlot().AutoWidth()[Button(TEXT("Skip them all"), [this, All]() { AssistDecide(All, false); }, 12)];
+		P->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Row];
+		int32 Shown = 0;
+		for (const FAssistItem& I : AssistPending)
+		{
+			if (I.Type == TEXT("build")) continue;
+			if (Shown++ >= 60) break;
+			P->AddSlot().AutoHeight().Padding(0, 3)[ItemRow(I, I.Id, Waits, true)];
+		}
+		if (All.Num() > 60) P->AddSlot().AutoHeight().Padding(0, 2)[Note(FString::Printf(TEXT("... and %d more: apply or skip those above and they come up."), All.Num() - 60))];
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(FString::Printf(TEXT("Waiting for you (%d)"), All.Num()), P)];
+	}
+	if (NBuild)
+	{
+		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
+		P->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Your assistant could model these in Blender from the photos. Yes lets it: nothing is built until you then ask it to."))];
+		for (const FAssistItem& I : AssistPending) if (I.Type == TEXT("build")) P->AddSlot().AutoHeight().Padding(0, 3)[ItemRow(I, I.Id, Waits, true)];
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(FString::Printf(TEXT("To model in Blender (%d)"), NBuild), P)];
+	}
+
+	// ---- a survey against photos of the real course: how far it is, and what only the player can put right
+	if (!AssistSurvey.State.IsEmpty())
+	{
+		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
+		const bool bGoing = AssistSurvey.State == TEXT("going");
+		P->AddSlot().AutoHeight()[Wrap(FString::Printf(TEXT("%d of %d areas gone over."), AssistSurvey.Done, AssistSurvey.Of), 12, FSlateColor(Ink), true, 400.f)];
+		if (bGoing) P->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("Next: %s. If your assistant has stopped, ask it to go on with the survey: it carries on from there. Until the survey ends, every change it makes waits for you."), *AssistSurvey.Next))];
+		if (AssistSurvey.NoPhoto.Num()) P->AddSlot().AutoHeight()[Note(TEXT("No photo to compare with: ") + FString::Join(AssistSurvey.NoPhoto, TEXT(", ")) + TEXT("."))];
+		if (AssistSurvey.Areas.Num())
+			P->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[Button(bAssistAreas ? TEXT("Hide what it found") : TEXT("What it found on each"), [this]() { bAssistAreas = !bAssistAreas; Changed(); }, 11, bAssistAreas)];
+		if (bAssistAreas)
+			for (const TPair<FString, FString>& A : AssistSurvey.Areas) P->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Wrap(AssistCapital(A.Key) + TEXT(": ") + A.Value, 11, FSlateColor(Soft), false, 400.f)];
+		if (AssistSurvey.Builds.Num()) P->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(TEXT("You said yes to modelling: ") + FString::Join(AssistSurvey.Builds, TEXT(", ")), 11, FSlateColor(Soft), false, 400.f)];
+		if (AssistSurvey.Notes.Num())
+		{
+			P->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Wrap(TEXT("For you to put right"), 13, FSlateColor(Ink), true, 400.f)];
+			P->AddSlot().AutoHeight()[Note(TEXT("Your assistant can't change these itself. Some you can with the editor's own tools."))];
+			for (int32 n = 0; n < AssistSurvey.Notes.Num(); n++) P->AddSlot().AutoHeight().Padding(0, 3)[ItemRow(AssistSurvey.Notes[n], FString::Printf(TEXT("note:%d"), n), Waits, false)];
+		}
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Survey against photos"), P)];
+	}
+
+	// ---- the whole course compared with photos, started from here
+	{
+		if (!AssistStart.IsValid())
+		{
+			AssistStart = SNew(SOTGClaudeStart);
+			// (testing: -claudestarttest presses the button, -claudestartconnect says yes to connecting)
+			if (FParse::Param(FCommandLine::Get(), TEXT("claudestarttest"))) AssistStart->Press();
+			else if (FParse::Param(FCommandLine::Get(), TEXT("claudestartconnect"))) AssistStart->Connect();
+		}
+		AssistStart->SetCourse(bLoaded ? Src.Name : Id);
+		const bool bGoing = AssistSurvey.State == TEXT("going");
+		AssistStart->SetGoing(bGoing);
+		TSharedRef<SVerticalBox> S = SNew(SVerticalBox);
+		S->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Note(bGoing ? TEXT("Claude goes on with the survey from where it stopped.")
+			: TEXT("Claude looks for photos of the real course on the web, compares every hole, and lists here what it would change: trees, buildings, rocks, sea cliffs. Nothing changes until you say yes. It uses your own Claude plan, and a whole course uses a lot of it: if it reaches your limit, go on later. What it looks at is sent to Anthropic."))];
+		S->AddSlot().AutoHeight()[AssistStart.ToSharedRef()];
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Compare with photos of the real course"), S)];
+	}
 
 	// ---- what it is, and the two switches
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
@@ -509,6 +671,8 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		Step(2, TEXT("Ask it to work on this course"));
 		K->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy a request for this course"), [Copy, Name]() { Copy(2, Name); }, 12, true)];
 		K->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TEXT("Or ask in your own words: one hole, only the trees, a photo you found."))];
+		K->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 8, 0, 0)[Button(TEXT("Copy a request to survey it"), [Copy, Name]() { Copy(5, Name); }, 12)];
+		K->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TEXT("It looks for photos of the real course on the web, compares every hole, and lists what differs here for you to apply or skip. Nothing changes until you do. What it looks at is sent to the assistant's maker."))];
 		if (!AssistCopied.IsEmpty())
 		{
 			const bool bBad = AssistCopied.StartsWith(TEXT("!"));
@@ -560,24 +724,6 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		Ph->AddSlot().AutoHeight().Padding(0, 12, 0, 6)[Wrap(TEXT("Where Claude thinks it goes"), 13, FSlateColor(Ink), true, 400.f)];
 		Ph->AddSlot().AutoHeight()[SNew(SOTGSpotMap).CourseId(Id).GameDir(GameDir).Helper(Helper()).Width(400).Height(260)];
 		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Build something from your photos"), Ph)];
-	}
-
-	// ---- waiting for the player
-	if (AssistPending.Num())
-	{
-		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
-		TArray<FString> All;
-		for (const FAssistItem& I : AssistPending) All.Add(I.Id);
-		P->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(FString::Printf(TEXT("Apply all %d"), All.Num()), [this, All]() { AssistDecide(All, true); }, 12, true)]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Skip them all"), [this, All]() { AssistDecide(All, false); }, 12)]
-		];
-		const int32 Shown = FMath::Min(AssistPending.Num(), 60);
-		for (int32 n = 0; n < Shown; n++) P->AddSlot().AutoHeight().Padding(0, 3)[ItemRow(AssistPending[n], AssistPending[n].Id, Waits, true)];
-		if (AssistPending.Num() > Shown) P->AddSlot().AutoHeight().Padding(0, 2)[Note(FString::Printf(TEXT("... and %d more: apply or skip those above and they come up."), AssistPending.Num() - Shown))];
-		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(FString::Printf(TEXT("Waiting for you (%d)"), AssistPending.Num()), P)];
 	}
 
 	// ---- what it changed, a change set at a time, newest first

@@ -553,7 +553,7 @@ void UOTGHelperSubsystem::Enqueue(TSharedRef<FJsonObject> B)
 	});
 }
 
-void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours, const FString& Area, int32 FarKm)
+void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours, const FString& Area, int32 FarKm, bool bSurvey)
 {
 	const TSharedRef<FJsonObject> A = MakeShared<FJsonObject>();
 	A->SetStringField(TEXT("osmType"), OsmType);
@@ -574,6 +574,7 @@ void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FStri
 	const TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
 	B->SetStringField(TEXT("kind"), TEXT("build"));
 	B->SetStringField(TEXT("name"), Name);
+	if (bSurvey) B->SetBoolField(TEXT("survey"), true);
 	B->SetObjectField(TEXT("args"), A);
 	Enqueue(B);
 }
@@ -653,6 +654,7 @@ void UOTGHelperSubsystem::PollJob()
 			I->TryGetStringField(TEXT("courseId"), Jb.CourseId);
 			I->TryGetBoolField(TEXT("needsReview"), Jb.bNeedsReview);
 			I->TryGetNumberField(TEXT("toReview"), Jb.ToReview);
+			I->TryGetBoolField(TEXT("survey"), Jb.bSurvey);
 			const TSharedPtr<FJsonObject>* Args = nullptr;
 			if (I->TryGetObjectField(TEXT("args"), Args)) Jb.OsmId = int64((*Args)->GetNumberField(TEXT("osmId")));
 			Jb.Seconds = int32(I->GetNumberField(TEXT("seconds")));
@@ -801,6 +803,8 @@ FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& Cours
 	}
 	if (What == 2)
 		return FString::Printf(TEXT("Make %s in Big Splash Golf look more like the real course. Find photos of it, go through it a hole at a time, and fix the trees, tall grass, buildings and water where the photos show a difference. Record anything the game can't build, and tell me what you changed."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
+	if (What == 5)
+		return FString::Printf(TEXT("Survey %s in Big Splash Golf against photos of the real course. Start with the survey_course tool and follow what it says: find photos on the web, go round every hole, and put forward what differs for me to approve. Don't build anything in Blender yet. If your plan's limit stops you, I'll ask you to go on with the survey later."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
 	FString Node, Script, Courses;
 	if (!AssistantProgram(Node, Script, Courses)) return FString();
 	// (the game's own folders too: Documents may be on OneDrive, or the courses moved, and the program can't tell)

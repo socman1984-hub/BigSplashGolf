@@ -109,6 +109,35 @@ namespace
 		O->TryGetBoolField(TEXT("lines"), L.bLines);
 		return ReadPts(O, TEXT("pts"), L.Pts) && L.Pts.Num() >= 2 && L.Length() > 0.3;
 	}
+	TSharedRef<FJsonObject> ToJson(const FOTGCoastLook& C)
+	{
+		const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+		O->SetStringField(TEXT("id"), C.Id);
+		if (C.Radius > 0) { O->SetNumberField(TEXT("x"), R2(C.X)); O->SetNumberField(TEXT("z"), R2(C.Z)); O->SetNumberField(TEXT("radius"), R2(C.Radius)); }
+		if (!C.Rock.IsEmpty()) O->SetStringField(TEXT("rock"), C.Rock);
+		O->SetStringField(TEXT("face"), C.Face);
+		O->SetNumberField(TEXT("broken"), R2(C.Broken)); O->SetNumberField(TEXT("plants"), R2(C.Plants));
+		O->SetStringField(TEXT("foot"), C.bRockFoot ? TEXT("rock") : TEXT("sand"));
+		return O;
+	}
+	bool FromJson(const TSharedPtr<FJsonObject>& O, FOTGCoastLook& C)
+	{
+		if (!O.IsValid()) return false;
+		O->TryGetStringField(TEXT("id"), C.Id);
+		double V = 0;
+		if (O->TryGetNumberField(TEXT("radius"), V) && FMath::IsFinite(V) && V > 0)
+		{
+			C.Radius = FMath::Clamp(V, 10.0, 3000.0);
+			if (!O->TryGetNumberField(TEXT("x"), C.X) || !O->TryGetNumberField(TEXT("z"), C.Z) || !FMath::IsFinite(C.X + C.Z)) return false;
+		}
+		FString T;
+		if (O->TryGetStringField(TEXT("rock"), T) && T.Len() == 7 && T[0] == TEXT('#') && !T.Mid(1).GetCharArray().ContainsByPredicate([](TCHAR Ch) { return Ch && !FChar::IsHexDigit(Ch); })) C.Rock = T;
+		if (!O->TryGetStringField(TEXT("face"), C.Face) || (C.Face != TEXT("layered") && C.Face != TEXT("blocky") && C.Face != TEXT("columns"))) C.Face = TEXT("smooth");
+		if (O->TryGetNumberField(TEXT("broken"), V) && FMath::IsFinite(V)) C.Broken = float(FMath::Clamp(V, 0.0, 1.0));
+		if (O->TryGetNumberField(TEXT("plants"), V) && FMath::IsFinite(V)) C.Plants = float(FMath::Clamp(V, 0.0, 1.0));
+		C.bRockFoot = O->TryGetStringField(TEXT("foot"), T) && T == TEXT("rock");
+		return true;
+	}
 	template <typename T> FString Condensed(const T& V)
 	{
 		FString Out;
@@ -583,6 +612,13 @@ FOTGStructures FOTGStructures::Load(const FString& Dir)
 				if (V.IsValid() && V->TryGetObject(O) && FromJson(*O, P)) { Own(P.Id); S.Lines.Add(P); }
 			}
 	}
+	if (const TArray<TSharedPtr<FJsonValue>>* G = nullptr; J.IsValid() && J->TryGetArrayField(TEXT("coast"), G))
+		for (const TSharedPtr<FJsonValue>& V : *G)
+		{
+			const TSharedPtr<FJsonObject>* O = nullptr;
+			FOTGCoastLook C;
+			if (S.Coast.Num() < 24 && V.IsValid() && V->TryGetObject(O) && FromJson(*O, C)) S.Coast.Add(C);
+		}
 	if (const TArray<TSharedPtr<FJsonValue>>* G = nullptr; J.IsValid() && J->TryGetArrayField(TEXT("gone"), G))
 		for (const TSharedPtr<FJsonValue>& V : *G) { FString K; if (V.IsValid() && V->TryGetString(K) && K.Contains(TEXT(","))) S.Gone.AddUnique(K); }
 	// the fences the Bridges tab made before there was a Structures tab: here now, each run of them
@@ -617,6 +653,12 @@ bool FOTGStructures::Save(const FString& Dir) const
 	for (const FOTGPlacedLine& L : Lines) Ll.Add(MakeShared<FJsonValueObject>(ToJson(L)));
 	J->SetArrayField(TEXT("buildings"), Bl);
 	J->SetArrayField(TEXT("lines"), Ll);
+	if (Coast.Num())
+	{
+		TArray<TSharedPtr<FJsonValue>> Cl;
+		for (const FOTGCoastLook& C : Coast) Cl.Add(MakeShared<FJsonValueObject>(ToJson(C)));
+		J->SetArrayField(TEXT("coast"), Cl);
+	}
 	if (Gone.Num())
 	{
 		TArray<TSharedPtr<FJsonValue>> Gl;
@@ -767,3 +809,39 @@ void FOTGStructures::KeepOff(TArray<TArray<FVector2D>>& Out) const
 		}
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+// The cliffs' look is written by the assistant, never by the game: a save of anything else keeps it
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCoastLookTest, "OpenTeeGolf.Course.CoastLook", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCoastLookTest::RunTest(const FString&)
+{
+	const FString Dir = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("CoastLookTest"));
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	auto Write = [&](const TCHAR* Coast) { FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"version\":1,\"buildings\":[],\"lines\":[],\"coast\":[%s]}"), Coast), *FOTGStructures::PathIn(Dir)); };
+	Write(TEXT("{\"id\":\"a\",\"rock\":\"#8a6a44\",\"face\":\"blocky\",\"broken\":0.5,\"plants\":9,\"foot\":\"rock\"},{\"id\":\"b\",\"x\":10,\"z\":-20,\"radius\":100,\"rock\":\"#zzzzzz\",\"face\":\"wavy\"},{\"radius\":50}"));
+	const FOTGStructures Was = FOTGStructures::Load(Dir);
+	TestEqual(TEXT("one with no place left out"), Was.Coast.Num(), 2);
+	if (Was.Coast.Num() == 2)
+	{
+		TestEqual(TEXT("colour"), Was.Coast[0].Rock, FString(TEXT("#8a6a44")));
+		TestEqual(TEXT("plants held to 1"), Was.Coast[0].Plants, 1.f);
+		TestTrue(TEXT("rock at the foot"), Was.Coast[0].bRockFoot);
+		TestTrue(TEXT("a colour that isn't one"), Was.Coast[1].Rock.IsEmpty());
+		TestEqual(TEXT("a face that isn't one"), Was.Coast[1].Face, FString(TEXT("smooth")));
+	}
+	// an editor opened before the assistant's change saves a shed of its own
+	FOTGStructures Mine = Was, Out;
+	FOTGPlacedBuilding B;
+	B.Id = TEXT("shed"); B.Type = TEXT("shed");
+	Mine.Buildings.Add(B);
+	Write(TEXT("{\"id\":\"c\",\"rock\":\"#112233\",\"face\":\"columns\",\"broken\":1}"));
+	TestTrue(TEXT("saved"), FOTGStructures::SaveMerged(Dir, Was, Mine, Out));
+	FOTGStructures Now = FOTGStructures::Load(Dir);
+	TestTrue(TEXT("the newer cliffs kept"), Now.Coast.Num() == 1 && Now.Coast[0].Id == TEXT("c") && Now.Coast[0].Face == TEXT("columns") && Now.Buildings.Num() == 1);
+	Now.Buildings.Reset();
+	TestTrue(TEXT("cliffs alone keep the file"), Now.Save(Dir) && FOTGStructures::Load(Dir).Coast.Num() == 1);
+	IFileManager::Get().Delete(*FOTGStructures::PathIn(Dir));
+	return true;
+}
+#endif

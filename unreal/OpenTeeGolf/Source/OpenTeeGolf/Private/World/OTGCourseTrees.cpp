@@ -794,6 +794,8 @@ void FOTGCourseTrees::BuildBushes()
 					Course->Scenery && !E && Design.BushModel.IsEmpty());
 			}
 	}
+	// (on the sea cliffs, where the course's cliffs are said to have plants: OTGCoast.cpp)
+	if (Design.bBushes) for (const FVector& P : Course->Turf.CliffShrubs) Put(P.X, P.Y, P.Z, FString(TEXT("low")), false, true);
 	// (and the bushes added in the designer, where they were put)
 	for (const FOTGBushEdit& E : Design.Bushes)
 		if (E.bAdded && !E.bRemoved) Put(E.X * 100.0, E.Z * 100.0, E.Size, E.Model.IsEmpty() ? Design.BushModel : E.Model, true, false);

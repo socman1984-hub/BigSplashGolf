@@ -72,6 +72,7 @@ photo you found.
 | `list_reference_photos`, `view_reference_photo` | The photos of the real course kept for it |
 | `find_reference_photos`, `add_reference_photo`, `place_reference_photo` | Bring photos in from Wikimedia Commons, the course's website or any web address, and say where one was taken |
 | `edit_course` | Trees and stands of trees (species, size, height), trees taken out, tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). It can also put up your own 3D models and take them down (below). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
+| `survey_course`, `record_survey` | Go round the whole course against photos of the real one, a hole at a time, and put forward what differs (see below) |
 | `mark_spot` | Marks where the assistant thinks something goes, before it is built. The game shows you a little map of the spot, where you say it is right or move it; the assistant reads your answer in `get_course` |
 | `list_changes`, `undo_changes` | Every `edit_course` call is a change set, kept with each of its changes; any can be taken back, with those after it |
 | `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the Big Splash Golf Discord. In the game it's on the course editor's AI assistant tab, Wish list for the developers, with Copy for Discord |
@@ -125,6 +126,37 @@ call (`mode: "suggest"`), for instance when you ask it to "suggest, don't change
 Applying and taking back change the saved course, so the editor asks you to save your own unsaved
 changes first, then loads the course again.
 
+## Survey a whole course against photos
+
+Press **Start with Claude** on the course editor's AI assistant tab. It opens the Claude app on a new chat
+with the request typed in, and you press Send. If Claude isn't connected to the game yet, the game offers to
+do that first. It uses your own Claude plan: the game sends nothing to the AI itself. A whole course uses a
+lot of a plan, and a survey that reaches your limit can go on later.
+
+To be reminded of it for a new course, tick **Have Claude compare it with photos** before you
+build it. The button is then on the course builder's page when the course is ready.
+
+With another assistant, press **Copy a request to survey it** and paste it there.
+
+The assistant looks for photos of the real course on the web, goes round every hole and the
+clubhouse, and lists what differs. Nothing on the course changes until you say so:
+
+* **Waiting for you** has each tree, building or rock it would change, with the reason, how sure it is
+  and the photo it saw it in. Apply or skip them one at a time, all at once, or only the ones it's sure of.
+* **Cliffs by the sea** are on the same list. The game draws every sea cliff as pale, smooth, bare rock. Your
+  assistant can give a course's cliffs the colour of the real ones, break them into ledges, blocks or
+  columns, let grass and shrubs grow on them, and put rock or sand at their foot: all of them, or one
+  stretch. The height of the cliffs and where they run still come from the survey of the ground. The course
+  has to be in the game first; load it again to see them.
+* **To model in Blender** has up to 3 buildings and 6 rock formations (a rock in the sea, a reef, a cliff)
+  that are worth a model of their own, with what it had to guess. Yes only notes that you agree. Ask your
+  assistant to build it after that, with Blender connected.
+* **Survey against photos** says how far it got, which holes had no photo, and what it can't change itself,
+  such as the shape of a green.
+
+A survey cut short goes on where it stopped: ask your assistant to go on with it. A tree on the list is
+placed from the aerial photo, which can be a few metres out, so use Show to check it on the map.
+
 ## Things to know
 
 * **The course editor while the assistant works.** It is simplest to close it. An editor that was
@@ -142,5 +174,5 @@ changes first, then loads the course again.
   course editor and press Save. The editor says so when the assistant has changed a course since
   it was last put in the game; that Save rebuilds the whole course, which takes some minutes.
 
-For developers: `lib/coursemcp.js` (tools and protocol), `mcp-stdio.js`, `test/coursemcp-test.js`.
+For developers: `lib/coursemcp.js` (tools and protocol), `lib/coursesurvey.js` (the survey), `mcp-stdio.js`, `test/coursemcp-test.js`.
 Protocol revisions 2024-11-05 to 2025-11-25.

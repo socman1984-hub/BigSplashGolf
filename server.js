@@ -903,7 +903,7 @@ const httpServer = http.createServer(async (req, res) => {
     const am = p.match(/^\/api\/courses\/([\w-]+)\/assistant(?:\/(undo|approve|decide|one|archive|wishlist|spot))?$/);
     if (am) {
       // What the player's AI assistant did to the course, for the course editors (lib/coursemcp.js):
-      //   GET  assistant           { approve, sets: [{ id, at, by, note, changes, undone? }], pending, spots, holes?, photoShift? }
+      //   GET  assistant           { approve, sets: [{ id, at, by, note, changes, undone? }], pending, spots, holes?, photoShift?, photos, survey? }
       //   POST assistant/undo      { id }: that change set taken back, and those after it
       //   POST assistant/approve   { on }: the assistant's changes wait for the player's yes
       //   POST assistant/decide    { answers: [{ id, do: 'apply' | 'skip' }] } for those waiting
@@ -973,7 +973,7 @@ const httpServer = http.createServer(async (req, res) => {
       if (!HELPER || !fromTheGame(req)) return json(res, { error: 'Only the game can do that' }, 403);
       if (url.searchParams.has('mods')) assistantSetup.setMods(url.searchParams.get('mods'));
       try {
-        if (p === '/api/helper/setup/start' && req.method === 'POST') assistantSetup.start();
+        if (p === '/api/helper/setup/start' && req.method === 'POST') assistantSetup.start(url.searchParams.get('only') || '');
         else if (p === '/api/helper/setup/stop' && req.method === 'POST') assistantSetup.stop();
         else if (p !== '/api/helper/setup') return notFound(res);
         return json(res, await assistantSetup.status({ fresh: url.searchParams.has('fresh') }));

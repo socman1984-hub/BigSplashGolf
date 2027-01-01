@@ -36,12 +36,22 @@ export function initAssistantPanel(ed) {
   }
   const stale = () => loadedAs !== null && stamp(state) !== loadedAs;
 
+  // (the photos a finding was seen in, shown under it once it's picked: lib/coursesurvey.js)
+  const photosOf = (o) => (o.photos || []).map((p) => {
+    if (p === 'aerial') return '<div class="muted small">Seen in the aerial photo</div>';
+    const f = state.photos?.[p];
+    if (!f) return '';
+    const page = /^https?:\/\//.test(f.page || '') ? ` <a href="${esc(f.page)}" target="_blank" rel="noopener noreferrer">The page it's from</a>` : '';
+    return `<img src="/api/courses/${ed.courseId}/refs/img/${esc(f.file)}" alt="" style="max-width:100%;margin-top:6px"><div class="muted small">${esc(f.caption)}${page}</div>`;
+  }).join('');
   const row = (o, id, buttons) => `
     <li data-id="${id}" class="${id === picked ? 'picked' : ''}">
       <span class="dot" style="background:${o.wait ? WAITS : takesOut(o.type) ? GONE : MADE}"></span>
       <div>
         <div>${esc(cap(o.text))}</div>
         ${o.why ? `<div class="muted small">${esc(o.why)}</div>` : ''}
+        ${o.sure ? `<div class="muted small">${{ high: 'Sure of it', medium: 'Fairly sure', low: 'Not sure' }[o.sure] || ''}</div>` : ''}
+        ${id === picked ? photosOf(o) : ''}
         <div class="btn-row">${Number.isFinite(o.x) ? '<button data-do="show">Show</button>' : ''}${buttons}</div>
       </div>
     </li>`;
@@ -51,12 +61,13 @@ export function initAssistantPanel(ed) {
     const live = state.sets.filter((s) => !s.undone), n = live.reduce((a, s) => a + (s.changes?.length || 0), 0);
     $('a-stale').classList.toggle('hidden', !stale());
 
-    const p = state.pending;
+    // (a yes to a building or rock to model isn't a change: not in Apply all)
+    const p = state.pending, placed = p.filter((o) => o.type !== 'build');
     $('a-pending').innerHTML = !p.length ? '' : `
       <h4>Waiting for you (${p.length})</h4>
-      <div class="btn-row"><button id="a-all" class="primary">Apply all ${p.length}</button><button id="a-none">Skip them all</button></div>
-      <ul class="ref-list">${p.map((o) => row({ ...o, wait: true }, o.id, '<button data-do="apply">Apply</button><button data-do="skip">Skip</button>')).join('')}</ul>`;
-    if ($('a-all')) $('a-all').onclick = () => decide(p.map((o) => ({ id: o.id, do: 'apply' })));
+      <div class="btn-row">${placed.length ? `<button id="a-all" class="primary">Apply all ${placed.length}</button>` : ''}<button id="a-none">Skip them all</button></div>
+      <ul class="ref-list">${p.map((o) => row({ ...o, wait: true }, o.id, o.type === 'build' ? '<button data-do="apply">Yes</button><button data-do="skip">No</button>' : '<button data-do="apply">Apply</button><button data-do="skip">Skip</button>')).join('')}</ul>`;
+    if ($('a-all')) $('a-all').onclick = () => decide(placed.map((o) => ({ id: o.id, do: 'apply' })));
     if ($('a-none')) $('a-none').onclick = () => decide(p.map((o) => ({ id: o.id, do: 'skip' })));
 
     $('a-sets').innerHTML = !state.sets.length
@@ -87,11 +98,13 @@ export function initAssistantPanel(ed) {
   };
   async function decide(answers) {
     const applying = answers.some((a) => a.do === 'apply');
-    if (applying && !clean()) return;
+    const onCourse = answers.some((a) => a.do === 'apply' && state.pending.find((p) => p.id === a.id)?.type !== 'build');
+    if (onCourse && !clean()) return;
     try {
       const r = await api('/decide', { answers });
       if (applying && r.applied) return ed.reload(`${r.applied} change${r.applied === 1 ? '' : 's'} applied${r.left.length ? `; ${r.left.length} no longer fit` : ''}`);
-      if (applying) ed.setStatus(`Nothing applied: ${r.left[0] || 'they no longer fit the course'}`);
+      if (r.agreed) ed.setStatus('Noted. Ask your assistant to build it: it can see you said yes.');
+      else if (applying) ed.setStatus(`Nothing applied: ${r.left[0] || 'they no longer fit the course'}`);
     } catch (err) { ed.setStatus(err.message); }
     refresh();
   }

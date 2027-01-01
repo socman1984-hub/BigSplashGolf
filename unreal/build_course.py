@@ -6581,17 +6581,30 @@ float tone = saturate(.20 + .46*Mask.x + .80*ridge + .5*chips);
         sand.set_editor_property("texture", unreal.load_asset(CONTENT + "/Textures/T_sand_color"))
         mel.connect_material_expressions(coords("WP.xy / 350.", 1400), "", sand, "UVs")
         samples.extend([("HeightM", height, ""), ("Sand", sand, "RGB")])
+        # The rock's colour and how much grows on it (OTGCoast.cpp, FCliff)
+        for i in (2, 3):
+            look = E(unreal.MaterialExpressionTextureCoordinate, -1800, 660 + 130*(i-1))
+            look.set_editor_property("coordinate_index", i)
+            samples.append(("Look%d" % i, look, ""))
+        args.append(("Broken", height, ""))
         rock += """
 // The tide leaves a dark apron under pale, weathered ledges. UV1.x is
 // height above still water, independent of the course's world origin.
 float wet = 1-smoothstep(.18,1.55,HeightM.x + .42*chips + .34*ridge);
-float3 cliff = lerp(float3(.025,.021,.016),float3(.176,.139,.106),tone);
+float3 cliff = float3(Look2.xy,Look3.x) * lerp(float3(.142,.151,.151),1.,tone);
 // Let bedding disappear in the fractured portions of the face.
 cliff *= (.31 + .69*grain) * (1-.19*seam*smoothstep(-.2,.2,ridge)) * (1-.56*wet);
+// Where the face is broken, Mask.x is how far the rock stands out: its clefts are dark.
+cliff *= lerp(1,.22+1.0*Mask.x,saturate(1.3*Broken.y));
 float grit = clamp(dot(Sand,float3(.3,.59,.11)) / .42, .55, 1.45);
 float3 beach = lerp(float3(.30,.249,.18),float3(.121,.096,.074),wet);
 beach *= .74 + .26*grit + .10*chips + .11*ridge;
 float cover = smoothstep(.26,.75,Mask.y + .48*chips + .15*(grain-1));
+// Dry grass and ice plant on the ledges, thinning down the face and gone where it's sheer or wet.
+float grown = Look3.y*1.5 + 1.1*ridge + .7*chips - 1.7*(1-smoothstep(.30,.78,N.z)) - .55*(1-smoothstep(1.5,9.,HeightM.x));
+grown = smoothstep(.10,.42,grown) * step(.001,Look3.y);
+float3 scrub = lerp(float3(.014,.019,.007),float3(.062,.052,.026),saturate(.45+1.5*chips+.8*ridge)) * (.6+.4*grain);
+cliff = lerp(cliff,scrub,grown);
 return lerp(cliff,beach,cover);
 """
     else:
@@ -6607,7 +6620,12 @@ return lerp(cliff,earth,soil);
     regional_stone(mat, colour)
     # On steep coastal walls the survey triangles can be several metres
     # tall. Use the continuous slope normal and keep the stone's fine relief.
-    base_normal = "float3 base = normalize(N);" if coast else """
+    base_normal = """
+// (a broken face is lit facet by facet)
+float3 face = cross(ddx(WP),ddy(WP));
+face *= (dot(face,N) < 0 ? -1 : 1) * rsqrt(max(dot(face,face),1.e-10));
+float3 base = normalize(lerp(normalize(N),face,.8*Broken.y));
+""" if coast else """
 float3 face = cross(ddx(WP),ddy(WP));
 face *= (face.z < 0 ? -1 : 1) * rsqrt(max(dot(face,face),1.e-10));
 float3 base = normalize(lerp(N,face,.42-.32*Mask.y));

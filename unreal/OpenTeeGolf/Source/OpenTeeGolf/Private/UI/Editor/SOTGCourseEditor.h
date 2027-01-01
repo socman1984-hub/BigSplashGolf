@@ -201,17 +201,27 @@ public:
 	// helper's lib/coursemcp.js): its change sets, each change with where it is - listed on the AI
 	// assistant tab and marked on the map while that tab is open - and the changes waiting for the
 	// player's yes ("Ask me before each change")
-	struct FAssistItem { FString Id, Type, Text, Why; bool bAt = false; FVector2D P = FVector2D::ZeroVector; double R = 4; TArray<FVector2D> Pts; bool bKept = false, bRemoved = false; };
+	struct FAssistItem { FString Id, Type, Text, Why; bool bAt = false; FVector2D P = FVector2D::ZeroVector; double R = 4; TArray<FVector2D> Pts; bool bKept = false, bRemoved = false; TArray<FString> Photos; FString Sure; };
 	struct FAssistSet { FString Id, By, Note, At, Undone; int32 Made = 0; TArray<FAssistItem> Changes; TArray<FString> Look; bool bLookKept = false, bLookRemoved = false; FString Archived; };
 	TArray<FAssistSet> AssistSets;         // (newest first)
 	TArray<FAssistItem> AssistPending;
 	bool bAssistApprove = false, bAssistMarks = true, bAssistShowArchived = false;
+	// (a survey against photos of the real course, lib/coursesurvey.js: how far it is, and what it could only
+	// report. The photos its findings name, by id: each is read when its change is shown)
+	struct FAssistPhoto { FString File, Caption, Page; int32 W = 0, H = 0; };
+	TMap<FString, FAssistPhoto> AssistPhotos;
+	TMap<FString, TSharedPtr<FSlateBrush>> AssistPhotoBrushes;
+	TArray<TStrongObjectPtr<UTexture2D>> AssistPhotoTex;
+	TSharedPtr<FSlateBrush> AssistPhotoBrush(const FString& PhotoId);
+	struct FAssistSurvey { FString State, Next; int32 Done = 0, Of = 0; TArray<TPair<FString, FString>> Areas; TArray<FAssistItem> Notes; TArray<FString> Builds, NoPhoto; } AssistSurvey;
+	bool bAssistAreas = false;             // (its areas listed)
 	FString AssistPicked;                  // (the change shown: a waiting one's id, or <set id>:<index>)
 	// (the wish list: what the game can't build yet, as the helper writes it out for the Discord - one
 	// part a message, under Discord's 2000 characters - and what its last Copy said)
 	int32 WishCount = 0;
 	TArray<FString> WishParts;
 	FString WishNote;
+	TSharedPtr<class SOTGClaudeStart> AssistStart;   // ("Start with Claude": kept as the panel is made again)
 	FString AssistCopied;                  // (what the last Copy button on the tab put on the clipboard: said under the buttons)
 	FString PhotoThing, PhotoCopied;       // (what to build from photos, as typed; and what that section's buttons did)
 	static constexpr int32 AssistTab = 8;

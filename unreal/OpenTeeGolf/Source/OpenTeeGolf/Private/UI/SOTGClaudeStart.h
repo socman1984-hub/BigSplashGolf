@@ -1,0 +1,42 @@
+// "Start with Claude": opens the player's Claude app on a new chat with the request to survey a course
+// against photos already typed in. The player presses Send there: the game itself never talks to the AI. If
+// Claude isn't connected to the game yet it offers to do that first (the helper's "Set it up for me", its
+// Claude half alone). In the course editor's AI assistant tab and on the course builder's finished builds
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class FJsonObject;
+class SBox;
+class UOTGHelperSubsystem;
+
+class SOTGClaudeStart : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SOTGClaudeStart) : _Width(400.f) {}
+		SLATE_ARGUMENT(FString, Course)   // (its name, as the assistant is told it)
+		SLATE_ARGUMENT(float, Width)
+	SLATE_END_ARGS()
+	void Construct(const FArguments& Args);
+	// (a survey under way: the button says it goes on with it)
+	void SetGoing(bool b);
+	void SetCourse(const FString& Name) { Course = Name; }
+	void Press();                         // (the button: testing too)
+	void Connect();
+
+private:
+	enum class EStep : uint8 { Idle, Asking, NoClaude, Offer, Connecting, Connected, Opened, Failed };
+	void Ask(const TCHAR* What);
+	void Answer(const TSharedPtr<FJsonObject>& O);
+	void Open();
+	void Copy();
+	void Draw();
+	UOTGHelperSubsystem* Helper() const;
+	EStep Step = EStep::Idle;
+	FString Course, Said;
+	float Width = 400.f;
+	bool bGoing = false, bCopied = false, bAsking = false, bTimer = false;
+	TSharedPtr<SBox> Body;
+};

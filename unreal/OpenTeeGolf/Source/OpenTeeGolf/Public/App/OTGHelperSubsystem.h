@@ -44,6 +44,7 @@ struct FOTGHelperJob
 	UPROPERTY() FString Name;
 	UPROPERTY() bool bNeedsReview = false;
 	UPROPERTY() int32 ToReview = 0;   // (shapes the map left out, traced from the aerial photo or generated: the course editor's Shapes to review)
+	bool bSurvey = false;            // (Claude wanted to compare it with photos once it's built: the builder's tick box)
 	int64 OsmId = 0;                 // (a build's: the course on the map)   // (built, its holes guessed: not put in the game)
 	UPROPERTY() FString Kind;        // build, update or export
 	UPROPERTY() FString Id;          // the build's job id, the exported course's id
@@ -99,7 +100,7 @@ public:
 	// background, two builds and one export at a time, and carries on next time if the game closes)
 	// Build a course (Name, Location, Group optional), then put it in the game
 	// (Area as Check's; FarKm: how far the distant land reaches, 0 the most)
-	void Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours = false, const FString& Area = FString(), int32 FarKm = 0);
+	void Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours = false, const FString& Area = FString(), int32 FarKm = 0, bool bSurvey = false);
 	// Update a built course from OpenStreetMap (kept: the editor's trees, grass and looks)
 	void Update(const FString& CourseId);
 	// Export a built course to the game's courses folder (about 5-15 minutes)
@@ -134,7 +135,8 @@ public:
 	// What the player copies to connect it, written with this computer's paths: 0 the command for Claude
 	// Code, 1 the settings for Claude Desktop, 2 a request to make CourseName like the real course,
 	// 3 a request to Claude Code to connect Blender's own MCP server, 4 a request to build Thing (in the
-	// player's words) in Blender from their photos and put it up on CourseName.
+	// player's words) in Blender from their photos and put it up on CourseName,
+	// 5 a request to survey CourseName against photos of the real course.
 	// Empty (0 and 1): no assistant tools in this copy of the game
 	FString AssistantSetupText(int32 What, const FString& CourseName = FString(), const FString& Thing = FString()) const;
 	// Where the player puts their photos for the assistant to build from (request 4): a folder for each

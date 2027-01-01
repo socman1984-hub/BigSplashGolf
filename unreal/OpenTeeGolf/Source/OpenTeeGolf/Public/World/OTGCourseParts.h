@@ -511,6 +511,7 @@ struct FOTGCourseTurf
 	TMap<UMaterialInterface*, UMaterialInterface*> GrassSwaps;
 	TSharedPtr<class otg::FGrass> Grass;
 	TBitArray<> Coast;   // exposed rock and sand at height samples, for grass placement only
+	TArray<FVector> CliffShrubs;   // where shrubs grow on the cliffs (land cm x and y; Z their size): FOTGStructures::Coast
 	// (the course's own kinds, as the grass designer has them - grass.json; what grows is these with
 	// the course's grass biomes - biomes.json, OTGBiomes.h: Regrow)
 	TSharedPtr<TArray<otg::FGrassKind>> OwnKindsP;   // (a pointer: the kinds are only declared here)
