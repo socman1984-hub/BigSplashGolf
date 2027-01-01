@@ -21,18 +21,55 @@ namespace otg::cart
 		double Yaw=0., Speed=0., Steer=0., Wheel=0., Slide=0.;
 		double Accel=0., Lateral=0., Load=0., Slip=0., TipTime=0.;
 		int32 Tipped=0;
+		// World-space momentum is independent of which way the chassis
+		// faces after the inside wheels lift.
+		static constexpr double Landing=.64;
+		FVector2D SkidVelocity=FVector2D::ZeroVector;
+		double RollTime=0., YawRate=0.;
+		double TipFraction() const { return FMath::SmoothStep(0.,Landing,RollTime); }
 		FVector2D Forward() const { return {FMath::Cos(Yaw), FMath::Sin(Yaw)}; }
 		FVector2D Velocity() const
 		{
 			const auto U=Forward();
-			return U*Speed+FVector2D(-U.Y,U.X)*Slide;
+			return Tipped ? SkidVelocity : U*Speed+FVector2D(-U.Y,U.X)*Slide;
 		}
-		void Stop() { Speed=Slide=Accel=Lateral=Load=Slip=TipTime=0.; }
+		void Stop()
+		{
+			Speed=Slide=Accel=Lateral=Load=Slip=TipTime=YawRate=0.;
+			SkidVelocity=FVector2D::ZeroVector;
+		}
+
+		void CoastOnSide(double H,const FGround& Ground,TFunctionRef<bool(const FMotion&)> Clear)
+		{
+			const bool Down=RollTime>=Landing;
+			RollTime=FMath::Min(RollTime+H,Landing+1.);
+			if (SkidVelocity.IsNearlyZero()) return;
+			const auto U=Forward();
+			const FVector2D Side(-U.Y,U.X);
+			const double Drag=Down ? FMath::Lerp(6.6,5.2,Ground.Hard)+Ground.Sand*3.-Ground.Wet*1.6 : 2.45;
+			const auto Downhill=-9.81*(U*Ground.Grade+Side*Ground.Bank);
+			const double SpeedNow=SkidVelocity.Size();
+			const double Remaining=FMath::Max(0.,SpeedNow-H*Drag);
+			const auto V=(SkidVelocity+H*Downhill).GetSafeNormal()*Remaining;
+			FMotion Next=*this;
+			Next.P+=(SkidVelocity+V)*(.5*H);
+			Next.Yaw=FMath::UnwindRadians(Yaw+YawRate*H);
+			Next.YawRate*=FMath::Exp(-H*(Down ? 5. : 2.7));
+			// Side and roof contact dissipate some momentum, then the
+			// remaining slide ends through surface friction alone.
+			Next.SkidVelocity=V*(!Down && RollTime>=Landing ? .68 : 1.);
+			Next.Speed=Next.SkidVelocity|Next.Forward();
+			Next.Slide=Next.SkidVelocity|FVector2D(-Next.Forward().Y,Next.Forward().X);
+			Next.Slip=FMath::Min(1.,Remaining*.42);
+			Next.Wheel=FMath::UnwindRadians(Wheel+Next.Speed*H/.23*(1.-TipFraction()));
+			if (Clear(Next)) *this=Next;
+			else Stop();
+			if (Remaining<.03) Stop();
+		}
 
 		void Step(double Dt, double Throttle, double Turn, bool Brake, double Limit,
 			TFunctionRef<bool(const FMotion&)> Clear, double Power=1., FGround Ground={})
 		{
-			if (Tipped) return;
 			// Keep footprint checks under 18 cm even on downhill runs.
 			const double Time=FMath::Clamp(Dt,0.,.25);
 			const int32 N=FMath::Max(1,FMath::CeilToInt(Time*65.));
@@ -42,6 +79,7 @@ namespace otg::cart
 			const double Resistance=.82-.35*Ground.Hard+1.6*Ground.Sand+.47*Ground.Rough;
 			for (int32 i=0;i<N;++i)
 			{
+				if (Tipped) { CoastOnSide(H,Ground,Clear); continue; }
 				Steer=FMath::FInterpConstantTo(Steer,Turn*(.55-.035*FMath::Abs(Speed)),H,1.85);
 				const double Old=Speed;
 				const double Direction=Throttle<0. ? -1. : 1.;
@@ -101,7 +139,13 @@ namespace otg::cart
 				if (FMath::Abs(Unload)>.76 && FMath::Abs(Speed)>6.5 && !Brake)
 					TipTime=FMath::Sign(Unload)*FMath::Max(0.,FMath::Sign(Unload)*TipTime+H);
 				else TipTime=FMath::FInterpConstantTo(TipTime,0.,H,3.);
-				if (FMath::Abs(TipTime)>.46) { Tipped=TipTime>0. ? 1 : -1; Stop(); break; }
+				if (FMath::Abs(TipTime)>.46)
+				{
+					SkidVelocity=Velocity();
+					Tipped=TipTime>0. ? 1 : -1;
+					YawRate=H>0. ? Angle/H : 0.;
+					Load=Accel=Lateral=0.;
+				}
 			}
 		}
 	};

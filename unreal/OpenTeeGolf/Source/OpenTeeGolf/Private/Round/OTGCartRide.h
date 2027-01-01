@@ -67,7 +67,7 @@ namespace otg::cart
 				Roll.Step(FMath::Clamp(M.Lateral*.012,-.105,.105),H,11.,.58);
 				BagsX.Step(M.Lateral*.28,H,14.,.32);
 				BagsY.Step(-M.Accel*.23,H,15.,.36);
-				if (M.Tipped) Tip=FMath::Min(1.,Tip+H/.68);
+				Tip=M.TipFraction();
 			}
 			Z=(Corners[0].X+Corners[1].X+Corners[2].X+Corners[3].X)*.25;
 			Grade=(Corners[0].X+Corners[1].X-Corners[2].X-Corners[3].X)/3.32;

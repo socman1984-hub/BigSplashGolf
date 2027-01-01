@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Round/OTGCartEnvironment.h"
 
 namespace otg::cart
 {
@@ -10,6 +11,7 @@ namespace otg::cart
 	struct FCondition
 	{
 		int32 Health=100;
+		FSoil TiresCoat[4];
 		double Front=0., Rear=0., Left=0., Right=0., Pull=0.;
 		double Tires[4]={};
 
@@ -64,5 +66,7 @@ struct FOTGCartFleet
 {
 	otg::cart::FCondition Condition;
 	int32 Retired=0;
+	double Battery=1.;
+	TArray<FVector2D> Stations;
 	bool AwaitingReplacement=false;
 };

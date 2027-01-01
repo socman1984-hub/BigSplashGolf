@@ -1376,6 +1376,7 @@ void AOTGRound::Tick(float Dt)
 	}
 	if (IsDriving())
 	{
+		RainFx.UpdateWet(Dt);
 		DriveCart(Dt);
 		Sounds.Tick(Dt);
 		Flag.UpdateFlag(Dt);

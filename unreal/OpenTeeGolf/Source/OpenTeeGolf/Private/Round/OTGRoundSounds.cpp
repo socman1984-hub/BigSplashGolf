@@ -270,6 +270,22 @@ void FOTGRoundSounds::DriveAudio(const otg::cart::FMotion& Motion,const otg::car
 	else CartSound->SetVolumeMultiplier(Volume);
 }
 
+void FOTGRoundSounds::CartHorn(const FVector& At)
+{
+	if (Quiet()) return;
+	// Short dual-diaphragm electric horn with a soft attack and ring-down.
+	otg::sound::Clip Samples(otg::sound::Rate*36/100);
+	for (int32 I=0;I<int32(Samples.size());++I)
+	{
+		const double T=double(I)/otg::sound::Rate;
+		const double Envelope=(1.-FMath::Exp(-180.*T))*FMath::Exp(-44.*FMath::Max(0.,T-.22));
+		const double Phase=UE_DOUBLE_TWO_PI*(T-.00035*(1.-FMath::Exp(-45.*T)));
+		Samples[I]=float(Envelope*(.35*FMath::Sin(403.*Phase)+.29*FMath::Sin(493.*Phase)
+			+.15*FMath::Sin(806.*Phase)+.09*FMath::Sin(1479.*Phase)));
+	}
+	Play(Samples,At,.32f);
+}
+
 void FOTGRoundSounds::CartNoise(const FVector& At,double Speed,bool Rattle,bool Cutout)
 {
 	if (Quiet()) return;
