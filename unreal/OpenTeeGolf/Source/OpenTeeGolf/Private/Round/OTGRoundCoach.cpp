@@ -386,6 +386,7 @@ void FOTGRoundCoach::NextTestBall()
 {
 	AOTGRound* R = Round;
 	const int32 i = TestPts.Num();
+	TestTarget = nullptr;
 	if (!TestClubs.IsValidIndex(i)) return;
 	const FString C = TestClubs[i];
 	R->SetClub(C);
@@ -393,6 +394,7 @@ void FOTGRoundCoach::NextTestBall()
 	const otg::range::FTarget* Near = nullptr;
 	for (const otg::range::FTarget& T : otg::range::Targets())
 		if (!Near || FMath::Abs(T.Yards - Stock) < FMath::Abs(Near->Yards - Stock)) Near = &T;
+	TestTarget = Near;
 	if (Near)
 	{
 		// (from the mat: after a test ball is read, R->Ball is still where that ball came down)

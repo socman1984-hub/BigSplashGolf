@@ -163,12 +163,12 @@ struct FOTGRoundCamera
 	// (a full shot: the camera stays where it was, turning to watch the ball go up, until just after the
 	// ball's top - then it goes after it, behind it along its path and a little to one side)
 	bool bChasing = false;
-	// (the driving range: on the mat, facing down the range the whole flight - turned only as far as keeps the
-	// ball in the picture. StandYaw, StandPitch: where it faced at address, and faces now)
-	bool bStand = false;
-	double StandYaw = 0, StandTurn = 0, StandPitch = 0;
-	double StandLevel = -1;   // (the pitch it settles at, looking out over the range: a very wide view's is higher)
-	FVector StandLook(const FVector& Ball, float Dt);
+	// (the pin the flight camera turns to. The driving range: the flag this shot was to be hit at, kept as it set
+	// off - the next one's may be picked before this ball's done - or none, just hitting balls: only the ball then)
+	bool HasPin() const;
+	FVector PinAt() const;   // (its foot, in the level)
+	bool bRangeFlag = false;
+	FVector RangeFlag = FVector::ZeroVector;
 	FVector ChaseDir = FVector::ZeroVector;   // (the way the ball's going, level: eased)
 	double ApexAt = -1;   // (when the ball started down this shot: AnimT; -1 still climbing)
 	double ChaseSide = 0;
@@ -482,6 +482,7 @@ struct FOTGRoundRangeMode
 	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
 	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
+	bool FlagToHit(FVector2D& At) const;   // (the one flag this shot's to be hit at, course metres: a game's, a drill's or the coach's test's. False with none, or several to choose from)
 };
 
 // Practice > Calibrate your clubs (OTGRoundCalibrate.cpp): on the driving range, a few full swings with each
@@ -541,6 +542,7 @@ struct FOTGRoundCoach
 	void Stop();                         // (the range left: the session kept)
 	void UpdateBar();
 	TSharedPtr<class SWidget> Panel(TSharedPtr<class SWidget>& Analysis); // live feedback and expandable analysis
+	const otg::range::FTarget* TestFlag() const { return Mode == EMode::Test ? TestTarget : nullptr; }   // (the flag the test's ball is to be hit at)
 	bool HideNumbers() const;            // (the last shot's numbers held back for the set)
 	TSharedRef<class FJsonObject> Situation();   // (what Claude is told: the coach's numbers)
 	void Explain();                      // (the bar's Ask the coach)
@@ -578,6 +580,7 @@ private:
 	FString DrillNote, Answer_;
 	TArray<FString> TestClubs;
 	TArray<int32> TestPts;
+	const otg::range::FTarget* TestTarget = nullptr;   // (one of otg::range::Targets)
 	FString TestLine;
 	// the camera
 	int32 ClipSerial = 0;

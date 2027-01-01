@@ -154,7 +154,10 @@ void FOTGRoundRangeMode::NewBall()
 	}
 	if (Round->Calib.bOn) UpdateRange();
 	Round->ShowAim();
-	Round->Camera.AddressView(false);
+	// (back from out by the last ball at once: gliding, it swung right round the mat on its way, and the next
+	// ball could be hit before it was there)
+	Round->Camera.AddressView(Round->Camera.bChasing);
+	Round->Camera.bChasing = false;
 	Round->HudView.UpdateHudInfo();
 	Round->TellLaunchMonitor(true);
 	if (Round->PendingShot)
@@ -488,6 +491,17 @@ void FOTGRoundRangeMode::NextTarget()
 	Round->SetClub(Round->ClubFor(T[I].Yards));
 	AimAtTarget();
 	UpdateRange();
+}
+
+bool FOTGRoundRangeMode::FlagToHit(FVector2D& At) const
+{
+	const otg::range::FTarget* T = nullptr;
+	if (!Game) T = Round->Calib.bOn ? nullptr : Round->Coach.TestFlag();
+	// (long drive has none, exactly 21 any of them, and balloons, hoops, boats and knock-down their own targets)
+	else if (!Score.bOver && !Game->IsLong() && !Game->IsTwentyOne() && !Game->UsesTargets() && !Game->IsKnock() && Greens().IsValidIndex(TargetIdx)) T = &Greens()[TargetIdx];
+	if (!T) return false;
+	At = FVector2D(T->X, T->Z);
+	return true;
 }
 
 void FOTGRoundRangeMode::AimAtTarget()

@@ -6,11 +6,16 @@ const YD = 1.09361, FT = 3.28084;
 
 // OTGClubs.cpp: in the bag's order, with a typical full carry in yards
 const CLUBS = [
-  ['DR', 'Driver', 230], ['MD', 'Mini Driver', 222], ['W3', '3 Wood', 215], ['W4', '4 Wood', 207], ['H2', '2 Hybrid', 204], ['W5', '5 Wood', 200],
-  ['I2', '2 Iron', 198], ['H3', '3 Hybrid', 196], ['W7', '7 Wood', 193], ['H4', '4 Hybrid', 190], ['I3', '3 Iron', 188], ['W9', '9 Wood', 184],
-  ['I4', '4 Iron', 180], ['H5', '5 Hybrid', 178], ['I5', '5 Iron', 170], ['H6', '6 Hybrid', 168], ['I6', '6 Iron', 160], ['H7', '7 Hybrid', 158],
-  ['I7', '7 Iron', 150], ['I8', '8 Iron', 140], ['I9', '9 Iron', 130], ['PW', 'Pitching Wedge', 118], ['AW', 'Approach Wedge', 111], ['GW', 'Gap Wedge', 105],
-  ['SW', 'Sand Wedge', 90], ['LW', 'Lob Wedge', 70], ['PT', 'Putter', 0],
+  ['DR', 'Driver', 230], ['MD', 'Mini Driver', 222], ['W2', '2 Wood', 218.5], ['W3', '3 Wood', 215], ['H1', '1 Hybrid', 211], ['W4', '4 Wood', 207],
+  ['H2', '2 Hybrid', 204], ['I1', '1 Iron', 202], ['W5', '5 Wood', 200], ['I2', '2 Iron', 198], ['H3', '3 Hybrid', 196], ['W7', '7 Wood', 193],
+  ['H4', '4 Hybrid', 190], ['I3', '3 Iron', 188], ['W9', '9 Wood', 184], ['I4', '4 Iron', 180], ['H5', '5 Hybrid', 178], ['WB', '11 Wood', 175],
+  ['I5', '5 Iron', 170], ['H6', '6 Hybrid', 168], ['I6', '6 Iron', 160], ['H7', '7 Hybrid', 158], ['I7', '7 Iron', 150], ['H8', '8 Hybrid', 147],
+  ['I8', '8 Iron', 140], ['H9', '9 Hybrid', 137], ['I9', '9 Iron', 130], ['PW', 'Pitching Wedge', 118], ['L46', '46° Wedge', 117],
+  ['L47', '47° Wedge', 115], ['L48', '48° Wedge', 113], ['AW', 'Approach Wedge', 111], ['L49', '49° Wedge', 110], ['L50', '50° Wedge', 109],
+  ['L51', '51° Wedge', 107], ['GW', 'Gap Wedge', 105], ['L52', '52° Wedge', 104], ['L53', '53° Wedge', 101], ['L54', '54° Wedge', 98],
+  ['L55', '55° Wedge', 94], ['SW', 'Sand Wedge', 90], ['L56', '56° Wedge', 89], ['L57', '57° Wedge', 85], ['L58', '58° Wedge', 80],
+  ['L59', '59° Wedge', 75], ['LW', 'Lob Wedge', 70], ['L60', '60° Wedge', 69], ['L61', '61° Wedge', 65], ['L62', '62° Wedge', 61],
+  ['L63', '63° Wedge', 57], ['L64', '64° Wedge', 53], ['PT', 'Putter', 0],
 ];
 const clubAt = code => CLUBS.findIndex(c => c[0] === code);
 export const clubName = code => CLUBS[clubAt(code)]?.[1] ?? code;
