@@ -52,6 +52,9 @@ function overlap(a, b) {
 // standing in them. A lot laid out in the usual pattern (nothing mapped in it) is then tried with its
 // rows and bays slid across and along it, in steps, and the best fit kept: the bays (and their lines,
 // and the cars in them) where the photo's rows are, not wherever the pattern happened to start.
+// A lot someone drew (lot.drawn) is tried every likely way: the rows along its longer side, its longest
+// edge or the aisle mapped through it, and aisles of a few widths. The map often has only the one road
+// through a big car park, and bays along that alone leave the rest empty; they're kept where they fit best.
 export function layoutParking(parking, score = null) {
   const bays = [];
   if (!parking?.lots?.length) return bays;
@@ -88,7 +91,9 @@ export function layoutParking(parking, score = null) {
         }
       }
     }
-    if (bays.length > before) return;
+    if (bays.length > before && !lot.drawn) return;
+    const along = bays.splice(before);
+    if (lot.drawn) { bays.push(...drawnLot(lot, li, along, aisles, fits, score)); return; }
     // 3. The standard pattern along the lot's longer side
     const [ux, uz] = principalAxis(lot.pts), vx = -uz, vz = ux;
     const us = lot.pts.map(([x, z]) => x * ux + z * uz), vs = lot.pts.map(([x, z]) => x * vx + z * vz);
@@ -122,6 +127,32 @@ export function layoutParking(parking, score = null) {
     bays.push(...best);
   });
   return bays;
+}
+
+// The bays of a lot someone drew: whichever layout the photo's cars fit best (without one, the most bays)
+function drawnLot(lot, li, along, aisles, fits, score) {
+  const rows = (angle, aisle, sv, su) => {
+    const ux = Math.cos(angle), uz = Math.sin(angle), vx = -uz, vz = ux, out = [], period = 2 * BAY_D + aisle;
+    const us = lot.pts.map(([x, z]) => x * ux + z * uz), vs = lot.pts.map(([x, z]) => x * vx + z * vz), u1 = Math.max(...us), v1 = Math.max(...vs);
+    for (let base = Math.min(...vs) + sv - period; base < v1; base += period) for (const [dv, dir] of [[BAY_D / 2, -1], [BAY_D + aisle + BAY_D / 2, 1]]) {
+      const v = base + dv;
+      for (let u = Math.min(...us) + su - BAY_W / 2; u < u1; u += BAY_W) {
+        const b = { x: ux * u + vx * v, z: uz * u + vz * v, ux: vx * dir, uz: vz * dir, w: BAY_W, d: BAY_D, lot: li };
+        if (fits(b, lot)) out.push(b);
+      }
+    }
+    return out;
+  };
+  // (the longest edge of the lot and the longest stretch of aisle in it)
+  const longest = (lines) => lines.map(([p, q]) => ({ a: Math.atan2(q[1] - p[1], q[0] - p[0]), l: Math.hypot(q[0] - p[0], q[1] - p[1]) })).sort((p, q) => q.l - p.l)[0]?.a;
+  const main = principalAxis(lot.pts), ways = [Math.atan2(main[1], main[0]), longest(lot.pts.map((p, i) => [p, lot.pts[(i + 1) % lot.pts.length]])), longest(aisles.flatMap((a) => a.pts.slice(1).map((p, i) => [a.pts[i], p])))].filter(Number.isFinite);
+  const good = (list) => (score && score(li, list)) || 0;
+  let best = { list: along, k: good(along) };
+  const tryOne = (...at) => { const list = rows(...at), k = good(list); if (k > best.k + 1e-6 || (k === best.k && list.length > best.list.length)) best = { list, k, at }; };
+  for (const way of ways) for (const aisle of score ? [6, AISLE, 7.3, 8] : [AISLE]) for (let sv = 0; sv < 2 * BAY_D + aisle; sv += 1) for (let su = 0; su < BAY_W; su += BAY_W / (score ? 3 : 1)) tryOne(way, aisle, sv, su);
+  // (then nearer: a row a hundred metres long is out by half a car at one degree)
+  if (score && best.at) for (const step of [1, 0.5]) { const [w, a, v, u] = best.at; for (const dw of [-1, 0, 1]) for (const dv of [-0.5, 0, 0.5]) for (const du of [-0.5, 0, 0.5]) for (const da of [-0.3, 0, 0.3]) tryOne(w + dw * step * Math.PI / 180, a + da * step, v + dv * step, u + du * step); }
+  return best.list;
 }
 
 // Car colours seen in a typical car park (white, black, greys and silver most of all)

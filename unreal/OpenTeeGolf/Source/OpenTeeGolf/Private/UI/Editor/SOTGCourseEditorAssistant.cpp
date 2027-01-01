@@ -314,6 +314,13 @@ void SOTGCourseEditor::ReloadSource(const FString& Say, TFunction<void()> Then)
 		Self->Src = New;
 		Self->Saved = New;
 		Self->bDirty = false;
+		// (what it put straight in the game's folder - trees' kinds, models put up - read again, and the game
+		// reads the course afresh. Buildings placed here and not saved yet stay)
+		const bool bOwnStruct = !Self->Struct.Same(Self->StructSaved);
+		const FOTGStructures Mine = Self->Struct, MineSaved = Self->StructSaved;
+		if (UGameInstance* G = GI()) if (UOTGCourseSubsystem* C = G->GetSubsystem<UOTGCourseSubsystem>()) C->LastExport = nullptr;
+		Self->LoadDesigns();
+		if (bOwnStruct) { Self->Struct = Mine; Self->StructSaved = MineSaved; }
 		Self->UndoStack.Reset();
 		Self->ClearPick();
 		Self->FindShape = INDEX_NONE;
@@ -433,6 +440,8 @@ void SOTGCourseEditor::AssistOne(const FString& SetId, int32 Index, bool bKeep)
 int32 SOTGCourseEditor::PutRocksInGame()
 {
 	if (!bLevelKnown || GameDir.IsEmpty()) return 0;
+	// (as the game's folder has it now: an assistant may have changed trees in it since it was read here)
+	Design = FOTGTreeDesign::Load(GameDir);
 	const int32 Was = Design.Rocks.FilterByPredicate([](const FOTGRockEdit& E) { return E.bSource; }).Num();
 	if (!Was && !Src.Rocks.Num()) return 0;
 	Design.Rocks.RemoveAll([](const FOTGRockEdit& E) { return E.bSource; });
@@ -643,7 +652,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		AssistStart->SetGoing(bGoing);
 		TSharedRef<SVerticalBox> S = SNew(SVerticalBox);
 		S->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Note(bGoing ? TEXT("Claude goes on with the survey from where it stopped.")
-			: TEXT("Claude looks for photos of the real course on the web, compares every hole, and lists here what it would change: trees, buildings, rocks, sea cliffs. Nothing changes until you say yes. It uses your own Claude plan, and a whole course uses a lot of it: if it reaches your limit, go on later. What it looks at is sent to Anthropic."))];
+			: TEXT("Claude looks for photos of the real course on the web, compares every hole, and lists here what it would change: trees, car parks, buildings, rocks, sea cliffs. Nothing changes until you say yes. It uses your own Claude plan, and a whole course uses a lot of it: if it reaches your limit, go on later. What it looks at is sent to Anthropic."))];
 		S->AddSlot().AutoHeight()[AssistStart.ToSharedRef()];
 		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Compare with photos of the real course"), S)];
 	}

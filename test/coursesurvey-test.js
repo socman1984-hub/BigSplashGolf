@@ -25,7 +25,10 @@ const courseNow = () => fs.readFileSync(`${base}.real.json`, 'utf8') + fs.readFi
 const picture = (shade) => jpeg.encode({ width: 640, height: 480, data: Buffer.alloc(640 * 480 * 4, shade) }, 80).data;
 const make = () => createCourseMcp({ coursesDir: dir, version: '1', aerial: async () => ({ aerial: picture(9), map: picture(9) }), download: async (u) => picture(+u.match(/(\d+)\.jpg/)[1]) });
 let mcp = make();
-const tool = async (name, args = {}) => { const r = await mcp.call(name, { course: ID, ...args }, 'tester'); return { bad: !!r.isError, text: r.content[0].text }; };
+const tool = async (name, args = {}) => {
+  // (said for every area; what happens without is tested on its own below)
+  if (name === 'record_survey') args = { trees_compared: 'as in the photos', ...(args.hole ? {} : { car_parks_compared: 'none' }), ...args };
+  const r = await mcp.call(name, { course: ID, ...args }, 'tester'); return { bad: !!r.isError, text: r.content[0].text }; };
 const ok = async (name, args) => { const r = await tool(name, args); assert.ok(!r.bad, r.text); return r.text; };
 const no = async (name, args, why) => { const r = await tool(name, args); assert.ok(r.bad, `${name} should have been refused`); assert.match(r.text, why); };
 const photo = async (n, more = {}) => (await ok('add_reference_photo', { url: `https://example.org/${n}.jpg`, page: 'https://example.org/tour', ...more })).match(/photo (\w+)/)[1];
@@ -224,6 +227,129 @@ assert.match(await ok('model_next'), /Nothing is left to build[\s\S]*not up[\s\S
 assert.match(await ok('model_next', { id: cid }), /only go on if the player asked for a change/);
 await ok('model_next', { id: cid, do: 'drop' });
 assert.deepEqual(list(), ['up']);
+
+// ---- an area isn't done until its trees are compared, nor the grounds until the car parks are
+await ok('survey_course', { do: 'restart' });
+await no('record_survey', { hole: 1, summary: 'x', trees_compared: '' }, /Compare the trees/);
+await no('record_survey', { summary: 'x', car_parks_compared: '' }, /Compare every car park/);
+
+// ---- car parks: the map's, one reshaped, one new, one taken out, each refused where it can't be one
+const real = () => JSON.parse(fs.readFileSync(`${base}.real.json`, 'utf8')), sq = (x, z, s) => [[x, z], [x + s, z], [x + s, z + s], [x, z + s]];
+fs.writeFileSync(path.join(`${base}.sat`, 'parking.json'), JSON.stringify({ lots: [{ pts: [...sq(0, -100, 30), [0, -100]], surface: 'asphalt' }, { pts: sq(100, -100, 30), surface: 'gravel' }], aisles: [], spaces: [] }));
+fs.writeFileSync(`${base}.real.json`, JSON.stringify({ ...real(), features: { ...real().features, green: [{ pts: sq(-310, -10, 20) }] } }));
+mcp = createCourseMcp({ coursesDir: dir, version: '1', gameDir: game, modsDir: mods, aerial: async () => ({ aerial: picture(9), map: picture(9) }) });
+assert.deepEqual(JSON.parse(await ok('get_course')).car_parks.map((l) => [l.x, l.z, l.square_metres, l.surface]), [[15, -85, 900, 'asphalt'], [115, -85, 900, 'gravel']]);
+assert.match(await ok('view_course_area', { x: 60, z: -85, size_m: 200, layer: 'both' }), /Car parks it has \(blue\): asphalt, 900 square metres/);
+const lot = (more) => ({ type: 'set_parking', why: 'the aerial photo', photos: ['aerial'], sure: 'high', ...more });
+const noLot = async (more, why) => assert.match((await edit([lot(more)])).text, why);
+await noLot({ points: sq(0, 0, 5) }, /25 square metres/);
+await noLot({ points: [[0, 0], [30, 30], [30, 0], [0, 30]] }, /crosses itself/);
+await noLot({ points: sq(-312, -12, 24) }, /lies on a green|there is/);
+await noLot({ points: sq(3, -98, 30) }, /a car park there already/);
+await noLot({ x: 15, z: -85, points: sq(0, -100, 30) }, /that shape already/);
+await noLot({ x: 400, z: 400, remove: true }, /no car park at/);
+t = (await edit([lot({ x: 15, z: -85, points: sq(4, -100, 40) }), lot({ x: 115, z: -85, remove: true }), lot({ points: sq(200, 0, 25), surface: 'grass' })])).text;
+assert.match(t, /^3 changes wait[\s\S]*reshaped: 1600 square metres, was 900/);
+assert.equal(real().features.parking, undefined, 'nothing changed before the yes');
+const parks = mcp.editors.state(ID).pending.filter((q) => q.type === 'set_parking');
+assert.deepEqual(mcp.editors.decide(ID, parks.map((q) => ({ id: q.id, do: 'apply' }))).applied, 3);
+assert.deepEqual(real().features.parking, [{ pts: sq(4, -100, 40), surface: 'asphalt' }, { pts: sq(200, 0, 25), surface: 'grass' }]);
+const parkSet = mcp.editors.state(ID).sets[0].id;
+mcp.editors.one(ID, { set: parkSet, change: 1, do: 'remove' });
+assert.equal(real().features.parking.length, 3, 'one of them taken back: the lot is there again');
+await ok('undo_changes', { id: parkSet });
+assert.equal(real().features.parking, undefined, 'all of it taken back: the map\'s own again');
+
+// (a lot someone drew is filled with bays, and where the photo's cars are; the map's own keeps to its aisle)
+const { layoutParking } = await import('../public/js/parking.js');
+const big = [[0, 0], [96, 26], [87, 58], [-9, 32]], oneAisle = [{ pts: [[-4, 16], [91, 42]] }], lay = (drawn, score) => layoutParking({ lots: [{ pts: big, ...(drawn ? { drawn } : {}) }], aisles: oneAisle, spaces: [] }, score);
+const lineOnly = lay(false).length, full = lay(true).length;
+assert.ok(lineOnly > 20 && full > lineOnly * 1.4, `${lineOnly} bays along the aisle, ${full} in the whole lot`);
+// (cars in rows along the lot's edge, the first 3 m in from it: the bays go there, not where the pattern starts)
+const way = Math.atan2(26, 96), across = (b) => -b.x * Math.sin(way) + b.z * Math.cos(way);
+const fitted = lay(true, (li, list) => list.filter((b) => Math.abs(across(b) - 3.9) < 0.5 || Math.abs(across(b) - 15.9) < 0.5).length);
+assert.ok(fitted.filter((b) => Math.abs(across(b) - 3.9) < 0.5).length > 25 && fitted.filter((b) => Math.abs(across(b) - 15.9) < 0.5).length > 25);
+
+// ---- trees that stand in the game: their kind and height put right where they stand
+const G = (n) => path.join(game, ID, n), design = () => JSON.parse(fs.readFileSync(G('trees_design.json'), 'utf8'));
+const stand = [[-200, -200, 'oak', 10], [-190, -200, 'oak', 20], [-180, -200, 'pine', 15], [300, -300, 'oak', 12]];
+fs.writeFileSync(G('play.json'), JSON.stringify({ trees: stand.map(([x, z, k]) => [x, z, 1, 0.3, k, 0, 1, 1, 1]) }));
+fs.writeFileSync(G('trees.json'), JSON.stringify(stand.map(([, , kind, h]) => ({ kind, h: h * 100 }))));
+const mine = { x: 300, z: -300, hue: 10, size: 1.5 };   // (the player's own edit)
+fs.writeFileSync(G('trees_design.json'), JSON.stringify({ version: 1, species: { oak: { model: 'auto', size: 1, density: 1 } }, trees: [mine], rockEdits: [{ x: 1, z: 1 }] }));
+const fresh = () => createCourseMcp({ coursesDir: dir, version: '1', gameDir: game, modsDir: mods, aerial: async () => ({ aerial: picture(9), map: picture(9) }) });
+mcp = fresh();
+assert.match(await ok('view_course_area', { x: -190, z: -200, size_m: 100, layer: 'built' }), /Their kinds in the game: 2 oak \(10-20 m\), 1 pine \(15 m\)\. One by one: oak 10 m at pixel/);
+const wood = (more) => ({ type: 'set_trees', x: -190, z: -200, radius_m: 30, why: 'pines in the photo', photos: ['aerial'], ...more });
+const noWood = async (more, why) => assert.match((await edit([wood(more)])).text, why);
+await noWood({}, /say what they should be/);
+await noWood({ species: 'conifer' }, /one species, not a mix/);
+await noWood({ species: 'birch', from: ['elm'] }, /no elm within 30 m.*there are 2 oak/);
+await noWood({ species: 'pine', from: ['pine'] }, /are that already/);
+await noWood({ model: 'mod:no/trees/such' }, /no tree model/);
+await ok('survey_course', { do: 'stop' });
+t = (await edit([wood({ species: 'pine', from: ['oak'], height_m: 18 }), wood({ x: 300, z: -300, species: 'birch' })])).text;
+assert.match(t, /2 trees within 30 m of \(-190, -200\) \(2 oak \(10-20 m\)\) now pine, about 18 m high/);
+assert.deepEqual(design().trees, [{ ...mine, kind: 'birch' }, { x: -200, z: -200, kind: 'pine', size: 1.2 }, { x: -190, z: -200, kind: 'pine', size: 1.2 }]);
+assert.deepEqual(design().rockEdits, [{ x: 1, z: 1 }], 'the rest of the player\'s design is as it was');
+assert.equal(mcp.editors.state(ID).sets[0].changes[0].undo.trees, 2);
+assert.match((await edit([wood({ height_m: 3 })])).text, /m high \(not 3: a tree can be made 0\.4 to 2\.5 times/);
+await ok('undo_changes');
+// (one the player has changed since is theirs)
+fs.writeFileSync(G('trees_design.json'), JSON.stringify({ ...design(), trees: design().trees.map((e) => (e.x === -190 ? { ...e, kind: 'elm' } : e)) }));
+mcp = fresh();
+await ok('undo_changes');
+assert.deepEqual(design().trees, [mine, { x: -190, z: -200, kind: 'elm', size: 1.2 }]);
+// (lists that disagree: nothing is touched)
+fs.writeFileSync(G('trees.json'), '[]');
+mcp = fresh();
+assert.match((await edit([wood({ species: 'birch' })])).text, /tree lists disagree/);
+fs.writeFileSync(G('trees.json'), JSON.stringify(stand.map(([, , kind, h]) => ({ kind, h: h * 100 }))));
+mcp = fresh();
+
+// ---- a kind of tree the game hasn't got: agreed, modelled, shown, drawn
+await ok('survey_course', { do: 'restart' });
+await ok('view_reference_photo', { photo: building });
+const stone = { what: 'Italian stone pine', like: 'pine', height_m: 14, crown_m: 11, where: [{ x: -195, z: -200, radius_m: 8, height_m: 12 }], add_at: [[-120, -120]], all_of: 'pine', why: 'flat parasol crowns', photos: [building], sure: 'high' };
+await no('record_survey', { hole: 1, summary: 'x', new_trees: [{ ...stone, what: 'Pine' }] }, /the simulator has that one/);
+await no('record_survey', { hole: 1, summary: 'x', new_trees: [{ ...stone, like: 'stone pine' }] }, /like must be/);
+await no('record_survey', { hole: 1, summary: 'x', new_trees: [{ ...stone, where: [{ x: 0, z: 400, radius_m: 5 }] }] }, /add_at is for ones/);
+await no('record_survey', { hole: 1, summary: 'x', new_trees: [{ ...stone, all_of: undefined, where: [], add_at: [] }] }, /say where/);
+await ok('record_survey', { hole: 1, summary: 'Stone pines', new_trees: [stone] });
+await ok('record_survey', { hole: 1, summary: 'Said twice', new_trees: [stone] });
+const kinds = mcp.editors.state(ID).pending.filter((q) => q.build?.tree);
+assert.equal(kinds.length, 1, 'put forward once');
+assert.match(kinds[0].text, /^Model in Blender: Italian stone pine, about 14 m high, for 4 trees \(every pine on the course and more\)/);
+mcp.editors.decide(ID, [{ id: kinds[0].id, do: 'apply' }]);
+t = await ok('model_next');
+const tid = t.match(/^id: (\w+)/m)[1], [tglb, tpic] = files(t);
+assert.match(t, /Model this tree[\s\S]*alphaMode MASK[\s\S]*Never use a photo from the web as a texture/);
+assert.match(tglb, /Test Links\/trees\/italian_stone_pine\.glb$/);
+fs.writeFileSync(tpic, picture(50));
+fs.writeFileSync(tglb, glb(11, 40, 11));
+await no('offer_model', offer(tid), /Put its size right/);
+fs.writeFileSync(tglb, glb(11, 14, 11, {}, 180000));
+await no('offer_model', offer(tid), /50000 at most for a tree/);
+fs.writeFileSync(tglb, glb(11, 14, 11));
+assert.match((await tool('offer_model', { id: tid, do: 'check' })).text, /need cards with an alpha mask/);
+fs.writeFileSync(tglb, glb(11, 14, 11, { materials: [{ alphaMode: 'MASK' }] }));
+const beforeTrees = fs.readFileSync(G('trees_design.json'), 'utf8');
+assert.match(await ok('offer_model', offer(tid)), /waits for the player/);
+await ok('offer_model', offer(tid));
+assert.equal(fs.readFileSync(G('trees_design.json'), 'utf8'), beforeTrees, 'no tree changes before the yes');
+models = mcp.editors.state(ID).pending.filter((q) => q.type === 'set_trees');
+assert.deepEqual(models.map((q) => q.text.replace(/, \d+ yards.*/, '')), ['Draw 1 tree as Italian stone pine (every pine on the course)', 'Draw 2 trees as Italian stone pine', 'Plant 1 tree as Italian stone pine']);
+assert.equal(models[0].photos[0], `model_${tid}`);
+assert.equal(list().at(-1), 'waiting');
+mcp.editors.decide(ID, models.map((q) => ({ id: q.id, do: 'apply' })));
+const MODEL = 'mod:Test Links/trees/italian_stone_pine', drawn = design();
+assert.equal(drawn.species.pine.model, MODEL);
+assert.deepEqual(drawn.trees.filter((e) => e.model).map((e) => [e.x, e.z, !!e.added, e.kind, e.model]), [[-190, -200, false, 'pine', MODEL], [-200, -200, false, 'pine', MODEL], [-120, -120, true, 'pine', MODEL]]);
+assert.equal(Math.round(design().trees.filter((e) => e.x < -185 && !e.added).reduce((n, e) => n + { '-200': 10, '-190': 20 }[e.x] * e.size, 0) / 2), 12, 'and as tall as was said');
+assert.equal(list().at(-1), 'up');
+await ok('undo_changes');
+assert.deepEqual([design().species.pine.model, design().trees], ['auto', JSON.parse(beforeTrees).trees]);
+assert.equal(list().at(-1), 'not up');
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('course survey: all good');

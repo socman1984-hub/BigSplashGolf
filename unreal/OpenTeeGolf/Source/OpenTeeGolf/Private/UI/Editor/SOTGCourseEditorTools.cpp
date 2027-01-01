@@ -264,6 +264,10 @@ void SOTGCourseEditor::RestoreRemoved()
 void SOTGCourseEditor::SaveForests(const FString& Say)
 {
 	if (GameDir.IsEmpty()) { Status = TEXT("Put the course in the game first: forests are kept with it"); Changed(); return; }
+	// (the forests alone: an assistant may have changed trees in the game's folder since it was read here)
+	FOTGTreeDesign Now = FOTGTreeDesign::Load(GameDir);
+	Now.Forests = Design.Forests;
+	Design = Now;
 	Status = Design.Save(GameDir) ? Say + TEXT(" (saved for the game)") : FString(TEXT("Couldn't save the forests"));
 	// (the game reads the course afresh next time it's played)
 	if (UGameInstance* G = GI()) if (UOTGCourseSubsystem* C = G->GetSubsystem<UOTGCourseSubsystem>()) C->LastExport = nullptr;

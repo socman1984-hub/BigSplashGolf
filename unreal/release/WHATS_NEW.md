@@ -7,6 +7,11 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 (about the game itself). Keep a title to a few words and the rest to two or three short sentences. The game
 and GitHub put them in order by label. The newest version should have a title on every line.
 
+## 0.47.2 - not out yet
+- [New] **Compare your course with the real one.** Claude can look for photos of the real course on the web, go round every hole and list what it would change: trees and what kind they are, car parks, buildings, rocks and sea cliffs. Each change says why, and nothing changes until you say yes. Press Start with Claude on the course editor's AI assistant tab, or tick Have Claude compare it with photos before you build a course. You need the Claude app, and it uses your own Claude plan, a lot of it for a whole course. It's new, so tell us how it goes.
+- [New] **Claude builds what you said yes to.** When the comparison finds a clubhouse, a big rock or a kind of tree the game doesn't have, say yes and press Build with Claude. It makes a 3D model of it in Blender, which is free, and shows you a picture before it goes on the course. Apply puts it up, and Skip leaves it off. The game helps you set up Claude and Blender, and asks first.
+- [New] **Sea cliffs like the real ones.** Cliffs by the sea used to be pale, smooth and bare on every course. Claude can now match them to photos: the color of the rock, ledges, blocks or columns, plants growing on them, and rock or sand at the bottom. It's part of comparing your course with the real one.
+
 ## 0.47.1 - 31 December 2026
 - [New] **Connect Claude and Blender with one button.** To build things from your photos, you no longer have to edit Claude's settings or install Blender's add-on yourself. Go to How to > Build something from your photos, step 2, and press Set it up for me. It tells you what it will change and asks first.
 - [Fixed] **Pale streaks across the grass.** On warm-weather and seaside courses, thin sandy streaks ran over the tees, fairways and rough, whichever grass you picked. They're gone, and the sand now stays by the water. Thanks to nbargolf.

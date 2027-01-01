@@ -566,7 +566,8 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			if (!FPaths::FileExists(File) || !otg::ReadGreyPng(File, 8, W, H, Px) || W != H) { W = H = 4096; Px.Init(0, int64(W) * H); }
 			const double Ms = Span / W;
 			TArray<const FOTGSourceShape*> Now;
-			for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == TEXT("parking") && S.Pts.Num() >= 3) Now.Add(&S);
+			// (a gravel or grass one has no asphalt to paint)
+			for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == TEXT("parking") && S.Pts.Num() >= 3 && S.Surface != TEXT("gravel") && S.Surface != TEXT("grass")) Now.Add(&S);
 			auto Field = [&](const FOTGSourceShape* S, double X, double Z) {
 				const double D = EdgeDist(S->Pts, X, Z) / Ms;
 				return FMath::Clamp(0.5 + (InPoly(S->Pts, X, Z) ? D : -D) * 0.5, 0.0, 1.0);
@@ -601,7 +602,8 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 				L.Add(MakeShared<FJsonValueObject>(O));
 			}
 			WriteJson(FPaths::Combine(Dir, TEXT("parking_edit.json")), MakeShared<FJsonValueArray>(L), false);
-			if (In.Num()) Full.Add(TEXT("cars in the car parks"));
+			// (one taken out too: its cars and bays still stand there)
+			Full.Add(TEXT("cars in the car parks"));
 		}
 	}
 

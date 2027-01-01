@@ -1201,7 +1201,9 @@ const httpServer = http.createServer(async (req, res) => {
       const mapped = await withTask(m[1], 'parking', () => ensureParking(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, reporter(m[1], 'parking')));
       // (the car parks the course editor has - the map's moved, its own drawn or found in the photo - in place of the map's)
       const own = ownLots(real);
-      return json(res, own ? { ...mapped, lots: own } : mapped);
+      // (drawn: not one of the map's as it was, so what the map knows inside it may be one aisle of many)
+      const asMapped = (l) => (mapped.lots || []).some((q) => q.pts?.length >= 3 && l.pts.every(([x, z]) => q.pts.some(([u, v]) => Math.abs(u - x) < 0.15 && Math.abs(v - z) < 0.15)));
+      return json(res, own ? { ...mapped, lots: own.map((l) => (asMapped(l) ? l : { ...l, drawn: true })) } : mapped);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/buildings$/))) {
       const f = courseFile(m[1]);

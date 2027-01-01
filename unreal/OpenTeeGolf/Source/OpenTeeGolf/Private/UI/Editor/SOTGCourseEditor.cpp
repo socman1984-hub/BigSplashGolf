@@ -659,6 +659,23 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			Changed();
 			TestAt = FPlatformTime::Seconds() + 2;
 		}
+		// (-editortestassistapply: all that waits for a yes applied, as Apply all does, then Save)
+		else if (TestStep == 1 && AssistPending.Num() && !bApplyTested && FParse::Param(FCommandLine::Get(), TEXT("editortestassistapply")))
+		{
+			bApplyTested = true;
+			TArray<FString> All;
+			for (const FAssistItem& I : AssistPending) if (I.Type != TEXT("build")) All.Add(I.Id);
+			AssistDecide(All, true);
+			TestAt = FPlatformTime::Seconds() + 6;
+		}
+		else if (TestStep == 1 && bApplyTested)
+		{
+			const int32 Edited = Design.Trees.Num();
+			UE_LOG(LogTemp, Display, TEXT("editortest: applied: %s; %d tree edits read"), *Status, Edited);
+			Save(1);
+			TestStep = 4;
+			TestAt = FPlatformTime::Seconds() + 5;
+		}
 		// (-editortestphotoonly: Photo only on, as H does)
 		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestphotoonly")) && !bPhotoOnly) { SetPhotoOnly(true); TestAt = FPlatformTime::Seconds() + 1; }
 		// (-editortestreview: the first of the shapes to review shown, as its Show button does)
