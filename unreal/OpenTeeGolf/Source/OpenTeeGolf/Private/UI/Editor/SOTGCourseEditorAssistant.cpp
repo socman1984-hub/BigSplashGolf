@@ -475,7 +475,7 @@ int32 SOTGCourseEditor::PutRocksInGame()
 	// (as the game's folder has it now: an assistant may have changed trees in it since it was read here)
 	Design = FOTGTreeDesign::Load(GameDir);
 	const int32 Was = Design.Rocks.FilterByPredicate([](const FOTGRockEdit& E) { return E.bSource; }).Num();
-	if (!Was && !Src.Rocks.Num()) return 0;
+	if (!Was && !Src.Rocks.Num() && !Design.Beds.Num() && !Src.Beds.Num()) return 0;
 	Design.Rocks.RemoveAll([](const FOTGRockEdit& E) { return E.bSource; });
 	for (const FOTGCourseSource::FRock& R : Src.Rocks)
 	{
@@ -484,9 +484,13 @@ int32 SOTGCourseEditor::PutRocksInGame()
 		E.bAdded = true; E.bSource = true;
 		E.Size = FMath::Clamp(R.Size, FOTGRockEdit::SizeLo, FOTGRockEdit::SizeHi);
 		E.Model = FOTGTreeDesign::RockModels().Contains(R.Look) ? R.Look : FString();
+		E.Lift = R.Lift; E.Face = R.Face;
 	}
+	// (and its planting)
+	Design.Beds = Src.Beds;
+	for (FOTGBed& B : Design.Beds) for (FOTGBed::FPlant& P : B.Plants) { P.X -= LevelX0; P.Z = LevelZ1 - P.Z; }
 	if (!Design.Save(GameDir)) { UE_LOG(LogTemp, Warning, TEXT("Couldn't save the assistant's rocks for the game")); return 0; }
-	UE_LOG(LogTemp, Display, TEXT("Course editor: %d rocks your assistant laid put in the game (was %d)"), Src.Rocks.Num(), Was);
+	UE_LOG(LogTemp, Display, TEXT("Course editor: %d rocks your assistant laid put in the game (was %d), and %d beds it planted"), Src.Rocks.Num(), Was, Src.Beds.Num());
 	return Src.Rocks.Num();
 }
 
@@ -774,7 +778,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		AssistStart->SetGoing(bGoing);
 		TSharedRef<SVerticalBox> S = SNew(SVerticalBox);
 		S->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Note(bGoing ? TEXT("Claude goes on with the survey from where it stopped.")
-			: TEXT("Claude looks for photos of the real course on the web, compares every hole, and lists here what it would change: trees, buildings, fences, bridges, car parks, rocks, sea cliffs, and the outlines of greens, fairways and bunkers. Nothing changes until you say yes. It uses your own Claude plan, and a whole course uses a lot of it: if it reaches your limit, go on later. What it looks at is sent to Anthropic."))];
+			: TEXT("Claude looks for photos of the real course on the web, compares every hole, and lists here what it would change: trees, buildings, fences, bridges, car parks, rocks, rock walls and the flowers and shrubs planted round them, sea cliffs, and the outlines of greens, fairways and bunkers. Nothing changes until you say yes. It uses your own Claude plan, and a whole course uses a lot of it: if it reaches your limit, go on later. What it looks at is sent to Anthropic."))];
 		S->AddSlot().AutoHeight()[AssistStart.ToSharedRef()];
 		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Compare with photos of the real course"), S)];
 	}

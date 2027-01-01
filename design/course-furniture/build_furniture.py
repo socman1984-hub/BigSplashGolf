@@ -263,7 +263,7 @@ def make(name, lod=0):
     else: [me.materials.append(MATS[k][0]) for k in names]; me.polygons.foreach_set('material_index', [names.index(s) for s in S])
     o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o); print('PIECE', name, lod, sum(len(p.vertices) - 2 for p in me.polygons), 'triangles', [round(c, 3) for c in o.dimensions]); return o
 if opt('--game'):
-    SLOT = [bpy.data.materials.new(n) for n in ('M_BS_Furniture', 'M_BS_Badge')]
+    SLOT = [bpy.data.materials.new(n) for n in ('M_BS_Garden' if opt('--set') == 'garden' else 'M_BS_Furniture', 'M_BS_Badge')]
     for name in PIECES:
         for lod in range(3 if name.startswith('Digit') else 4):
             o = make(name, lod); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o

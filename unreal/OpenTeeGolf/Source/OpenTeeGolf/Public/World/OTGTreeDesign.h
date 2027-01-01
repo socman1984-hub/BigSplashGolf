@@ -48,6 +48,9 @@ struct FOTGRockEdit
 	float Size = 1.f;               // x its size (an added rock: metres across)
 	FString Model;                  // (its look instead: RockModels; empty: as the course's rocks are)
 	bool bSource = false;           // (laid by the player's AI assistant: copied from the course's source on the course editor's Save)
+	// (a stone of a stacked wall: m above the wall's foot, which is at X, Z, and the way the wall looks,
+	// degrees clockwise from north - the game leans it on the bank behind. Below 0: lies on the ground)
+	float Lift = -1.f, Face = 0.f;
 	static constexpr float SizeLo = 0.3f, SizeHi = 4.f;
 };
 
@@ -61,6 +64,21 @@ struct FOTGBushEdit
 	float Size = 1.f;               // x its size (an added bush: its shrub's size in the game)
 	FString Model;                  // (drawn as this shrub instead: BushModels; empty: as the course's bushes are)
 	static constexpr float SizeLo = 0.3f, SizeHi = 2.5f;
+};
+
+// Planting the player's AI assistant set as part of a landscaped feature (the course editor's Save copies
+// it from the course's source: lib/coursemcp.js setPlants): one kind of plant, each where it stands
+// (the level's metres), its size across and which of the colours it is
+struct FOTGBed
+{
+	struct FPlant { double X = 0, Z = 0; float Size = 1.f; int32 Colour = 0; };
+	FString Plant;                  // flowers spikes grass shrub blossom (Mesh)
+	TArray<FColor> Colours;
+	TArray<FPlant> Plants;
+	static constexpr float SizeLo = 0.2f, SizeHi = 3.f;
+	static FString Mesh(const FString& Plant);   // (its model: FOTGScenery::Furniture's name; empty: no such plant)
+	static bool Read(const TSharedPtr<class FJsonObject>& O, FOTGBed& Out);   // ({ plant, colors, pts: [[x, z, size, colour]] })
+	TSharedRef<class FJsonObject> ToJson() const;
 };
 
 // A forest's make-up - a forest preset, made in the studio (SOTGStudio) and kept in the library
@@ -118,6 +136,7 @@ struct OPENTEEGOLF_API FOTGTreeDesign
 	float BushSize = 1.f, BushDensity = 1.f;
 	FString BushModel;                                         // (their look: BushModels; empty: the game's mix)
 	TArray<FOTGBushEdit> Bushes;
+	TArray<FOTGBed> Beds;                                      // (the assistant's planting)
 	TArray<FOTGForest> Forests;                                // (the course editor's: OTGCourseData ForEachDesignedTree)
 	const FOTGForest* ForestAt(double X, double Z) const;      // (the last drawn that holds it)
 

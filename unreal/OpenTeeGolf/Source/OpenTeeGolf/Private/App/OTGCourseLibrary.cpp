@@ -99,7 +99,7 @@ namespace
 		L.Trees = LibCount(Real, TEXT("userTrees")) + LibCount(Trees, TEXT("trees"));
 		int32 N = LibCount(Trees, TEXT("forests")) + LibCount(LibIn(Files, TEXT("structures.json")), TEXT("buildings")) + LibCount(LibIn(Files, TEXT("bridges.json")), TEXT("bridges"))
 			+ LibCount(LibIn(Files, TEXT("flyover.json")), TEXT("holes"));
-		for (const TCHAR* K : { TEXT("treeAreas"), TEXT("removedTrees"), TEXT("removedRoads"), TEXT("tallGrass"), TEXT("rocks"), TEXT("buildingTypes") }) N += LibCount(Real, K);
+		for (const TCHAR* K : { TEXT("treeAreas"), TEXT("removedTrees"), TEXT("removedRoads"), TEXT("tallGrass"), TEXT("rocks"), TEXT("beds"), TEXT("buildingTypes") }) N += LibCount(Real, K);
 		for (const TCHAR* K : { TEXT("ground_edits.json"), TEXT("rough_edits.json"), TEXT("water_design.json"), TEXT("biomes.json") }) N += LibIn(Files, K).IsValid() ? 1 : 0;
 		if (const TSharedPtr<FJsonObject> F = LibIn(Real, TEXT("features")))
 			for (const auto& Kind : F->Values)

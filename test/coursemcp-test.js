@@ -328,6 +328,49 @@ assert.deepEqual(wait.change.points, [[-300, -100], [-290, -100]]);
 mcp.editors.decide(ID, [{ id: wait.id, do: 'apply' }]);
 assert.equal(real().rocks.length, 4);
 
+// ---- a landscaped feature: a wall of stacked boulders, with flowers at its foot and shrubs on top
+r = await tool('edit_course', { course: ID, note: 'the rock wall', changes: [
+  { type: 'add_rocks', rocks: 'line', points: [[-300, 200], [-280, 200]], rock_size_m: 0.8, rock_look: 'grey', height_m: 1.6, facing_deg: 180 },
+  { type: 'add_plants', plant: 'flowers', plants_as: 'row', points: [[-300, 199], [-280, 199]], rows: 2, colors: ['#D02060', '#f4f4f0'], color_mix: 'drifts' },
+  { type: 'add_plants', plant: 'shrub', plants_as: 'bed', points: [[-300, 203], [-290, 203], [-290, 206], [-300, 206]] },
+  { type: 'add_plants', plant: 'grass', x: -285, z: 204 },
+  { type: 'add_plants', plant: 'blossom', plants_as: 'bed', x: 40, z: -165, radius_m: 4, colors: ['#c03070'] },
+  { type: 'add_rocks', rocks: 'line', points: [[-300, 220], [-280, 220]], height_m: 1.6 },
+  { type: 'add_rocks', rocks: 'line', points: [[-300, 220], [-280, 220]], height_m: 4, rock_size_m: 0.4, facing_deg: 0 },
+  { type: 'add_plants', plant: 'flowers', x: 0, z: 0 },
+  { type: 'add_plants', plant: 'tulip', x: 0, z: 0, colors: ['#ff0000'] },
+  { type: 'add_plants', plant: 'flowers', x: 0, z: 0, colors: ['red'] },
+  { type: 'add_plants', plant: 'flowers', plants_as: 'bed', x: -250, z: 150, radius_m: 20, colors: ['#ff0000'] },
+] });
+assert.match(r.text, /5 made, 6 left out/);
+assert.match(r.text, /a boulder wall 20 m long and 1\.6 m high \(\d+ stones\) \(grey\)/);
+assert.match(r.text, /a row of flowers 20 m long, (red|pink) and white \(\d+ plants\)/);
+for (const why of [/needs facing_deg/, /needs bigger stones/, /flowers need colors/, /plant must be one of/, /colors must be/, /and one change sets 600 at most/]) assert.match(r.text, why);
+const wallPts = real().rocks.at(-1).pts;
+assert.deepEqual([...new Set(wallPts.map((q) => q[3]))], [0, 0.4, 0.8, 1.2], 'four courses');
+assert.ok(wallPts.every((q) => q.length === 5 && q[4] === 180 && q[1] === 200));
+let beds = real().beds;
+assert.deepEqual(beds.map((b) => b.plant), ['flowers', 'shrub', 'grass', 'blossom']);
+assert.ok(beds[0].pts.length > 40 && new Set(beds[0].pts.map((q) => q[3])).size === 2, 'both colours');
+assert.ok(beds[1].pts.every(([x, z]) => x >= -300 && x <= -290 && z >= 203 && z <= 206), 'inside the outline');
+assert.deepEqual([beds[1].colors, beds[2].pts.length], [['#3d5a28'], 1]);
+const marks = mcp.editors.state(ID).sets[0];
+assert.ok(marks.changes[1].r >= 10, 'a row is marked along its length');
+mcp.editors.one(ID, { set: marks.id, change: 2, do: 'remove' });
+assert.deepEqual(real().beds.map((b) => b.plant), ['flowers', 'grass', 'blossom'], 'one bed taken out by itself');
+assert.equal(JSON.parse((await tool('get_course', { course: ID })).text).planting_added.length, 3);
+// (suggested: kept whole until the player says yes)
+await tool('edit_course', { course: ID, note: 'later', mode: 'suggest', changes: [
+  { type: 'add_rocks', rocks: 'line', points: [[-300, 240], [-290, 240]], height_m: 1, facing_deg: 90, rock_size_m: 0.7 },
+  { type: 'add_plants', plant: 'spikes', plants_as: 'row', points: [[-300, 239], [-290, 239]], colors: ['#6040c0'], plant_size_m: 0.5 }] });
+const two = mcp.editors.state(ID).pending.slice(-2);
+mcp.editors.decide(ID, two.map((q) => ({ id: q.id, do: 'apply' })));
+assert.equal(real().rocks.at(-1).pts[0].length, 5);
+assert.deepEqual([real().beds.at(-1).plant, real().beds.at(-1).colors], ['spikes', ['#6040c0']]);
+// (all of it taken back)
+await tool('undo_changes', { course: ID });
+assert.equal(real().beds.length, 3);
+
 // ---- the wish list, for the editors to show and copy
 await tool('log_cannot_build', { course: ID, items: [{ what: 'Stacked stone retaining wall', where: 'behind the 7th green', why: 'rocks are separate stones' }] });
 let wl = mcp.editors.state(ID).wishlist;

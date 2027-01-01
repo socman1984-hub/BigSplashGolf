@@ -61,7 +61,7 @@ H.before(ID);
 l = H.list(ID);
 assert.equal(l.versions[0].kind, 'designers');
 // (the assistant's rocks laid by the game editor's Save are the course's own list, not a design)
-const d = read(path.join(game, 'trees_design.json')); d.rockEdits.push({ ...rock, x: 9 }); write(path.join(game, 'trees_design.json'), d);
+const d = read(path.join(game, 'trees_design.json')); d.rockEdits.push({ ...rock, x: 9 }); d.beds = [{ plant: 'flowers', colors: ['#d02060'], pts: [[1, 2, 0.5, 0]] }]; write(path.join(game, 'trees_design.json'), d);
 H.before(ID);
 assert.equal(H.list(ID).versions.length, l.versions.length);
 
@@ -111,6 +111,7 @@ assert.equal(course().Holes[1].Pins[0].Position.y, 7, 'on the ground as it is no
 assert.deepEqual({ ...course().Holes[1].Pins[0].Position, y: 0 }, c0.Holes[1].Pins[0].Position);
 assert.ok(!fs.existsSync(path.join(game, 'turf.json')), 'a design made since is out');
 assert.equal(read(path.join(game, 'trees_design.json')).rockEdits.length, 2, 'the assistant\'s rocks left to the editor');
+assert.equal(read(path.join(game, 'trees_design.json')).beds.length, 1, 'and its planting');
 l = H.list(ID);
 assert.equal(l.versions.length, n0 + 1);
 assert.equal(l.versions[0].kind, 'restore');

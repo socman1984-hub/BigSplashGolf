@@ -350,9 +350,13 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 				R.P = FVector2D((*A)[0]->AsNumber(), (*A)[1]->AsNumber());
 				R.Size = float((*A)[2]->AsNumber());
 				R.Look = Look;
+				if (A->Num() >= 5) { R.Lift = float((*A)[3]->AsNumber()); R.Face = float((*A)[4]->AsNumber()); }
 				if (FMath::IsFinite(R.P.X) && FMath::IsFinite(R.P.Y) && R.Size > 0) Rocks.Add(MoveTemp(R));
 			}
 		}
+	if (Real.IsValid() && Real->TryGetArrayField(TEXT("beds"), Arr))
+		for (const TSharedPtr<FJsonValue>& V : *Arr)
+			if (FOTGBed B; V.IsValid() && V->Type == EJson::Object && FOTGBed::Read(V->AsObject(), B)) Beds.Add(MoveTemp(B));
 	const TArray<TSharedPtr<FJsonValue>>* Hazards = nullptr;
 	if (Course->TryGetArrayField(TEXT("Hazards"), Hazards))
 		for (const TSharedPtr<FJsonValue>& V : *Hazards)

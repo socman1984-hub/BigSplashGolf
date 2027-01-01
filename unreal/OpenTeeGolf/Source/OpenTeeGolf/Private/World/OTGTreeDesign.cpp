@@ -1,6 +1,7 @@
 // See OTGTreeDesign.h.
 
 #include "World/OTGTreeDesign.h"
+#include "Misc/AutomationTest.h"
 #include "App/OTGMods.h"
 
 #include "Dom/JsonObject.h"
@@ -250,6 +251,11 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 			Num(O, TEXT("size"), E.Size, FOTGRockEdit::SizeLo, FOTGRockEdit::SizeHi);
 			if (O->TryGetStringField(TEXT("model"), E.Model) && !RockModels().Contains(E.Model)) E.Model.Empty();
 			O->TryGetBoolField(TEXT("source"), E.bSource);
+			if (double L; O->TryGetNumberField(TEXT("lift"), L) && FMath::IsFinite(L) && L >= 0)
+			{
+				E.Lift = FMath::Min(float(L), 6.f);
+				if (double F; O->TryGetNumberField(TEXT("face"), F) && FMath::IsFinite(F)) E.Face = float(FMath::Fmod(F, 360.0));
+			}
 			D.Rocks.Add(E);
 		}
 	if (J->TryGetArrayField(TEXT("bushEdits"), List))
@@ -266,6 +272,9 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 			if (O->TryGetStringField(TEXT("model"), E.Model) && !BushModels().Contains(E.Model)) E.Model.Empty();
 			D.Bushes.Add(E);
 		}
+	if (J->TryGetArrayField(TEXT("beds"), List))
+		for (const TSharedPtr<FJsonValue>& V : *List)
+			if (FOTGBed B; V.IsValid() && V->Type == EJson::Object && FOTGBed::Read(V->AsObject(), B)) D.Beds.Add(MoveTemp(B));
 	if (J->TryGetArrayField(TEXT("forests"), List))
 		for (const TSharedPtr<FJsonValue>& V : *List)
 		{
@@ -288,6 +297,49 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 			D.Forests.Add(MoveTemp(F));
 		}
 	return D;
+}
+
+FString FOTGBed::Mesh(const FString& Plant)
+{
+	for (const TCHAR* K : { TEXT("Flowers"), TEXT("Spikes"), TEXT("Grass"), TEXT("Shrub"), TEXT("Blossom") })
+		if (Plant.Equals(K, ESearchCase::IgnoreCase)) return FString(TEXT("Bed")) + K;
+	return FString();
+}
+
+bool FOTGBed::Read(const TSharedPtr<FJsonObject>& O, FOTGBed& Out)
+{
+	const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+	if (!O.IsValid() || !O->TryGetStringField(TEXT("plant"), Out.Plant) || Mesh(Out.Plant).IsEmpty() || !O->TryGetArrayField(TEXT("pts"), List)) return false;
+	TArray<FString> Hex;
+	O->TryGetStringArrayField(TEXT("colors"), Hex);
+	for (const FString& H : Hex) if (H.Len() == 7) Out.Colours.Add(FColor::FromHex(H));
+	if (!Out.Colours.Num()) Out.Colours.Add(FColor(61, 90, 40));
+	for (const TSharedPtr<FJsonValue>& V : *List)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+		if (!V.IsValid() || !V->TryGetArray(A) || A->Num() < 3) continue;
+		FPlant P;
+		P.X = (*A)[0]->AsNumber(); P.Z = (*A)[1]->AsNumber();
+		const double S = (*A)[2]->AsNumber();
+		if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Z) || !(S > 0)) continue;
+		P.Size = float(FMath::Clamp(S, double(SizeLo), double(SizeHi)));
+		P.Colour = A->Num() > 3 ? FMath::Clamp(int32((*A)[3]->AsNumber()), 0, Out.Colours.Num() - 1) : 0;
+		Out.Plants.Add(P);
+	}
+	return Out.Plants.Num() > 0;
+}
+
+TSharedRef<FJsonObject> FOTGBed::ToJson() const
+{
+	const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+	O->SetStringField(TEXT("plant"), Plant);
+	TArray<TSharedPtr<FJsonValue>> Cols, Pts;
+	for (const FColor& C : Colours) Cols.Add(MakeShared<FJsonValueString>(FString::Printf(TEXT("#%02x%02x%02x"), C.R, C.G, C.B)));
+	for (const FPlant& P : Plants)
+		Pts.Add(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueNumber>(P.X), MakeShared<FJsonValueNumber>(P.Z), MakeShared<FJsonValueNumber>(P.Size), MakeShared<FJsonValueNumber>(P.Colour) }));
+	O->SetArrayField(TEXT("colors"), Cols);
+	O->SetArrayField(TEXT("pts"), Pts);
+	return O;
 }
 
 bool FOTGTreeDesign::Save(const FString& Dir) const
@@ -350,6 +402,7 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 			O->SetNumberField(TEXT("size"), E.Size);
 			if (!E.Model.IsEmpty()) O->SetStringField(TEXT("model"), E.Model);
 			if (E.bSource) O->SetBoolField(TEXT("source"), true);
+			if (E.Lift >= 0) { O->SetNumberField(TEXT("lift"), E.Lift); O->SetNumberField(TEXT("face"), E.Face); }
 			List.Add(MakeShared<FJsonValueObject>(O));
 		}
 		J->SetArrayField(TEXT("rockEdits"), List);
@@ -369,6 +422,12 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 			List.Add(MakeShared<FJsonValueObject>(O));
 		}
 		J->SetArrayField(TEXT("bushEdits"), List);
+	}
+	if (Beds.Num())
+	{
+		TArray<TSharedPtr<FJsonValue>> List;
+		for (const FOTGBed& B : Beds) List.Add(MakeShared<FJsonValueObject>(B.ToJson()));
+		J->SetArrayField(TEXT("beds"), List);
 	}
 	if (Forests.Num())
 	{
@@ -397,7 +456,7 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 bool FOTGTreeDesign::IsDefault() const
 {
 	if (AllSize != 1.f || AllDensity != 1.f || !bRocks || RockSize != 1.f || RockDensity != 1.f || !RockModel.IsEmpty() || Trees.Num() || Rocks.Num() || Forests.Num()) return false;
-	if (!bBushes || BushSize != 1.f || BushDensity != 1.f || !BushModel.IsEmpty() || Bushes.Num()) return false;
+	if (!bBushes || BushSize != 1.f || BushDensity != 1.f || !BushModel.IsEmpty() || Bushes.Num() || Beds.Num()) return false;
 	for (const auto& KV : Species) if (KV.Value.Model != TEXT("auto") || KV.Value.Size != 1.f || KV.Value.Density != 1.f) return false;
 	return true;
 }
@@ -531,3 +590,34 @@ bool FOTGTreeDesign::KeepRock(double X, double Z) const
 	if (const FOTGRockEdit* E = RockEditAt(X, Z)) if (E->bRemoved) return false;
 	return bRocks && Hash01(X, Z, 91) < RockDensity;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+// A wall's stones and a bed of flowers, kept in trees_design.json and read back
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGBedsTest, "OpenTeeGolf.Course.WallsAndBeds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FOTGBedsTest::RunTest(const FString&)
+{
+	const FString Dir = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("OTGBedsTest"));
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	FOTGTreeDesign D;
+	FOTGRockEdit Stone;
+	Stone.X = 10; Stone.Z = -4; Stone.bAdded = Stone.bSource = true; Stone.Size = 0.9f; Stone.Lift = 0.45f; Stone.Face = 276.f;
+	D.Rocks.Add(Stone);
+	Stone.X = 20; Stone.Lift = -1.f;
+	D.Rocks.Add(Stone);
+	FOTGBed B;
+	B.Plant = TEXT("flowers");
+	B.Colours = { FColor(200, 50, 110), FColor(244, 244, 240) };
+	B.Plants.Add({ 1.5, 2.5, 0.5f, 1 });
+	D.Beds.Add(B);
+	TestFalse(TEXT("planting is a design"), D.IsDefault());
+	TestTrue(TEXT("saved"), D.Save(Dir));
+	const FOTGTreeDesign R = FOTGTreeDesign::Load(Dir);
+	if (!TestEqual(TEXT("stones"), R.Rocks.Num(), 2) || !TestEqual(TEXT("beds"), R.Beds.Num(), 1)) return false;
+	TestEqual(TEXT("lift"), R.Rocks[0].Lift, 0.45f); TestEqual(TEXT("face"), R.Rocks[0].Face, 276.f);
+	TestTrue(TEXT("a stone on the ground stays there"), R.Rocks[1].Lift < 0);
+	TestTrue(TEXT("colours"), R.Beds[0].Colours == B.Colours);
+	TestEqual(TEXT("which colour"), R.Beds[0].Plants[0].Colour, 1); TestEqual(TEXT("size"), R.Beds[0].Plants[0].Size, 0.5f);
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	return true;
+}
+#endif
