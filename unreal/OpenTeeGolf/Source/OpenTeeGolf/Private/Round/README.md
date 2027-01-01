@@ -204,9 +204,15 @@ than the one before it. Wedges by their loft are codes of their own (L46 to L64)
 
 `otg::calibration` (`OTGCalibration.h`): swings hit on purpose to measure each club, kept in History's games.json
 (kind "calibration", so the online backup has them). `FOTGRoundCalibrate` (OTGRoundCalibrate.cpp) runs it on the
-range, SOTGMainMenuCalibrate.cpp its card and a new player's offer. The caddie's bag starts from them, and
+range, SOTGMainMenuCalibrate.cpp its card and a new player's offer. A club's swings are saved only once the
+player has looked at them and said yes (`Review`, `Confirm`). The caddie's bag starts from them, and
 `AOTGRound::CarryYdOf` is how far the player hits a club. Try it with -calibrate=PW,I7,DR -calibrateshots=3
 -calibratetest (test shots till it's over, photographed), and -calibrateoffer in the menu.
+
+Who's hitting on the range is `AOTGRound::SetHitter` (the one player `Turns.Game` has there, so their hand, clubs,
+distances and the coach's progress all follow): picked on the Practice page's cards (`SOTGMainMenu::PracticeWho`),
+changed from the pause menu or the calibration's bar (`ChangeHitter`), and each turn in the games that take them.
+Everyone's shots, swings and half-done calibration are kept for when they're back. `OTG.Range.Player <name>` does it.
 
 A foam ball (Settings > Ball you're hitting, `otg::practiceball` in App/OTGPracticeBall.h) is turned into a real one
 in `AOTGRound::OnShot`, before anything else sees the shot, so the shot data, History and these distances are all a real

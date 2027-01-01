@@ -62,7 +62,7 @@ struct FOTGTargetGame
 	FString Targets = TEXT("random");   // "random" (a different green each shot - closest: one for the game), "ladder" (50 up to 250 and back), or one green's yards ("150")
 	bool bWhereStops = false;            // (target practice: scored where the ball stops, not where it lands)
 	bool bGreenOnly = true;              // (closest: only balls on the green count)
-	struct FPlayer { FString Name; FLinearColor Colour = FLinearColor(0.95f, 0.75f, 0.1f); };
+	struct FPlayer { FString Name; FLinearColor Colour = FLinearColor(0.95f, 0.75f, 0.1f); FString Id; };   // (Id: their profile's, empty for a name only)
 	TArray<FPlayer> Players;             // (closest, long drive: who takes turns - none, just you)
 	double GridYd = 50;                  // (long drive: the grid's width, yards - 0, no grid: anywhere on the range counts)
 	bool bLessOffline = false;           // (long drive: the distance less how far off the middle line it finished)

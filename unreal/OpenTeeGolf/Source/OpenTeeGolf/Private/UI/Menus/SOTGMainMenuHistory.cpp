@@ -731,13 +731,14 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 
 // Every game played on the range (and golf bocce on a course): for each game its count, the best and
 // the average, then the games newest first. A player picked in the filter: the games they played (and
-// those played on your own)
+// those played with nobody picked)
 TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 {
 	TArray<FOTGGameRecord> Games = otg::gamehistory::List();
 	if (!PlayerName.IsEmpty())
 		Games.RemoveAll([&PlayerName](const FOTGGameRecord& G) {
-			return G.Players.Num() > 1 && !G.Players.ContainsByPredicate([&PlayerName](const FOTGGameRecord::FPlayer& P) { return P.Name == PlayerName; });
+			if (G.Players.Num() == 1 && G.Players[0].Name == TEXT("You")) return false;
+			return G.Players.Num() > 0 && !G.Players.ContainsByPredicate([&PlayerName](const FOTGGameRecord::FPlayer& P) { return P.Name == PlayerName; });
 		});
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Range games"), 22, Ink, "Bold")]
@@ -852,7 +853,8 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 	for (int32 i = 0; i < FMath::Min(Games.Num(), 60); i++)
 	{
 		const FOTGGameRecord& G = Games[i];
-		const FString Sub = When(G.When) + TEXT("  ·  ") + G.Describe + (G.Where.IsEmpty() ? FString() : TEXT("  ·  ") + G.Where);
+		const FString Solo = G.Players.Num() == 1 && G.Players[0].Name != TEXT("You") ? G.Players[0].Name + TEXT("  ·  ") : FString();
+		const FString Sub = When(G.When) + TEXT("  ·  ") + Solo + G.Describe + (G.Where.IsEmpty() ? FString() : TEXT("  ·  ") + G.Where);
 		List->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
 		[
 			SNew(SHorizontalBox)

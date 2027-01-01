@@ -214,12 +214,17 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Setup_.AutoPutt2Ft = FCString::Atod(*B);
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("gimmes"))) { Setup_.bGimmes = true; Setup_.bAutoPutt = false; }   // (testing: gimmes)
-	// (the driving range: on your own, a 7 iron to start - or the club you carry nearest it)
+	// (the driving range: one player at a time - the one the menu said, or the first picked - with a 7 iron
+	// to start, or the club they carry nearest it)
 	bRange = otg::range::IsRange(Data);
 	if (bRange)
 	{
 		RangePlayer = Setup_.Picked.Num() ? Setup_.Picked[0] : FString();
-		Setup_.Picked.Reset();
+		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>())
+		{
+			if (CS->RangeWho) RangePlayer = *CS->RangeWho;
+			CS->RangeWho.Reset();
+		}
 		Setup_.Format = TEXT("stroke");
 		Club = ClubFor(150);
 		// (target practice, if the range was opened for it)
@@ -230,6 +235,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			if (CS->Calibration && !RangeMode.Game) { RangePlayer = CS->Calibration->Player; Calib.Begin(*CS->Calibration); }
 			CS->Calibration.Reset();
 		}
+		Setup_.Picked.Reset();
+		if (!RangePlayer.IsEmpty()) Setup_.Picked.Add(RangePlayer);
 	}
 	bMini = Data->Generated == AOTGMiniGolf::CourseId;
 	// (practice on the course: one player - the first picked, or you - in a round of every hole, from the first)
@@ -285,6 +292,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Players.Add(You);
 		Setup_.Format = TEXT("stroke");
 	}
+	if (bRange) Players[0].Tee.Reset();   // (everyone off the same mat)
 	if (bPractice && Setup_.DrillRound && Setup_.DrillShots.Num())
 	{
 		const auto& Rec = *Setup_.DrillRound;
@@ -819,7 +827,6 @@ void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 	CaddieTalk.Stop();
 	Commentary.Hush();
 	Coach.Stop();
-	Calib.Keep();     // (a club just finished)
 	Scene.ReleaseWeatherSound();
 	Sounds.Stop();
 	if (UGameInstance* GI = GetGameInstance())

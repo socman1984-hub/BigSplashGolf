@@ -247,6 +247,7 @@ public:
 	int32 FinishScore(int32* ToHoleOut = nullptr) const;
 	void PickTurn(int32 Side);         // (a click on a player's name: their turn now - taking turns)
 	bool CanSetTurnOrder() const;      // (several players taking turns at this computer, not a scramble)
+	void ChangeHitter(const FString& Id);   // (the range: someone else hitting - a profile's id, empty for nobody picked. See SetHitter)
 	void SetTurnOrder(const FString& Order);   // (from the menu, part way round: whoever's up plays their shot, then the new order)
 	void ShowTurnMenu() { SetMenuDialog(EMenuDialog::Turn); }   // (the menu's Turns and play order)
 	void SwitchTurn(int32 Side);       // (done: the side's ball, the view behind it)
@@ -448,10 +449,16 @@ private:
 	int32 MaxStrokes() const;
 	// The player whose turn it is plays left-handed
 	bool HitterLeftHanded() const;
-	// The clubs they carry, longest first, the putter last (OTGClubs.h; the range: the first player picked's),
+	// The clubs they carry, longest first, the putter last (OTGClubs.h; the range: whoever's hitting's),
 	// and the one of them whose carry is nearest a distance (never the putter)
 	TArray<FString> Bag() const;
 	FString BagPlayer() const;                      // (whose: a profile's id, empty with none picked)
+	// Who's hitting on the range (a profile's id, empty for nobody picked): their name, hand, clubs and distances,
+	// and whose swings the coach keeps. SetHitter just makes it so - the games' turns do, and the start;
+	// ChangeHitter is a player picking someone else: the coach, the calibration or the game goes over to them
+	void SetHitter(const FString& Id);
+	bool CanChangeHitter() const;                   // (on the range, not in a game that takes turns)
+	TSharedPtr<class SWidget> HitterPick(int32 Size = 14);   // (the list of players to pick from; none if there's nobody to change to)
 	double CarryYdOf(const FString& Code) const;    // (how far they carry it: OTGCalibration.h)
 	FString ClubFor(double Yards) const;
 	// What the slope under the ball does to a shot struck now (Sloped lies on; not a putt, nor putt-putt):
@@ -534,7 +541,7 @@ private:
 	EPhase Phase = EPhase::Ready;
 	int32 HoleIndex = 0, Strokes = 0;
 	FOTGRoundSetup Setup_;
-	FString RangePlayer;         // (the range: whose clubs - the first player picked, by profile id)
+	FString RangePlayer;         // (the range: who's hitting, by profile id - empty, nobody picked)
 	int32 LastHole = 0;  // (one past the last to play)
 	bool bPaused = false;
 	FOTGWeather Weather;

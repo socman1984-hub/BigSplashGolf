@@ -417,7 +417,9 @@ struct FOTGRoundRangeMode
 	void NewBall();
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
-	TArray<FOTGRangeShot> RangeShots;
+	TArray<FOTGRangeShot> RangeShots;        // (whoever's hitting's)
+	TMap<FString, TArray<FOTGRangeShot>> OtherShots;   // (everyone else's this session, by profile id)
+	void ChangePlayer(const FString& From, const FString& To);
 	// (the shot in the air: its numbers in the panel from the moment it's struck)
 	TOptional<FOTGRangeShot> Live;
 	FOTGRangeShot ShotNow() const;
@@ -471,34 +473,52 @@ struct FOTGRoundRangeMode
 };
 
 // Practice > Calibrate your clubs (OTGRoundCalibrate.cpp): on the driving range, a few full swings with each
-// of the clubs picked, the shortest first. A club's are kept (OTGCalibration.h) as it's moved on from, so
-// leaving part way keeps those done; mishits don't count, and the player can take one back.
+// of the clubs picked, the shortest first. Once a club's are hit they're shown (the review): each swing, which
+// ones count and what the caddie would take from them. The player deletes any they don't want - hitting more, or
+// making do with three or more - and only what they say yes to is kept (OTGCalibration.h) before the next club.
+// Leaving part way keeps the clubs already said yes to. Mishits don't count by themselves.
 struct FOTGRoundCalibrate
 {
 	AOTGRound* Round = nullptr;
 	bool bOn = false, bOver = false;
+	bool bReview = false;           // (this club's swings shown, to keep or delete before the next)
 	TArray<FString> Clubs;
 	int32 Shots = 5, At = 0;
 	FString Player;
 	TMap<FString, TArray<otg::calibration::FSwing>> Swings;   // (by club, every one hit)
 	TSet<FString> bTest;            // (the clubs with a test shot among them)
 	TMap<FString, double> Saved;    // (the clubs kept, and their carry: metres)
+	TSet<FString> LeftOut;          // (the clubs in the first player's bag not picked to be calibrated)
+	// (everyone else who's been calibrating this session, as they left it: by profile id)
+	struct FWho { TArray<FString> Clubs; int32 At = 0; bool bOver = false, bReview = false; TMap<FString, TArray<otg::calibration::FSwing>> Swings; TSet<FString> bTest; TMap<FString, double> Saved; };
+	TMap<FString, FWho> Others;
+	void ChangePlayer(const FString& To);   // (someone else's turn: their own clubs, on from where they were)
 
 	void Begin(const FOTGCalibrationAsk& Ask);
 	bool Counting() const { return bOn && !bOver; }
 	bool Done(const FString& Code) const;
 	FString ShotDone();             // (the ball just stopped: what to say of it)
-	bool NextBall();                // (a new ball: on to the next club, if this one's done - true)
+	bool Reviewing() const { return Counting() && bReview; }
+	int32 NumGood() const;          // (this club's swings that count)
+	void Delete(int32 I);           // (the review: one of its swings thrown away, or all of them)
+	void DeleteAll();
+	void Confirm();                 // (the review: what's left kept, and on to the next club)
+	void SkipClub();                // (nothing kept of this one)
 	void Step(int32 By);
 	void TakeBack();
-	void Keep();
 	void Finish();
 	void UpdateBar();
 	FString Line() const;           // (how it stands, for the hole box)
 	void Tick(float Dt);
 private:
 	void GoTo(int32 I);
-	int32 TestStep = 0;
+	void Onward();                  // (the next club not kept yet, or the end)
+	bool MayChange();               // (the ball not in the air: a new one on the mat)
+	void Show();                    // (everything on the screen as it is now)
+	TSharedRef<class SWidget> Review();
+	void Tell(const FString& S) { Told = S; UpdateBar(); }   // (said in the review itself: a toast would cover its buttons)
+	FString Told;
+	int32 TestStep = 0, TestReview = 0;
 	float TestT = 0;
 };
 
@@ -525,6 +545,7 @@ struct FOTGRoundCoach
 	void OnShot();                       // (a range shot just finished: RangeShotDone)
 	void Tick(float Dt);
 	void Stop();                         // (the range left: the session kept)
+	void ChangePlayer(const FString& From, const FString& To);   // (someone else hitting: theirs read in its place)
 	void UpdateBar();
 	TSharedPtr<class SWidget> Panel(TSharedPtr<class SWidget>& Analysis); // live feedback and expandable analysis
 	bool HideNumbers() const;            // (the last shot's numbers held back for the set)
@@ -539,6 +560,7 @@ struct FOTGRoundCoach
 	EMode Mode = EMode::Off;
 	EFeedback Feedback = EFeedback::Fading;
 	TArray<otg::coach::FSwing> Swings;   // (this session's, every club)
+	TMap<FString, TArray<otg::coach::FSwing>> OtherSwings;   // (the other players', by profile id)
 
 private:
 	void Refresh();                      // (the panel drawn again)

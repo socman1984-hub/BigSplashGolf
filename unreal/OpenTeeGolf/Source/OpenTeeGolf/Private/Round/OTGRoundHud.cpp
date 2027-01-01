@@ -470,13 +470,13 @@ void FOTGRoundHud::UpdateHudInfo()
 		}
 		if (Round->Calib.bOn)
 		{
-			Round->Hud->SetInfo(TEXT("Calibrate your clubs"), Round->Calib.Line(), Round->Calib.bOver ? FString(RC.Name) : FString::Printf(TEXT("%s  ·  club %d of %d"), RC.Name, Round->Calib.At + 1, Round->Calib.Clubs.Num()));
+			Round->Hud->SetInfo(TEXT("Calibrate your clubs"), Round->RangePlayer.IsEmpty() || !Round->Turns.Game ? Round->Calib.Line() : Round->Turns.Game->Players[0].Name + TEXT("  ·  ") + Round->Calib.Line(), Round->Calib.bOver ? FString(RC.Name) : FString::Printf(TEXT("%s  ·  club %d of %d"), RC.Name, Round->Calib.At + 1, Round->Calib.Clubs.Num()));
 			return;
 		}
 		const FString R2 = Round->Phase == AOTGRound::EPhase::Flying ? FString::Printf(TEXT("Ball %d  ·  on its way"), Round->RangeMode.RangeBalls + 1)
 			: Round->Phase == AOTGRound::EPhase::Resting ? FString::Printf(TEXT("Ball %d  ·  a new ball in a moment (Enter: now)"), Round->RangeMode.RangeBalls)
 			: FString::Printf(TEXT("Ball %d  ·  on the mat"), Round->RangeMode.RangeBalls + 1);
-		Round->Hud->SetInfo(TEXT("Driving range"), R2, FString::Printf(TEXT("%s  ·  aiming at %s"), RC.Name, *Round->Len(Round->AimDist)));
+		Round->Hud->SetInfo(TEXT("Driving range"), Round->RangePlayer.IsEmpty() || !Round->Turns.Game ? R2 : Round->Turns.Game->Players[0].Name + TEXT("  ·  ") + R2, FString::Printf(TEXT("%s  ·  aiming at %s"), RC.Name, *Round->Len(Round->AimDist)));
 		return;
 	}
 	const FOTGHole& H = Round->Hole();

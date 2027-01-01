@@ -50,10 +50,26 @@ void SOTGMainMenu::OpenCalibrate(const FString& Player)
 	Rebuild();
 }
 
+// Who's practicing: picked on any of the Practice page's cards for one, or the first picked on the Play page
+FString SOTGMainMenu::PracticeWho() const
+{
+	if (CalibPlayer && (CalibPlayer->IsEmpty() || Profiles.ContainsByPredicate([this](const FOTGPlayerProfile& P) { return P.Id == *CalibPlayer; }))) return *CalibPlayer;
+	return Setup.Picked.Num() ? Setup.Picked[0] : FString();
+}
+
+TSharedRef<SWidget> SOTGMainMenu::PracticeWhoPick()
+{
+	TArray<FString> Ids = { FString() };
+	TMap<FString, FString> NameOf;
+	NameOf.Add(FString(), TEXT("Just you (no player picked)"));
+	for (const FOTGPlayerProfile& P : Profiles) { Ids.Add(P.Id); NameOf.Add(P.Id, P.Name); }
+	return Dropdown(Ids, PracticeWho(), [NameOf](const FString& Id) { return NameOf.FindRef(Id); }, [this](const FString& Id) { CalibPlayer = Id; CalibSkip.Reset(); Rebuild(); }, 14);
+}
+
 void SOTGMainMenu::StartCalibration()
 {
 	FOTGCalibrationAsk Ask;
-	const FString Who = CalibPlayer.Get(FString());
+	const FString Who = PracticeWho();
 	for (const FString& Code : CalBag(Who)) if (!CalibSkip.Contains(Code)) Ask.Clubs.Add(Code);
 	Ask.Shots = CalibShots;
 	Ask.Player = Who;
@@ -69,16 +85,9 @@ TSharedRef<SWidget> SOTGMainMenu::CalibratePick()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
 	};
-	// (at first the player picked on the Play page)
-	if (!CalibPlayer.IsSet()) CalibPlayer = Setup.Picked.Num() ? Setup.Picked[0] : FString();
-	TArray<FString> Ids = { FString() };
-	TMap<FString, FString> NameOf;
-	NameOf.Add(FString(), TEXT("Just you (no player picked)"));
-	for (const FOTGPlayerProfile& P : Profiles) { Ids.Add(P.Id); NameOf.Add(P.Id, P.Name); }
-	if (!Ids.Contains(*CalibPlayer)) CalibPlayer = FString();
-	const FString Who = *CalibPlayer;
+	const FString Who = PracticeWho();
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Row(TEXT("Player"), Dropdown(Ids, Who, [NameOf](const FString& Id) { return NameOf.FindRef(Id); }, [this](const FString& Id) { CalibPlayer = Id; CalibSkip.Reset(); Rebuild(); }, 14))];
+	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Row(TEXT("Player"), PracticeWhoPick())];
 	TArray<FString> Counts = { TEXT("3"), TEXT("5"), TEXT("7"), TEXT("10") };
 	const FString Shots = FString::FromInt(CalibShots);
 	Counts.AddUnique(Shots);

@@ -646,8 +646,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		{ TEXT("Putt-putt"), TEXT("Nine fun putting holes, for a few minutes or a whole evening: three courses - the garden, lakeside's water and bridges, and the gauntlet's posts and humps."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
-	// (their starts: the range on your own; the putt-putt with the players picked on the Play tab)
-	SetPracticeMode(TEXT("Driving range"), [this]() { if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(); });
+	// (their starts: the range for the one picked on its card; the putt-putt with the players picked on the Play tab)
+	SetPracticeMode(TEXT("Driving range"), [this]() { if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(nullptr, PracticeWho()); });
 	SetPracticeMode(TEXT("Calibrate your clubs"), [this]() { StartCalibration(); });
 	if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("CalibrateShots"), CalibShots, GGameUserSettingsIni);
 	CalibShots = FMath::Clamp(CalibShots, 3, 20);
@@ -667,7 +667,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("TargetStops"), TargetGame.bWhereStops, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
-		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&TargetGame);
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&TargetGame, PracticeWho());
 	});
 	// (balloon pop, hoops, sink the boats: just how many shots; exactly 21: shots each, and the players
 	// picked on the Play page)
@@ -698,8 +698,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 				if (Play.TakesTurns())
 					for (const FString& Id : Setup.Picked)
 						if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
-							Play.Players.Add({ P->Name, P->Colour });
-				if (UOTGCourseSubsystem* Cs = Courses()) Cs->PlayRange(&Play);
+							Play.Players.Add({ P->Name, P->Colour, P->Id });
+				if (UOTGCourseSubsystem* Cs = Courses()) Cs->PlayRange(&Play, Play.TakesTurns() ? TOptional<FString>() : TOptional<FString>(PracticeWho()));
 			});
 		}
 	}
@@ -715,7 +715,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 				GConfig->SetString(TEXT("OpenTeeGolf"), *Key, *G->DrillText(), GGameUserSettingsIni);
 				GConfig->Flush(false, GGameUserSettingsIni);
 			}
-			if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(G);
+			if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(G, PracticeWho());
 		});
 	}
 	// (knock-down: the same way)
@@ -735,7 +735,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("KnockStructure"), *KnockGame.Structure, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
-		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&KnockGame);
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&KnockGame, PracticeWho());
 	});
 	ClosestGame.Kind = TEXT("closest");
 	ClosestGame.Shots = 3;
@@ -760,7 +760,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		G.Players.Reset();
 		for (const FString& Id : Setup.Picked)
 			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
-				G.Players.Add({ P->Name, P->Colour });
+				G.Players.Add({ P->Name, P->Colour, P->Id });
 		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
 	});
 	BocceGame.Kind = TEXT("bocce");
@@ -787,7 +787,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		G.Players.Reset();
 		for (const FString& Id : Setup.Picked)
 			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
-				G.Players.Add({ P->Name, P->Colour });
+				G.Players.Add({ P->Name, P->Colour, P->Id });
 		UOTGCourseSubsystem* C = Courses();
 		if (!C) return;
 		const TArray<int32>& Holes = BocceWhere == TEXT("range") ? TArray<int32>() : Par3sOf(BocceWhere);
@@ -817,7 +817,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		G.Players.Reset();
 		for (const FString& Id : Setup.Picked)
 			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
-				G.Players.Add({ P->Name, P->Colour });
+				G.Players.Add({ P->Name, P->Colour, P->Id });
 		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
 	});
 	if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("PuttCourse"), PuttCourse, GGameUserSettingsIni);
@@ -847,6 +847,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		C->PendingSetup.CourseId = Id;
 		C->PendingSetup.StartHole = 1;
 		C->PendingSetup.bPractice = true;
+		C->PendingSetup.Picked.Reset();
+		if (const FString Who = PracticeWho(); !Who.IsEmpty()) C->PendingSetup.Picked.Add(Who);
 		C->bHasPendingSetup = true;
 		C->PlayCourse(Id);
 	});
