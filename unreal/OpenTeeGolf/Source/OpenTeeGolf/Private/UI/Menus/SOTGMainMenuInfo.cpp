@@ -505,6 +505,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			W.Add(TEXT("Where you aim"), TEXT("For when you hit from one side. Straight ahead of the ball suits a launch monitor pointed square at the screen. Pick the middle of the screen if yours points there: your aim stays in the middle and you hit across to it."),
 				SetDrop(Dropdown(otg::prefs::AimMiddleKeys(), otg::prefs::AimMiddleKey(), [](const FString& V) { return otg::prefs::AimMiddleLabel(V); },
 					[this](const FString& V) { otg::prefs::SetAimMiddle(V == TEXT("middle")); Rebuild(); }, 14)));
+			W.Add(TEXT("View before you hit"), TEXT("How much you see while you stand over the ball. A wider view shows more of the scenery and the sky, and makes the flag look further away. Your ball stays at the same height on the screen, and putts keep the standard view."),
+				SetDrop(Dropdown(otg::prefs::ReadyViewKeys(), otg::prefs::ReadyView(), [](const FString& V) { return otg::prefs::ReadyViewLabel(V); },
+					[this](const FString& V) { otg::prefs::SetReadyView(V); Rebuild(); }, 14)));
 			Cards.Add(W.Make(TEXT("Where you hit from")));
 		}
 		FSetCard C;

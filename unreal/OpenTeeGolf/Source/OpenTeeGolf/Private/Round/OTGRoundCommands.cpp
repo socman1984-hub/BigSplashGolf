@@ -85,6 +85,8 @@ namespace
 	}));
 	FAutoConsoleCommand PuttPlaceCmd(TEXT("OTG.Round.PuttPlace"), TEXT("OTG.Round.PuttPlace <percent|same>: the ball that far right of the middle on putts, or as on the other shots"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (A.Num()) otg::prefs::SetPuttOffset(A[0]); }));
+	FAutoConsoleCommand ReadyViewCmd(TEXT("OTG.Round.ReadyView"), TEXT("OTG.Round.ReadyView <usual|wide|widest>: how much shows behind the ball before a shot"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (A.Num()) otg::prefs::SetReadyView(A[0]); }));
 	FAutoConsoleCommandWithWorldAndArgs FlyoverCmd(TEXT("OTG.Round.Flyover"), TEXT("The hole's flyover again"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->WatchFlyover(); }));
 	FAutoConsoleCommandWithWorldAndArgs SkipCmd(TEXT("OTG.Round.Skip"), TEXT("Skip to the next hole (online: asks everyone)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->SkipHole(); }));
 	FAutoConsoleCommandWithWorldAndArgs GoToCmd(TEXT("OTG.Round.GoTo"), TEXT("OTG.Round.GoTo <number>: to that hole of the round (online: asks everyone)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->GoToHole(FCString::Atoi(*A[0])); }));

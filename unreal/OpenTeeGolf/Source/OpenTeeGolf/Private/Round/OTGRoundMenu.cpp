@@ -360,6 +360,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 			[Again](const FString& V) { otg::prefs::SetPuttOffset(V); Again(); }, 14));
 		Row(TEXT("Where you aim"), Dropdown(otg::prefs::AimMiddleKeys(), otg::prefs::AimMiddleKey(), [](const FString& V) { return otg::prefs::AimMiddleLabel(V); },
 			[Again](const FString& V) { otg::prefs::SetAimMiddle(V == TEXT("middle")); Again(); }, 14));
+		Row(TEXT("View before you hit"), Dropdown(otg::prefs::ReadyViewKeys(), otg::prefs::ReadyView(), [](const FString& V) { return otg::prefs::ReadyViewLabel(V); },
+			[Again](const FString& V) { otg::prefs::SetReadyView(V); Again(); }, 14));
+		Note(TEXT("A wider view shows more of the scenery and the sky, and makes the flag look further away. Putts keep the standard view."));
 		Note(TEXT("Not hitting from the middle of the screen? This moves the picture so the ball on it lines up with yours. If you putt from another spot, set Ball when putting. Set Where you aim to match where your launch monitor points."));
 		Btn(TEXT("Line it up by eye"), Closed([](AOTGRound& R) { R.LineUpBall(); }), Phase == EPhase::Ready && !Replay.bOn && HoleVote.State == FOTGRoundHoleVote::EState::None);
 		Section(TEXT("The flight camera"));

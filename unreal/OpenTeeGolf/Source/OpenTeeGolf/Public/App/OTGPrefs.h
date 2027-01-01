@@ -228,6 +228,32 @@ namespace otg::prefs
 	inline TArray<FString> AimMiddleKeys() { return { TEXT("ahead"), TEXT("middle") }; }
 	inline FString AimMiddleKey() { return AimMiddle() ? TEXT("middle") : TEXT("ahead"); }
 	inline FString AimMiddleLabel(const FString& K) { return K == TEXT("middle") ? TEXT("The middle of the screen") : TEXT("Straight ahead of the ball"); }
+	// How much shows behind the ball before a shot (not a putt): "usual", "wide" or "widest" - a wider lens, turned
+	// up so the ball keeps its place near the bottom and the rest is scenery and sky (FOTGRoundCamera::AddressView).
+	// Beside where you hit from, not one of the flight camera's: putting those back leaves it be
+	inline TArray<FString> ReadyViewKeys() { return { TEXT("usual"), TEXT("wide"), TEXT("widest") }; }
+	inline FString ReadyView()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("ReadyView"), S, GGameUserSettingsIni);
+		return ReadyViewKeys().Contains(S) ? S : FString(TEXT("usual"));
+	}
+	inline void SetReadyView(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("ReadyView"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline FString ReadyViewLabel(const FString& S)
+	{
+		return S == TEXT("wide") ? TEXT("Wide") : S == TEXT("widest") ? TEXT("Very wide") : TEXT("Standard");
+	}
+	// (degrees across the picture)
+	inline double ReadyViewLens()
+	{
+		const FString S = ReadyView();
+		return S == TEXT("wide") ? 75.0 : S == TEXT("widest") ? 90.0 : 60.0;
+	}
 	inline FString BallOffsetLabel(int32 N)
 	{
 		return N == 0 ? FString(TEXT("The middle")) : FString::Printf(TEXT("%d%% to the %s"), FMath::Abs(N), N > 0 ? TEXT("right") : TEXT("left"));

@@ -80,6 +80,11 @@ stands the camera to the other side of the ball and turns it to the aim, so the 
 in the middle and the ball where it was lined up. `EaseLook` turns it to the ball over
 the shot's first second. Replays stay centered.
 
+View before you hit (`otg::prefs::ReadyView`: 60, 75 or 90 degrees across) widens the lens
+at address. `AddressView` turns the camera up so the ball keeps its height in the picture, which
+brings the horizon down; `UpdateShift` eases the lens back to 60 as the camera goes after the
+ball. Putts, replays, flyovers and the free view stay at 60. `OTG.Round.ReadyView <usual|wide|widest>`.
+
 Ball when putting (`otg::prefs::PuttOffsetKey`, "same" by default) gives putts a place of
 their own, for a putting mat beside the hitting mat. It counts on the green and whenever
 the putter is in hand (`AOTGRound::Putting`). Line it up by eye changes it on a putt once

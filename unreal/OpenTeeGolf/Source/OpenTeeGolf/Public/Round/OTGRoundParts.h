@@ -134,6 +134,10 @@ struct FOTGRoundCamera
 	// ball's place in it, a share of the picture's width, 0 not used; and the way it faces, degrees)
 	double Aside = 0, AsideYaw = 0;
 	double AsideWant() const;
+	// How wide the lens is before a shot, degrees across (otg::prefs::ReadyView; a putt and everything else: 60),
+	// kept until the camera goes after the ball: what AddressView used, and the lens now, eased (UpdateShift)
+	double AddressLens = 60, Lens = 60;
+	double AddressLensWant() const;
 	double OffsetNow() const;   // (where the ball goes for this shot, a share of the width: putts can have their own)
 	// (that view turns to the ball over the shot's first second: at once, the picture jumped sideways)
 	FVector EaseLook(const FVector& Look) const;
@@ -151,6 +155,7 @@ struct FOTGRoundCamera
 	// ball in the picture. StandYaw, StandPitch: where it faced at address, and faces now)
 	bool bStand = false;
 	double StandYaw = 0, StandTurn = 0, StandPitch = 0;
+	double StandLevel = -1;   // (the pitch it settles at, looking out over the range: a very wide view's is higher)
 	FVector StandLook(const FVector& Ball, float Dt);
 	FVector ChaseDir = FVector::ZeroVector;   // (the way the ball's going, level: eased)
 	double ApexAt = -1;   // (when the ball started down this shot: AnimT; -1 still climbing)

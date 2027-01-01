@@ -163,6 +163,11 @@ double FOTGRoundCamera::AsideWant() const
 	return otg::prefs::AimMiddle() && !Round->Replay.bOn && !Round->Replay.bWatch ? OffsetNow() : 0.0;
 }
 
+double FOTGRoundCamera::AddressLensWant() const
+{
+	return Round->bMini || Round->OnGreen() || Round->Replay.bOn || Round->Replay.bWatch ? 60.0 : otg::prefs::ReadyViewLens();
+}
+
 FVector FOTGRoundCamera::EaseLook(const FVector& Look) const
 {
 	if (Aside == 0 || bChasing || Round->Replay.bOn || Round->AnimT >= 1.2) return Look;
@@ -187,6 +192,16 @@ void FOTGRoundCamera::AddressView(bool bSnap)
 		CamGoal = B - D * 350 + FVector(0, 0, 135);
 		CamLook = B + D * 700;
 	}
+	AddressLens = AddressLensWant();
+	if (AddressLens != 60.0)
+	{
+		// A wider lens, turned up so the ball stays as far down the picture as it was: what's gained is all
+		// above it, so the horizon comes down and there's more sky
+		const double Back = FVector::DotProduct(B - CamGoal, D), Up = CamGoal.Z - B.Z, Reach = FVector::DotProduct(CamLook - CamGoal, D);
+		const double Below = FMath::Atan2(Up, Back), Was = Below - FMath::Atan2(Up, Reach);
+		const double Now = FMath::Atan(FMath::Tan(Was) * FMath::Tan(FMath::DegreesToRadians(AddressLens / 2)) / FMath::Tan(FMath::DegreesToRadians(30.0)));
+		CamLook.Z = CamGoal.Z - FMath::Tan(Below - Now) * Reach;
+	}
 	Aside = AsideWant();
 	if (Aside != 0)
 	{
@@ -195,7 +210,8 @@ void FOTGRoundCamera::AddressView(bool bSnap)
 		// changes with the turn, so by steps). Too near a putt would need a big turn: a point further along
 		// the line's used then, the cup a little to the ball's side of the middle
 		const double Back = FVector::DotProduct(B - CamGoal, D), Up = CamGoal.Z - B.Z, Ahead = FVector::DotProduct(CamLook - B, D);
-		const double Pitch = FMath::Atan2(Up, Back + Ahead), K = FMath::Abs(Aside) * 2 * FMath::Tan(FMath::DegreesToRadians(30.0));
+		const double LookZ = CamLook.Z;
+		const double Pitch = FMath::Atan2(CamGoal.Z - LookZ, Back + Ahead), K = FMath::Abs(Aside) * 2 * FMath::Tan(FMath::DegreesToRadians(AddressLens / 2));
 		double A = 0, Turn = 0;
 		for (double T = FMath::Max(300.0, Round->AimDist * 100); T < 1e6; T *= 1.25)
 		{
@@ -211,7 +227,7 @@ void FOTGRoundCamera::AddressView(bool bSnap)
 		const double Side = Aside > 0 ? 1 : -1;
 		CamGoal -= FVector::CrossProduct(FVector::UpVector, D) * (A * Side);
 		const FVector Face = D.RotateAngleAxis(FMath::RadiansToDegrees(Turn) * Side, FVector::UpVector);
-		CamLook = FVector(CamGoal.X, CamGoal.Y, B.Z) + Face * (Back + Ahead);
+		CamLook = FVector(CamGoal.X, CamGoal.Y, LookZ) + Face * (Back + Ahead);
 		AsideYaw = Face.Rotation().Yaw;
 	}
 	// (the putt-putt: the windmill or the tunnel in the way - the camera over it, looking down at the ball, or
@@ -265,6 +281,7 @@ void FOTGRoundCamera::ResetFlight()
 	const FRotator Address = (CamLook - CamGoal).Rotation();
 	StandYaw = Address.Yaw;
 	StandPitch = Address.Pitch;
+	StandLevel = FMath::Max(-1.0, Address.Pitch);
 	StandTurn = 0;
 	ChaseDir = FVector::ZeroVector;
 	ApexAt = -1;
@@ -299,7 +316,7 @@ FVector FOTGRoundCamera::StandLook(const FVector& Ball, float Dt)
 	const double Off = FRotator::NormalizeAxis(To.Yaw - StandYaw), Half = FMath::RadiansToDegrees(HalfViewV());
 	// (level, out over the range - up after a high ball, and round after a wide one, no more than it takes)
 	const double Turn = FMath::Sign(Off) * FMath::Max(0.0, FMath::Abs(Off) - 20.0);
-	const double Pitch = FMath::Clamp(-1.0, To.Pitch - (Half - 5.0), To.Pitch + (Half - 5.0));
+	const double Pitch = FMath::Clamp(StandLevel, To.Pitch - (Half - 5.0), To.Pitch + (Half - 5.0));
 	const double K = 1.0 - FMath::Exp(-Dt * 5.0);
 	StandTurn += (Turn - StandTurn) * K;
 	StandPitch += (Pitch - StandPitch) * K;
@@ -559,11 +576,17 @@ void FOTGRoundCamera::UpdateShift(float Dt)
 	const bool bCut = Round->Flyover.bOn || Round->Replay.bOn || OverviewLeft > 0 || bCutAway;
 	const bool bHere = !bCut && !bFreeView && (bReady || !bChasing);
 	// (the setting changed: the view behind the ball again)
-	if (bReady && !bCut && !bFreeView && Aside != AsideWant()) AddressView(false);
+	if (bReady && !bCut && !bFreeView && (Aside != AsideWant() || AddressLens != AddressLensWant())) AddressView(false);
 	const double Want = bHere && !otg::prefs::AimMiddle() ? OffsetNow() : 0.0;
 	if (bCut || bShiftSnap) Shift = Want;
 	else Shift += (Want - Shift) * (1.0 - FMath::Exp(-Dt * 3.0));
 	if (FMath::Abs(Want - Shift) < 1e-4) Shift = Want;
+	// (the lens the same way, a little slower: it closes in as the camera sets off after the ball)
+	const double WantLens = bHere ? AddressLens : 60.0;
+	if (bCut || bShiftSnap) Lens = WantLens;
+	else Lens += (WantLens - Lens) * (1.0 - FMath::Exp(-Dt * 2.0));
+	if (FMath::Abs(WantLens - Lens) < 0.01) Lens = WantLens;
+	if (Cam && !bCutAway) Cam->GetCameraComponent()->SetFieldOfView(float(Lens));   // (a broadcast camera has its own)
 	bShiftSnap = false;
 	if (UOTGRoundCameraComponent* C = Cam ? Cast<UOTGRoundCameraComponent>(Cam->GetCameraComponent()) : nullptr) C->Shift = Shift;
 }
