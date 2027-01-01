@@ -22,6 +22,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [New] **Change the play order during a round.** With two or more players, you can switch between furthest away first, finishing the hole before the next player goes, and left- and right-handers together. Press Esc, then Turns and play order (with the classic menus, it's under Whose turn). It applies from the next turn. Scrambles and online games keep their usual order. Thanks to Jordiee.
 - [New] **Change the graphics during a round.** The pause menu's Settings now has graphics quality, render resolution, video memory, vertical sync, display mode, monitor and resolution, so you don't have to leave your round. Distant trees change the next time you open a course. If you opened the course in Simple (cartoon), the quality settings stay locked until you're back in the main menu.
 - [Improved] **No tee peg on par 3s.** On a par 3, your ball now sits on the grass of the tee box. Par 4s and par 5s still have the tee under it.
+- [Fixed] **The putt ring resets for the next player.** With auto-putt or gimmes on, the ring stayed colored after a ball stopped inside it, even when the next player was up. It now goes back to white dashes for every shot.
 
 ## 0.47.1 - 31 December 2026
 - [New] **Connect Claude and Blender with one button.** To build things from your photos, you no longer have to edit Claude's settings or install Blender's add-on yourself. Go to How to > Build something from your photos, step 2, and press Set it up for me. It tells you what it will change and asks first.
