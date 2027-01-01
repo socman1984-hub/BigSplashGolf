@@ -277,12 +277,9 @@ void FOTGRoundCamera::ResetFlight()
 	FlightTopZ = ShotFrom.Z;
 	PinLean = 0;
 	bChasing = false;
-	bStand = false;
-	const FRotator Address = (CamLook - CamGoal).Rotation();
-	StandYaw = Address.Yaw;
-	StandPitch = Address.Pitch;
-	StandLevel = FMath::Max(-1.0, Address.Pitch);
-	StandTurn = 0;
+	FVector2D Flag;
+	bRangeFlag = Round->bRange && Round->RangeMode.FlagToHit(Flag);
+	if (bRangeFlag) RangeFlag = Round->World(Round->OnGround(Flag.X, Flag.Y));
 	ChaseDir = FVector::ZeroVector;
 	ApexAt = -1;
 	ChaseSide = 0;
@@ -310,18 +307,9 @@ void FOTGRoundCamera::PlanFrame(double Back, double Up, double Side)
 	bFrameSolved = true;
 }
 
-FVector FOTGRoundCamera::StandLook(const FVector& Ball, float Dt)
-{
-	const FRotator To = (Ball - CamPos).Rotation();
-	const double Off = FRotator::NormalizeAxis(To.Yaw - StandYaw), Half = FMath::RadiansToDegrees(HalfViewV());
-	// (level, out over the range - up after a high ball, and round after a wide one, no more than it takes)
-	const double Turn = FMath::Sign(Off) * FMath::Max(0.0, FMath::Abs(Off) - 20.0);
-	const double Pitch = FMath::Clamp(StandLevel, To.Pitch - (Half - 5.0), To.Pitch + (Half - 5.0));
-	const double K = 1.0 - FMath::Exp(-Dt * 5.0);
-	StandTurn += (Turn - StandTurn) * K;
-	StandPitch += (Pitch - StandPitch) * K;
-	return CamPos + FRotator(StandPitch, StandYaw + StandTurn, 0).Vector() * 1000.0;
-}
+FVector FOTGRoundCamera::PinAt() const { return Round->bRange && bRangeFlag ? RangeFlag : Round->World(Round->Pin()); }
+
+bool FOTGRoundCamera::HasPin() const { return !Round->bRange || bRangeFlag; }
 
 double FOTGRoundCamera::HalfViewV() const
 {
@@ -333,7 +321,7 @@ double FOTGRoundCamera::HalfViewV() const
 void FOTGRoundCamera::SolveFrame(const FVector& Rest, const FVector& Path, double Back0, double Height0, double Side)
 {
 	const double Started = FPlatformTime::Seconds();
-	const FVector Foot = Round->World(Round->Pin());
+	const FVector Foot = PinAt();
 	const FVector PinMid = Foot + FVector(0, 0, 100);
 	// (the two no further apart in the picture than this, so both stand clear of its edges)
 	const double MaxYaw = 34.0, MaxPitch = FMath::Max(10.0, FMath::RadiansToDegrees(HalfViewV()) * 2 - 9.0);
