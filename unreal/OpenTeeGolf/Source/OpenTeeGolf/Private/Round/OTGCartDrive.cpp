@@ -3,6 +3,7 @@
 #include "Round/OTGRound.h"
 #include "Round/OTGCartRide.h"
 #include "Round/OTGCartEquipment.h"
+#include "Round/OTGCartCockpit.h"
 #include "Round/SOTGCartNav.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Notifications/SProgressBar.h"
@@ -56,12 +57,17 @@ struct FOTGCartDrive
 	otg::cart::FRide Ride;
 	otg::cart::FEquipment Equip;
 	otg::cart::FHardware Hardware;
+	otg::cart::FCockpit Cab;
+	TSharedPtr<STextBlock> EquipmentHelp;
+#if !UE_BUILD_SHIPPING
+	bool InspectPedals=false;
+#endif
 	TSharedPtr<SOTGCartNav> Nav;
 	TSharedPtr<SBox> NavPanel,MirrorPanel;
 	TSharedPtr<STextBlock> NavTitle,NavInfo,PowerLabel,Controls,ChargeHint;
 	TSharedPtr<SProgressBar> Meter;
 	bool Braking=false;
-	double NoticeUntil=0., HornDue=0.;
+	double NoticeUntil=0., HornDue=0., ExitStarted=0.;
 	FString Notice;
 	TOptional<V2> Nearest() const
 	{
@@ -111,6 +117,12 @@ struct FOTGCartDrive
 		if (Op==TEXT("gps")) { Equip.GPS=!Equip.GPS; return; }
 		if (Op==TEXT("mirror")) { Equip.Mirror=!Equip.Mirror; return; }
 		if (M.Tipped || Disabled()) return;
+		if (Op==TEXT("wipers"))
+		{
+			Cab.Screen.Cycle();
+			Notify(FString::Printf(TEXT("Wipers  •  %s"),Cab.Screen.Label()));
+			return;
+		}
 		if (Op==TEXT("park")) { Equip.Park(); return; }
 		if (Op==TEXT("charge"))
 		{
@@ -315,7 +327,7 @@ struct FOTGCartDrive
 			Hide ? 0.f : float(Damage.Wear()),Hide ? 0.f : float(Loose),
 			float(Ride.BagsX.X),float(Ride.BagsY.X),float((Ride.Corners[2].V-Ride.Corners[0].V)*1.2),
 			Film.Mud,Film.Grass,Film.Sand,0.f,Equip.Lights ? 14.f : 0.f,
-			Braking ? 12.f : Equip.Lights ? 1.5f : 0.f,float(Equip.Flash())},false);
+			Braking ? 12.f : Equip.Lights ? 1.5f : 0.f,float(Equip.Flash()),1.f},false);
 	}
 	explicit FOTGCartDrive(AOTGRound& In) : R(In)
 	{
@@ -476,7 +488,7 @@ struct FOTGCartDrive
 			C->SetReceivesDecals(false);
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			C->SetCanEverAffectNavigation(false);
-			C->NumCustomDataFloats = Parts.IsEmpty() ? 21 : Parts.Num()==1 ? 18 : 5;
+			C->NumCustomDataFloats = Parts.IsEmpty() ? 22 : Parts.Num()==1 ? 18 : 5;
 			if (Parts.Num()<2)
 			{
 				for (int32 Slot=0; Slot<Mesh->GetStaticMaterials().Num(); ++Slot)
@@ -529,7 +541,7 @@ struct FOTGCartDrive
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(ConditionLabel,STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",15)).Visibility(EVisibility::Collapsed)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0,6,0,0)[SAssignNew(HelpLabel,STextBlock).Text(FText::FromString(Help)).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(FLinearColor(.78f,.84f,.82f))]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,4,0,0)
-					[SNew(STextBlock).Text(FText::FromString(TEXT("L  Lights      Z / X  Signals      H  Horn      P  Park      C  Charge      M  Mirror      G  GPS"))).Font(FCoreStyle::GetDefaultFontStyle("Regular",12)).ColorAndOpacity(FLinearColor(.56f,.74f,.68f))]
+					[SAssignNew(EquipmentHelp,STextBlock).Text(FText::FromString(TEXT("L  Lights      Z / X  Signals      H  Horn      P  Park      C  Charge      M  Mirror      G  GPS      B  Wipers"))).Font(FCoreStyle::GetDefaultFontStyle("Regular",12)).ColorAndOpacity(FLinearColor(.56f,.74f,.68f))]
 				]
 			]
 		];
@@ -578,7 +590,17 @@ struct FOTGCartDrive
 		if (Input == TEXT("reverse")) Gas = -1;
 		if (Input == TEXT("left")) Turn = -1;
 		if (Input == TEXT("right")) Turn = 1;
-		Brake |= Input == TEXT("brake") || Equip.Parking;
+		Brake |= Input == TEXT("brake");
+		const bool FootBrake=Brake || Cab.Leaving;
+		Brake |= Equip.Parking;
+		if (Cab.Leaving)
+		{
+			Brake=true;
+			Gas=Turn=0.;
+			if (M.Velocity().Size()<.25) Cab.Board=FMath::Max(0.,Cab.Board-Dt/.83);
+		}
+		else if (Gas!=0. || Turn!=0. || Brake || M.Tipped || Disabled()) Cab.Board=1.;
+		else Cab.Board=FMath::Min(1.,Cab.Board+Dt/1.06);
 		Blocked = FMath::Max(0., Blocked-Dt);
 		Clock+=Dt;
 		Delivery=FMath::Max(0.,Delivery-Dt);
@@ -653,6 +675,10 @@ struct FOTGCartDrive
 		const bool Show=Mode!=EMode::Off && Damage.Health<100;
 		const double RollTilt=Show ? .035*(int32(Damage.Flat(0))+int32(Damage.Flat(2))-int32(Damage.Flat(1))-int32(Damage.Flat(3))) : 0.;
 		const FQuat Body = Q * FQuat(FVector::ForwardVector,RollTilt) * FQuat(FVector::UpVector,-UE_HALF_PI);
+		Cab.Step(M,Ride,Equip.Parking ? 0. : Gas,FootBrake,Dt,Teleport);
+		Cab.Screen.Step(Dt,R.Weather.RainMm,M.Speed,Running && Equip.Battery>0.);
+		const bool InCab=(Seat || Cab.Board<1.) && !M.Tipped && !FloodDirection;
+		Cab.Draw(R,FTransform(Q*FQuat(FVector::ForwardVector,RollTilt),Base),M.Steer,InCab);
 		Wear(*Parts[0].Mesh);
 		Parts[0].Set(0,FTransform(Body,Base),Teleport);
 		for (int32 I=0; I<4; ++I)
@@ -670,13 +696,25 @@ struct FOTGCartDrive
 		}
 		for (auto& Part : Parts) Part.Submit();
 		Teleport=false;
-		if (PC.IsInputKeyDown(EKeys::RightMouseButton))
+		const FVector2D Stick=Pad ? V2(PC.GetInputAnalogKeyState(EKeys::Gamepad_RightX),
+			PC.GetInputAnalogKeyState(EKeys::Gamepad_RightY)) : V2::ZeroVector;
+		if (!Cab.Transition() && PC.IsInputKeyDown(EKeys::RightMouseButton))
 		{
 			float Dx, Dy;
 			PC.GetInputMouseDelta(Dx,Dy);
 			Orbit = FMath::UnwindRadians(Orbit + Dx*.006);
+			if (Seat) Cab.Look=FMath::Clamp(Cab.Look+Dy*.24,-56.,42.);
 		}
-		else Orbit *= FMath::Exp(-6.*Dt);
+		else if (!Cab.Transition() && Stick.SizeSquared()>.16*.16)
+		{
+			Orbit=FMath::UnwindRadians(Orbit+Stick.X*2.1*Dt);
+			if (Seat) Cab.Look=FMath::Clamp(Cab.Look+Stick.Y*96.*Dt,-56.,42.);
+		}
+#if !UE_BUILD_SHIPPING
+		else if (InspectPedals && Seat && !Cab.Transition())
+			Cab.Look=FMath::FInterpConstantTo(Cab.Look,-41.,Dt,96.);
+#endif
+		else { Orbit *= FMath::Exp(-6.*Dt); Cab.Look*=FMath::Exp(-7.*Dt); }
 		ViewYaw += FMath::UnwindRadians(M.Yaw+Orbit-ViewYaw)*(1.-FMath::Exp(-10.*Dt));
 		const FVector Ahead(FMath::Cos(ViewYaw),FMath::Sin(ViewYaw),0.);
 		FVector Eye = Base - Ahead*675 + FVector(0,0,340);
@@ -684,21 +722,26 @@ struct FOTGCartDrive
 		const double EyeGround = Height({C.X,-C.Z});
 		if (FMath::IsFinite(EyeGround)) Eye.Z = FMath::Max(Eye.Z,R.Data->CourseToWorld({C.X,EyeGround,C.Z}).Z+110.);
 		FVector Target = Base + Ahead*155 + FVector(0,0,86);
-		if (Seat && !M.Tipped)
+		const auto Gaze=Cab.Gaze(Orbit);
+		if (InCab)
 		{
-			Eye = Base + Q.RotateVector(FVector(-40,-26,144));
-			Target = Eye + Q.RotateVector({1000.*FMath::Cos(Orbit),1000.*FMath::Sin(Orbit),-100.});
+			Eye = Base + Q.RotateVector(Cab.Eye());
+			Target = Eye + Q.RotateVector(Gaze.Vector()*1000.);
 		}
 		Eye+=Shock*Q.RotateVector({-19.*FMath::Sin(Clock*39.),5.*FMath::Sin(Clock*53.),7.*FMath::Cos(Clock*42.)});
 		R.Camera.CamPos = Eye;
 		R.Camera.CamLookNow = Target;
-		const float Fov = Seat ? 86.f : 72.f;
+		const float Fov = InCab ? 96.f : 72.f;
 		R.Camera.Cam->GetCameraComponent()->SetFieldOfView(Fov);
 		FRotator View=(Target-Eye).Rotation();
-		if (Seat && !M.Tipped) View.Roll=Q.Rotator().Roll*.55;
+		if (InCab) View.Roll=Q.Rotator().Roll*.55+Gaze.Roll;
 		R.Camera.Cam->SetActorLocationAndRotation(Eye,View);
 		const bool Metric = otg::units::Metric();
 		Instruments(Metric,Running);
+		Panel->SetVisibility(Cab.Board<1. && !M.Tipped && !Disabled() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+		const bool Compact=InCab && !Disabled();
+		HelpLabel->SetVisibility(Compact ? EVisibility::Collapsed : EVisibility::Visible);
+		EquipmentHelp->SetVisibility(Compact ? EVisibility::Collapsed : EVisibility::Visible);
 		ConditionLabel->SetVisibility(Show || Delivery>0. ? EVisibility::Visible : EVisibility::Collapsed);
 		if (Show || Delivery>0.)
 		{
@@ -743,7 +786,19 @@ bool AOTGRound::NeedsReplacementCart() const
 
 void AOTGRound::ToggleCart()
 {
-	if (IsDriving()) { LeaveCart(true); return; }
+	if (IsDriving())
+	{
+		if (Cart->Cab.Leaving || Cart->M.Tipped || Cart->Disabled() || Cart->FloodDirection)
+			LeaveCart(true);
+		else
+		{
+			Cart->Cab.Leaving=true;
+			Cart->ExitStarted=Cart->Clock;
+			Cart->Orbit=Cart->Cab.Look=0.;
+			Cart->Input.Reset();
+		}
+		return;
+	}
 	if (!Data || !Camera.Cam || !Hud || !GEngine || !GEngine->GameViewport || IsHeld() || bPaused || Camera.bFreeView) return;
 	if (bRange || bMini || Online.bOn || Replay.bWatch)
 	{
@@ -785,6 +840,7 @@ void AOTGRound::LeaveCart(bool Restore)
 	Sounds.StopDriveAudio();
 	if (GEngine && GEngine->GameViewport && Cart->Panel) GEngine->GameViewport->RemoveViewportWidgetContent(Cart->Panel.ToSharedRef());
 	Cart->Hardware.Clear();
+	Cart->Cab.Clear();
 	Fleet->Battery=Cart->Equip.Battery;
 	Fleet->Condition=Cart->Damage;
 	if (Cart->Disabled())
@@ -810,6 +866,8 @@ void AOTGRound::LeaveCart(bool Restore)
 void AOTGRound::DriveCart(float Dt)
 {
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) Cart->Tick(Dt,*PC);
+	if (Cart->Cab.Leaving && (Cart->Cab.Board<=0. || Cart->Clock-Cart->ExitStarted>3.5 || Cart->M.Tipped || Cart->Disabled() || Cart->FloodDirection))
+		LeaveCart(true);
 }
 
 void AOTGRound::CartControl(const FString& Command)
@@ -817,6 +875,7 @@ void AOTGRound::CartControl(const FString& Command)
 #if !UE_BUILD_SHIPPING
 	// Exercise the same contact and recovery path on courses with no
 	// parked vehicles near the tee. Supply a speed and local contact.
+	if (Cart && Command==TEXT("pedals")) { Cart->InspectPedals=!Cart->InspectPedals; return; }
 	if (Cart && Command.StartsWith(TEXT("battery=")))
 	{
 		Cart->Equip.Battery=FMath::Clamp(FCString::Atod(*Command.Mid(8))*.01,0.,1.);
@@ -829,6 +888,9 @@ void AOTGRound::CartControl(const FString& Command)
 		const auto& E=Cart->Equip;
 		UE_LOG(LogTemp,Display,TEXT("Equipment: %.3f%% park %d charging %d near %d lights %d brake %d signal %d mirror %d GPS %d stations %d"),
 			E.Battery*100.,E.Parking,E.Charging,Cart->NearCharger(),E.Lights,Cart->Braking,E.Signal,E.Mirror,E.GPS,Fleet->Stations.Num());
+		const auto& Cab=Cart->Cab;
+		UE_LOG(LogTemp,Display,TEXT("Cockpit: seated %.2f steering %.2f gas %.2f brake %.2f head %.3f rain %.2f drops %d wipers %s %.2f"),
+			Cab.Board,M.Steer,Cab.Throttle,Cab.Brake,Cab.Heave.X,Weather.RainMm,Cab.Screen.Drops.Num(),Cab.Screen.Label(),Cab.Screen.Angle);
 		const auto& Soil=Cart->Damage.TiresCoat[2];
 		UE_LOG(LogTemp,Display,TEXT("Terrain stats: sand %.2f dig %.2f stuck %d mud %.2f grass %.2f debris %d flooded %.2f puddle tires %d"),
 			Soil.Sand,Cart->Dig.Depth,Cart->Dig.Stuck,Soil.Mud,Soil.Grass,Cart->Spray.Count(),Cart->Flood,Cart->PuddleWheels);
@@ -855,7 +917,7 @@ void AOTGRound::CartControl(const FString& Command)
 		return;
 	}
 #endif
-	if (!Cart) return;
+	if (!Cart || Cart->Cab.Leaving) return;
 	if (Cart->Disabled() && (Command==TEXT("reset") || Command==TEXT("replace")))
 	{
 		LeaveCart(true);
@@ -863,7 +925,7 @@ void AOTGRound::CartControl(const FString& Command)
 		return;
 	}
 	if (Command==TEXT("lights") || Command==TEXT("park") || Command==TEXT("charge") || Command==TEXT("horn")
-		|| Command==TEXT("signal-left") || Command==TEXT("signal-right") || Command==TEXT("gps") || Command==TEXT("mirror"))
+		|| Command==TEXT("wipers") || Command==TEXT("signal-left") || Command==TEXT("signal-right") || Command==TEXT("gps") || Command==TEXT("mirror"))
 	{
 		Cart->EquipmentCommand(Command);
 		return;
@@ -871,6 +933,7 @@ void AOTGRound::CartControl(const FString& Command)
 	if (Command == TEXT("camera"))
 	{
 		Cart->Seat=!Cart->Seat;
+		Cart->Cab.Look=0.;
 		Cart->Equip.Mirror=Cart->Seat;
 	}
 	else if (Command == TEXT("reset"))

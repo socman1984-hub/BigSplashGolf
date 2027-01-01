@@ -52,6 +52,38 @@ hole, the ball dropped anywhere, every shot from that spot or on from where it f
 | `OTGKnockdown.h` | Knock-down's structures (a city block among them): physics blocks asleep till the ball hits one, handed to the ball's collider as prisms before each shot. |
 | `OTGMiniGolf.h` and `OTGMiniGolf*.cpp` | The putt-putt: nine holes it makes itself (the layout in `OTGMiniGolfLayout.h`). |
 
+## Cart equipment
+
+Press E at a ready ball in offline play. L toggles the headlights, Z and X
+signal left and right, H sounds the horn, and P toggles the parking brake.
+V switches views. The live mirror comes on in first person. M toggles it in
+either view. G toggles the GPS, which shows the closest charger and the pin.
+
+B cycles the windshield wiper through automatic, slow, fast and off.
+`OTGCartCockpit.cpp` builds the controls and legs, animates entry and exit,
+and tracks droplets in windshield coordinates. `OTGCartDriver.cpp` positions
+the arms from the wheel angle and shoulder positions. It keeps the fingers
+in grip coordinates and updates their shape during reach and release.
+The driver material is `M_BS_Driver` in `make_cars.py`. Hold RMB
+to look down or use the gamepad's right stick. In a development build,
+`OTG.Round.Cart pedals` toggles a fixed downward glance for screenshots.
+`OpenTeeGolf.Round.CartCockpit` covers the wiper, pedals and head motion.
+Regenerate the cockpit materials with `make_cars.py` and `OTG_ONLY=cartdamage`
+when updating the cart shaders.
+
+Look for a green lightning bolt beside the first or tenth tee where terrain
+allows placement. Stop within 5 m and press C to charge. The parking brake
+engages automatically. C disconnects while parked, and P disconnects and
+releases the brake. A full charge takes 25 seconds. With an empty battery,
+press R for a tow, then C to charge. Battery level carries over between
+drives in the same round.
+
+`OTGCartEquipment.h` handles battery, parking and turn signals.
+`OTGCartEquipment.cpp` builds the lights, charging posts and mirror camera.
+`SOTGCartNav.h` draws the map. Run `OpenTeeGolf.Round.CartEquipment` to check
+equipment behavior and use `OTG.Round.Cart telemetry` during a development
+drive to inspect the current state.
+
 ## Ghost rounds
 
 Play > Round setup > Ghost opponent offers Previous round, Personal best and Choose round.

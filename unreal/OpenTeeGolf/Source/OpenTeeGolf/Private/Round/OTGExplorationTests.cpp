@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Round/OTGCartRide.h"
+#include "Round/OTGCartCockpit.h"
 #include "Round/OTGCartAudio.h"
 #include "Round/OTGCartEquipment.h"
 #include "Audio.h"
@@ -14,6 +15,55 @@
 #include "World/OTGRoadRoutes.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartCockpitTest,"OpenTeeGolf.Round.CartCockpit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCartCockpitTest::RunTest(const FString&)
+{
+	using namespace otg::cart;
+	FScreen Glass;
+	Glass.Step(.2,0.,5.,true);
+	TestTrue(TEXT("Dry auto stays parked"),Glass.Angle==FScreen::Park && Glass.Drops.IsEmpty());
+	Glass.Step(.2,2.5,5.,true);
+	TestTrue(TEXT("Rain starts auto and leaves beads"),Glass.Angle<FScreen::Park && Glass.Drops.Num()>0);
+	const double Stopped=Glass.Angle;
+	Glass.Step(.2,2.5,0.,false);
+	TestEqual(TEXT("No motor with flat battery"),Glass.Angle,Stopped);
+	Glass=FScreen();
+	Glass.Cycle();
+	Glass.Drops={{0.,30.,.2,5.,0.},{0.,60.,.2,5.,0.}};
+	for (int32 I=0;I<3;++I) Glass.Step(.25,0.,0.,true);
+	TestTrue(TEXT("Blade clears swept area only"),Glass.Drops.Num()==1 && Glass.Drops[0].Y==60.);
+	Glass.Cycle(); Glass.Cycle();
+	for (int32 I=0;I<6;++I) Glass.Step(.25,0.,0.,true);
+	TestTrue(TEXT("Switch off returns blade to rest"),Glass.Mode==FScreen::EMode::Off && Glass.Angle==FScreen::Park);
+	for (int32 I=0;I<40;++I) Glass.Step(.25,10.,10.,true);
+	TestTrue(TEXT("Storm bead count bounded"),Glass.Drops.Num()<=1300 && Glass.Drops.Num()>0);
+	for (int32 I=0;I<40;++I) Glass.Step(.25,0.,0.,true);
+	TestTrue(TEXT("Glass dries"),Glass.Drops.IsEmpty());
+
+	FCockpit Cab;
+	FRide Ride;
+	FMotion M;
+	const auto Door=Cab.Eye();
+	Cab.Board=1.;
+	TestTrue(TEXT("Seat behind wheel and inside left post"),Door.Y< -60. && Cab.Eye().Y> -50. && Cab.Eye().X<0.);
+	M.Speed=3.;
+	Ride.Corners[0].V=.7;
+	Cab.Step(M,Ride,1.,false,.2,true);
+	TestTrue(TEXT("Suspension reaches the head and gas presses"),Cab.Heave.X<0. && Cab.Throttle>.99 && Cab.Brake==0.);
+	Ride={};
+	Cab.Step(M,Ride,-1.,false,.2,false);
+	TestTrue(TEXT("Opposite input brakes before reversing"),Cab.Brake>.99 && Cab.Throttle==0.);
+	M.Speed=-2.;
+	Cab.Step(M,Ride,-1.,false,.2,false);
+	TestTrue(TEXT("Reverse uses accelerator"),Cab.Throttle>.99 && Cab.Brake==0.);
+	Cab.Step(M,Ride,1.,true,.2,false);
+	TestTrue(TEXT("Brake overrides throttle"),Cab.Brake>.99 && Cab.Throttle==0.);
+	for (int32 I=0;I<10;++I) Cab.Step(M,Ride,0.,false,.2,false);
+	TestTrue(TEXT("No idle head drift"),FMath::Abs(Cab.Heave.X)<.001 && Cab.Brake==0.);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCartTest,"OpenTeeGolf.Round.Cart",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

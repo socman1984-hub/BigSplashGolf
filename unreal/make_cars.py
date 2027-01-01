@@ -148,8 +148,17 @@ def cart_wear(m, kind):
     sway = node(m, D3, -1470, 1290, data_index=11, const_default_value=unreal.LinearColor(0,0,0,0))
     inputs = {"LocalCm": (pos, ""), "Hits": (corners, ""), "Wear": (state, ""), "Sway": (sway, "")}
     # Body mesh axes in centimetres. +Y is forward, +X driver's left.
+    # The drive mesh has a baked wheel and pedals. Collapse their vertices
+    # only on active carts with the articulated replacements installed.
+    inputs["Cockpit"] = (node(m,D1,-1470,2070,data_index=21,const_default_value=0.), "")
     bend = custom(m, """
 float3 p = LocalCm;
+if (Cockpit > .5) {
+    if (distance(p,float3(27,23.5,94.5))<18.4)
+        return float3(27,23.5,94.5)-p;
+    if (p.x>18 && p.x<39 && abs(p.y-50)<3.6 && abs(p.z-42)<5.5)
+        return float3(27,55,40)-p;
+}
 float endHit = lerp(Hits.y,Hits.x,step(0,p.y));
 float flank = lerp(Wear.x,Hits.z,step(0,p.x));
 float shell = 1-smoothstep(58,90,p.z);
@@ -243,6 +252,58 @@ return lerp(coat,float3(.078,.146,.015)*(.41+grain),grass);
 
 
 def cart_materials():
+    m = material("M_BS_Cockpit")
+    m.set_editor_property("two_sided", True)
+    trim = node(m, VC, -700, 0)
+    # Slight fill under the opaque canopy, especially on the pedals.
+    fill = custom(m, "return Col*.052;", {"Col":(trim,"")}, F3)
+    finish(m,(trim,"",MP.MP_BASE_COLOR),(trim,"A",MP.MP_ROUGHNESS),(fill,"",MP.MP_EMISSIVE_COLOR))
+    # Driver mesh positions are local to each grip, in cm. Filter the
+    # smallest leather pores and freckles when they drop below one pixel.
+    m = material("M_BS_Driver")
+    v = node(m, VC, -1100, 150)
+    p = node(m, unreal.MaterialExpressionPreSkinnedPosition, -1450, 400)
+    local = node(m, unreal.MaterialExpressionVertexInterpolator, -1030, 400)
+    assert MEL.connect_material_expressions(p, "", local, "")
+    finish_driver = custom(m, """
+float3 q = Pos * float3(.91,1.14,1.);
+float px = max(length(ddx(q)),length(ddy(q)));
+float n = 0;
+[unroll] for (int k=0;k<3;k++) {
+    float scale = k==0 ? .74 : k==1 ? 3. : 9.;
+    float3 grid = q*scale;
+    float3 f = frac(grid);
+    f=f*f*(3.-2.*f);
+    float3 cell = floor(grid);
+    float4 a = dot(cell,float3(1,37,163))+float4(0,1,37,38);
+    float4 b = lerp(frac(sin(a)*14253.71),frac(sin(a+163.)*14253.71),f.z);
+    n+=(lerp(lerp(b.x,b.y,f.x),lerp(b.z,b.w,f.x),f.y)-.5)*(1.-smoothstep(.55,2.,px*scale));
+}
+float skin = 1.-step(.54,Finish);
+float3 freckles = q*2.;
+float3 c = floor(freckles);
+float seed = frac(sin(dot(c,float3(1.,19.,143.)))*42718.9);
+float spot = (1.-smoothstep(.08,.31,length(frac(freckles)-.5)))*step(.8,seed);
+float grain = n*lerp(.14,.21,skin)-skin*spot*.39*(1.-smoothstep(.09,.23,px));
+Rough = clamp(Finish+.13*n,.39,.94);
+return Albedo*(1.+grain);
+""", {"Pos":(local,""),"Albedo":(v,""),"Finish":(v,"A")},F3,[("Rough",F1)])
+    finish(m,(finish_driver,"return",MP.MP_BASE_COLOR),(finish_driver,"Rough",MP.MP_ROUGHNESS))
+    m = material("M_BS_Raindrop")
+    m.set_editor_property("two_sided", True)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    bead = custom(m, """
+float2 p = Tex*2-1;
+p.x *= 1.0-.21*p.y;
+float r=length(p);
+float glint=exp(-45*dot(p+float2(.32,.39),p+float2(.32,.39)));
+float rim=smoothstep(.58,.88,r);
+float caustic=smoothstep(.1,.73,p.y)*rim;
+Opacity=Fade*(1-smoothstep(.83,1,r))*saturate(.09+.37*rim+.88*glint+.25*caustic);
+return float3(.83,.93,1.)*(.012+.045*(1-rim)+glint*1.8+caustic*.75);
+""", {"Tex":(node(m,UV,-830,0),""),"Fade":(node(m,VC,-830,180),"A")}, F3, [("Opacity",F1)])
+    finish(m,(bead,"return",MP.MP_EMISSIVE_COLOR),(bead,"Opacity",MP.MP_OPACITY))
     m = material("M_BS_ChargePost")
     m.set_editor_property("two_sided", True)
     post = node(m, VC, -680, 0)

@@ -71,6 +71,18 @@ Press **V** for the driver's seat or chase view, hold the right mouse button to 
 and press **R** to reset the cart. **E** or **Esc** returns you to the same shot.
 Launch monitor shots are ignored while driving.
 
+In the driver's seat, hold the right mouse button and look down to see the
+pedals, or use the right stick with the gamepad add-on. Release to centre
+the view. Rain collects on the windshield. **B** cycles the wiper from
+automatic to slow, fast, off and back to automatic. The blade finishes
+its sweep when switched off. Press **E** or **Esc** again to skip the exit
+animation.
+
+**L** toggles the lights, **Z/X** signal a turn, **H** sounds the horn and
+**P** operates the parking brake. **M** toggles the mirror and **G** the GPS.
+To charge, stop within 5 m of a green charging post and press **C**.
+Press **P** to unplug and drive. At zero charge use **R** for a tow.
+
 **Settings → Golf cart damage** defaults to **Realistic**. Impacts with solid
 objects and vehicles add up for the round. The cart shows its condition after
 the first hit. Hard knocks can pull the steering off centre, flatten a tire
