@@ -56,7 +56,7 @@ using namespace otg::ui;
 #include "UI/Menus/SOTGMenuStyle.h"
 
 // What's new: WHATS_NEW.md's versions, newest first, each a card that folds away under its heading (the
-// newest and the one you have start open). A change is "- [New] **A title.** The rest": its label in a
+// newest, the one you have and, after an update, those since the one you had start open). A change is "- [New] **A title.** The rest": its label in a
 // column down the side, its title over the rest of it, put in order by label.
 namespace
 {
@@ -102,17 +102,7 @@ TSharedRef<SWidget> SOTGMainMenu::WhatsNewPage()
 	struct FVersionNotes { FString Version, Date; TArray<FNote> Notes; };
 	TArray<FVersionNotes> Versions;
 	{
-		const FString Candidates[] = {
-			FPaths::RootDir() / TEXT("WHATS_NEW.md"),
-#if PLATFORM_MAC
-			FPaths::GetPath(FPlatformProcess::ExecutablePath()) / TEXT("../UE/WHATS_NEW.md"),   // (inside the app)
-#endif
-			FPaths::ProjectDir() / TEXT("../release/WHATS_NEW.md"),
-		};
-		TArray<FString> Lines;
-		for (const FString& Path : Candidates)
-			if (FFileHelper::LoadFileToStringArray(Lines, *FPaths::ConvertRelativePathToFull(Path))) break;
-		for (const FString& L : Lines)
+		for (const FString& L : NoteLines())
 		{
 			if (L.StartsWith(TEXT("## ")))
 			{
@@ -140,7 +130,7 @@ TSharedRef<SWidget> SOTGMainMenu::WhatsNewPage()
 			for (const FNote& N : V.Notes) n += N.Kind == k;
 			if (n && FCString::Strcmp(NoteKinds[k].Name, TEXT("News"))) Counts.Add(FString::Printf(TEXT("%d %s"), n, NoteKinds[k].Count));
 		}
-		TSharedRef<bool> Open = MakeShared<bool>(i == 0 || V.Version == Mine);
+		TSharedRef<bool> Open = MakeShared<bool>(i == 0 || NotesUnread(V.Version));
 
 		TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)

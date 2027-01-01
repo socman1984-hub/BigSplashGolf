@@ -74,7 +74,11 @@ void SOTGMainMenu::TourOnStart()
 {
 	const bool bPhotograph = FParse::Param(FCommandLine::Get(), TEXT("addontourtest"));
 	const bool bForced = bPhotograph || FParse::Param(FCommandLine::Get(), TEXT("addontour")) || FParse::Param(FCommandLine::Get(), TEXT("calibrateoffer"));
-	if ((TestRun() && !bForced) || (Net() && Net()->InSession())) return;
+	if (Net() && Net()->InSession()) return;
+	// (an update's release notes come before it: SOTGMainMenuNotes.cpp)
+	FString Notes;
+	if (!TestRun() || FParse::Param(FCommandLine::Get(), TEXT("releasenotestest")) || FParse::Value(FCommandLine::Get(), TEXT("releasenotestest="), Notes)) NotesOnStart();
+	if (TestRun() && !bForced) return;
 	const bool bNew = otg::addons::Welcoming();
 	StartTour(bNew ? ETour::Welcome : ETour::Added);
 	// (nothing to ask about: a new player who hasn't been offered it yet, to calibrate their clubs)
@@ -240,10 +244,11 @@ void SOTGMainMenu::RebuildTour()
 TSharedRef<SWidget> SOTGMainMenu::TourWindow()
 {
 	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f)).Padding(FMargin(30))
-		// (after an update's window and the graphics driver's, not under them)
+		// (after an update's window, the graphics driver's and the release notes' - and the notes themselves, if
+		// they're being read - not under or over them)
 		.Visibility_Lambda([this]() {
 			UOTGUpdateSubsystem* U = Updater();
-			return Tour != ETour::None && !(U && U->StartupWindowOpen()) && !otg::driver::Get().bOld ? EVisibility::Visible : EVisibility::Collapsed;
+			return Tour != ETour::None && !bNotesAsking && !ReadingNotes() && !(U && U->StartupWindowOpen()) && !otg::driver::Get().bOld ? EVisibility::Visible : EVisibility::Collapsed;
 		})
 		.HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[SAssignNew(TourBox, SBox)];

@@ -927,6 +927,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		+ SOverlay::Slot()[UnfinishedWindow()]
 		// a course whose name the game doesn't use: another one first
 		+ SOverlay::Slot()[RenameWindow()]
+		// the first start of a new version: read what's changed, or not
+		+ SOverlay::Slot()[NotesWindow()]
 		// a new player's walk through the add-ons, or anyone's through the ones just added
 		+ SOverlay::Slot()[TourWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and

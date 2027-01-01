@@ -185,6 +185,19 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
 	TSharedRef<SWidget> WhatsNewPage();
+	// A new version's first start (SOTGMainMenuNotes.cpp): a window asking whether to read its release notes
+	static TArray<FString> NoteLines();                // (WHATS_NEW.md)
+	TSharedRef<SWidget> NotesWindow();
+	void NotesOnStart();
+	void RebuildNotes();
+	void AnswerNotes(bool bRead);
+	void KeepNotesVersion();
+	bool NotesUnread(const FString& Version) const;    // (the one they have, or one since the last they had)
+	bool ReadingNotes() const;                         // (on the page from that window: the walkthrough waits)
+	bool bNotesAsking = false, bNotesReading = false;
+	FString NotesFrom;                                 // (the version they had; empty: not known)
+	int32 NotesCount = 0;
+	TSharedPtr<SBox> NotesBox;
 	TSharedRef<SWidget> PlayPage();
 	// How to (SOTGMainMenuGuide.cpp): lessons on making a course and changing it, a step at a time,
 	// with a sketch of the screen each step is on and buttons that open the real screens
