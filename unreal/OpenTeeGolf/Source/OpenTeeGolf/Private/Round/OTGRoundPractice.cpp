@@ -188,6 +188,7 @@ void AOTGRound::PracticeAgain()
 	Undo.Reset();
 	bHasRes = false;
 	Phase = EPhase::Ready;
+	SetPuttCircleIn(0);
 	PlaceBall(Ball);
 	if (const auto* D = DrillShot()) Lie = otg::Surface(D->Lie);
 	Turns.SaveSide();

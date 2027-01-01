@@ -4,7 +4,8 @@
 //    found with a search on the home network, then asked for the mapping - the same thing a games
 //    console does). Nothing leaves the home network. Routers with UPnP turned off, and connections
 //    that share one address between homes (some mobile and fibre providers), can't do it: the host
-//    then forwards the port by hand as before, and the Online page says so.
+//    then forwards the port by hand as before, and the Online page says so. A port that's already taken on the
+//    router: the host's own rule for it is used, or else the next free port (tests/router_port.py).
 //  - A game code stands for the host's address over the internet (and its port, when it isn't the
 //    usual one): seven letters and digits to read out or paste instead of the numbers. It is the
 //    address written another way - no service keeps it, and anyone given the code has the address.
@@ -21,13 +22,14 @@ namespace otg::net
 	{
 		bool bOk = false;
 		bool bMapped = false; // (the router took the request: ClosePort takes it away again)
+		int32 Port = 0;       // (the port on the internet side: another than asked for when that one's taken)
 		FString Why;          // (not ok: what to tell the host)
 		FString Router;       // (the address the router says it has on the internet: may be empty)
 		FString Control;      // (what ClosePort needs: the router's control address and service)
 		FString Service;
 	};
 	FPortResult OpenPort(int32 Port, const FString& What);
-	void ClosePort(const FPortResult& Opened, int32 Port);
+	void ClosePort(const FPortResult& Opened);
 
 	// The code for an address (a.b.c.d) and port; empty if the address isn't one
 	OPENTEEGOLF_API FString MakeCode(const FString& Address, int32 Port, int32 DefaultPort);

@@ -111,7 +111,11 @@ the web editor's side panel, the **AI assistant** tab in the game's.
   change out of the course and leaves the rest; Keep marks it as looked at. **Keep all** keeps the
   rest of a set at once.
 * **Rocks** the assistant lays go in the game when you press Save in the course editor (the game
-  lays them as separate stones, the same as rocks added in a round with R).
+  lays them as separate stones, the same as rocks added in a round with R). A wall of boulders is stacked
+  stones that lean on the bank behind them.
+* **Flower beds and shrubs** go in with Save too: mounds of flowers, flower spikes, ornamental grass,
+  shrubs and flowering shrubs, in the colors the photo shows. Claude adds them as part of a landscaped
+  feature, such as a planted rock wall below the clubhouse, and leaves loose flowers alone.
 * **Take back** puts the course back as it was before a change set. Change sets made after it go
   back too, since they were made on top of it.
 * **Archive** puts a change set away from the list (and off the map), to keep it tidy; the

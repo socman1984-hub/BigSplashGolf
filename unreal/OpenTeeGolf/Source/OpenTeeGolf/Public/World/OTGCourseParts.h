@@ -232,6 +232,7 @@ struct FOTGCourseTrees
 	void BuildTrees();
 	void BuildBoulders();
 	void BuildBushes();
+	void BuildBeds();   // (the assistant's planting: FOTGTreeDesign::Beds)
 	// The Simple (cartoon) quality's trees, bushes and rocks (OTGCourseToon.cpp): plain shapes - a trunk
 	// and round blobs, stacked cones for conifers - from the ball's own trunks and crowns, each in one
 	// flat colour (M_Toon_Solid, its colour per instance)
@@ -295,8 +296,9 @@ struct FOTGCourseTrees
 	int32 TreeCount = 0, RockCount = 0, BushCount = 0;
 	// (each tree and rock as drawn, for picking: foot, height or radius, cm; key; species)
 	// (CrownR: a tree's reach out from its trunk as its model is drawn, cm - the ball's trees are fitted to it)
-	struct FDrawn { FVector Base; double H = 0, R = 0; double X = 0, Z = 0; FString Kind; bool bAdded = false; UStaticMesh* Mesh = nullptr; bool bColourable = false; int32 Instance = INDEX_NONE; double CrownR = 0; };
-	TArray<FDrawn> DrawnTrees, DrawnRocks, DrawnBushes;
+	struct FDrawn { FVector Base; double H = 0, R = 0; double X = 0, Z = 0; FString Kind; bool bAdded = false; UStaticMesh* Mesh = nullptr; bool bColourable = false; int32 Instance = INDEX_NONE; double CrownR = 0; double Lift = 0; };   // (Lift: a wall's stone, cm above the ground)
+	TArray<FDrawn> DrawnTrees, DrawnRocks, DrawnBushes, DrawnBeds;
+	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BedComps;
 	// (the trees drawn as the game's models, one for each of the ball's trees that has a model: not the
 	// cartoon quality's plain shapes, which are the ball's trees as they are)
 	bool bTreesAsModels = false;

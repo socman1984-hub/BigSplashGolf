@@ -113,6 +113,8 @@ public:
 	// address over the internet is known)
 	EOTGRouterPort RouterPortState() const { return RouterState; }
 	FString RouterPortWhy() const { return Opened.Why; }
+	// (the port the others use over the internet: the router may have had to take another)
+	int32 InternetPort() const { return Opened.Port > 0 ? Opened.Port : HostPort; }
 	FString GameCode() const;
 	FString Status() const { return StatusLine; }
 	FString LastError() const { return ErrorLine; }

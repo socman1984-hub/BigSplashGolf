@@ -493,11 +493,34 @@ void FOTGCourseTrees::BuildBoulders()
 	}
 	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
 	DrawnRocks.Reset();
-	auto Put = [&](const FOTGCourseTrees::FRockRec& R, double Size, bool bAdded, const FString& Model) {
+	// (a wall's stone: where it stands, land cm - leaned back from the wall's foot till it rests on the bank
+	// behind, but no flatter than a wall is; a little where there's no bank - its middle's height the foot's ground and its lift)
+	// (bBehind: the one filling in behind it, so the gaps between the stones don't show the other side)
+	auto Stacked = [&](const FOTGRockEdit& E, bool bBehind) {
+		const double A = FMath::DegreesToRadians(double(E.Face)), Lift = E.Lift * 100.0, Across = E.Size * 100.0;
+		const FVector2D Foot(E.X * 100.0, E.Z * 100.0), Back(-FMath::Sin(A), FMath::Cos(A));   // (the level's y runs south)
+		const double G = Course->Ground.GroundAt(Foot.X, Foot.Y), Far = Lift * 0.5;
+		const double Rise = Course->Ground.GroundAt(Foot.X + Back.X * Lift * 2, Foot.Y + Back.Y * Lift * 2) - G;
+		double T = Rise > Lift * 0.3 ? Far : Lift * 0.18;
+		if (Lift > 1)
+			for (double Q = 0; Q <= Far; Q += 10.0)
+				if (Course->Ground.GroundAt(Foot.X + Back.X * Q, Foot.Y + Back.Y * Q) >= G + Lift) { T = FMath::Clamp(Q - Across * 0.3, Lift * 0.1, Far); break; }
+		const double B = T + (bBehind ? Across * 0.5 : 0), Along = bBehind ? Across * 0.45 : 0;
+		return FVector(Foot.X + Back.X * B - Back.Y * Along, Foot.Y + Back.Y * B + Back.X * Along, G + Lift - (bBehind ? Across * 0.08 : 0));
+	};
+	auto Put = [&](const FOTGCourseTrees::FRockRec& R, double Size, bool bAdded, const FString& Model, const FOTGRockEdit* Wall = nullptr, bool bBehind = false) {
 		const double S = R.Size / 100.0 * Size;
 		// (on the ground as it's drawn - the lowest under its middle and round it: boulders.json's height
 		// is the export's, and in a stream bed dug out for its water a stone stood clear of the bed)
 		FVector P = R.P;
+		FRotator Turn(0, R.Yaw, 0);
+		if (Wall)
+		{
+			P = Stacked(*Wall, bBehind);
+			Turn.Pitch = (FOTGTreeDesign::Hash01(R.P.X + Wall->Lift, R.P.Y, 19) - 0.5) * 24;
+			Turn.Roll = (FOTGTreeDesign::Hash01(R.P.X + Wall->Lift, R.P.Y, 23) - 0.5) * 24;
+		}
+		else
 		{
 			const double Rr = R.Size * Size * 0.3;
 			double G = Course->Ground.GroundAt(P.X, P.Y);
@@ -514,14 +537,18 @@ void FOTGCourseTrees::BuildBoulders()
 		if (Kite && Kite->Num())
 		{
 			// (a KiteDemo rock: scaled to the size across, its own shape - sat on the ground a fifth of its height deep)
-			UStaticMesh* M = (*Kite)[int32(FOTGTreeDesign::Hash01(R.P.X, R.P.Y, 17) * Kite->Num()) % Kite->Num()];
+			UStaticMesh* M = (*Kite)[int32(FOTGTreeDesign::Hash01(R.P.X + (Wall ? Wall->Lift : 0.f), R.P.Y, 17) * Kite->Num()) % Kite->Num()];
 			const FBox B = M->GetBoundingBox();
 			const double K = R.Size * Size / FMath::Max(1.0, FMath::Max(B.GetSize().X, B.GetSize().Y));
-			ByMesh.FindOrAdd(M).Add(FTransform(FRotator(0, R.Yaw, 0), At - FVector(0, 0, (B.Min.Z + 0.2 * B.GetSize().Z) * K), FVector(K)));
+			// (in a wall: its long side along it, either way round)
+			if (Wall) Turn.Yaw = Wall->Face + (B.GetSize().X >= B.GetSize().Y ? 0 : 90) + (R.Yaw < 180 ? 0 : 180) + (FMath::Fmod(R.Yaw, 180.0) / 180.0 - 0.5) * 36;
+			ByMesh.FindOrAdd(M).Add(FTransform(Turn, At - FVector(0, 0, (B.Min.Z + 0.2 * B.GetSize().Z) * K), FVector(K)));
 		}
-		else if (Meshes[R.Kind]) ByMesh.FindOrAdd(Meshes[R.Kind]).Add(FTransform(FRotator(0, R.Yaw, 0), At, FVector(S, S, S * R.Flat)));
+		else if (Meshes[R.Kind]) ByMesh.FindOrAdd(Meshes[R.Kind]).Add(FTransform(Turn, At, FVector(S, S, S * R.Flat)));
+		if (bBehind) return;
 		FOTGCourseTrees::FDrawn& D = DrawnRocks.AddDefaulted_GetRef();
 		D.Base = At; D.R = FMath::Max(60.0, R.Size * Size * 0.5); D.H = R.Size * Size; D.X = R.P.X / 100.0; D.Z = R.P.Y / 100.0; D.bAdded = bAdded;
+		D.Lift = Wall ? FMath::Max(0.0, P.Z - Course->Ground.GroundAt(P.X, P.Y)) : 0;
 	};
 	for (const FOTGCourseTrees::FRockRec& R : RockRecs)
 	{
@@ -541,7 +568,15 @@ void FOTGCourseTrees::BuildBoulders()
 		R.Yaw = FOTGTreeDesign::Hash01(E.X, E.Z, 7) * 360;
 		R.Flat = 0.6 + 0.3 * FOTGTreeDesign::Hash01(E.X, E.Z, 11);
 		R.Kind = int32(FOTGTreeDesign::Hash01(E.X, E.Z, 13) * BoulderKinds) % BoulderKinds;
-		Put(R, E.Size, true, E.Model.IsEmpty() ? Design.RockModel : E.Model);
+		const bool bWall = E.Lift >= 0;
+		if (bWall)   // (the stones of a wall's courses, one over another: each its own shape and way round)
+		{
+			R.Yaw = FOTGTreeDesign::Hash01(E.X + E.Lift, E.Z, 7) * 360;
+			R.Kind = int32(FOTGTreeDesign::Hash01(E.X + E.Lift, E.Z, 13) * BoulderKinds) % BoulderKinds;
+			R.Flat = 0.75 + 0.2 * FOTGTreeDesign::Hash01(E.X + E.Lift, E.Z, 11);
+		}
+		Put(R, E.Size, true, E.Model.IsEmpty() ? Design.RockModel : E.Model, bWall ? &E : nullptr);
+		if (bWall) { R.Kind = (R.Kind + 1) % BoulderKinds; Put(R, E.Size * 0.9, true, E.Model.IsEmpty() ? Design.RockModel : E.Model, &E, true); }
 	}
 	for (auto& P : ByMesh)
 	{
@@ -559,6 +594,7 @@ void FOTGCourseTrees::BuildBoulders()
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Boulders: %d"), RockCount);
 	// (and the bushes under the woods' trees: the woods are the trees' - BuildTrees made them just now)
 	BuildBushes();
+	BuildBeds();
 }
 
 // The bushes: Greenleaf's shrubs (OTGKiteDemo.h gv_shrubs, gv_bushes: none where the pack isn't in
@@ -637,11 +673,12 @@ void AOTGRuntimeCourse::BallBushesAndRocks(TArray<FOTGBallThing>& Bushes, TArray
 	// (a bush: its drawn reach and height; a rock: a little inside its size across - they're not round -
 	// and about half its size high, sat a fifth into the ground)
 	for (const FOTGCourseTrees::FDrawn& D : Trees.DrawnBushes) Bushes.Add(Of(D, 1.0, 1.0));
+	for (const FOTGCourseTrees::FDrawn& D : Trees.DrawnBeds) Bushes.Add(Of(D, 1.0, 1.0));
 	for (const FOTGCourseTrees::FDrawn& D : Trees.DrawnRocks)
 	{
 		FOTGBallThing T = Of(D, 1.0, 1.0);
 		T.R = D.H / 100.0 * 0.42;   // (D.H: the size across)
-		T.H = D.H / 100.0 * 0.5;
+		T.H = (D.Lift + D.H * 0.5) / 100.0;   // (a wall's stone: up to its top)
 		if (T.R >= 0.12) Rocks.Add(T);
 	}
 }
@@ -829,6 +866,56 @@ void FOTGCourseTrees::BuildBushes()
 		BushComps.Add(S);
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bushes: %d (%d of %d models see-through, %d leaf slots toned)"), BushCount, BushSeeThroughMeshes.Num(), BushMeshComps.Num(), LeafSlots);
+}
+
+// The assistant's planting (FOTGTreeDesign::Beds): our own models (design/course-furniture/garden.py), 1 m
+// across as made, each in its bed's colour. None where the models aren't in the game
+void FOTGCourseTrees::BuildBeds()
+{
+	for (UHierarchicalInstancedStaticMeshComponent* C : BedComps) if (C) { Course->Parts.Remove(C); C->DestroyComponent(); }
+	BedComps.Reset();
+	DrawnBeds.Reset();
+	if (!Course->Data) return;
+	struct FOfMesh { TArray<FTransform> Xfs; TArray<FLinearColor> Colours; };
+	TMap<UStaticMesh*, FOfMesh> ByMesh;
+	int32 N = 0, Missing = 0;
+	for (const FOTGBed& B : Course->Data->TreeDesign.Beds)
+	{
+		UStaticMesh* M = FOTGScenery::Furniture(FOTGBed::Mesh(B.Plant));
+		if (!M) { Missing += B.Plants.Num(); continue; }
+		FOfMesh& Of = ByMesh.FindOrAdd(M);
+		const bool bShrub = B.Plant == TEXT("shrub") || B.Plant == TEXT("blossom");
+		for (const FOTGBed::FPlant& P : B.Plants)
+		{
+			const double X = P.X * 100.0, Y = P.Z * 100.0, Tall = FMath::Lerp(0.9, 1.12, FOTGTreeDesign::Hash01(P.X, P.Z, 83));
+			const FVector Foot = Course->Data->LevelOrigin + FVector(X, Y, Course->Ground.GroundAt(X, Y) - (B.Plant == TEXT("flowers") || B.Plant == TEXT("spikes") ? 0.0 : P.Size * 7.0));
+			// (flowers lie along the ground with the earth they're in; the taller ones lean only a little)
+			const double D = FMath::Max(20.0, P.Size * 40.0);
+			const double Sx = (Course->Ground.GroundAt(X + D, Y) - Course->Ground.GroundAt(X - D, Y)) / (2 * D), Sy = (Course->Ground.GroundAt(X, Y + D) - Course->Ground.GroundAt(X, Y - D)) / (2 * D);
+			const double Lean = bShrub || B.Plant == TEXT("grass") ? 0.35 : 0.9;
+			const FVector Up = FVector(-Sx * Lean, -Sy * Lean, 1).GetSafeNormal();
+			const FQuat Turn = FQuat::FindBetweenNormals(FVector::UpVector, Up) * FQuat(FVector::UpVector, FOTGTreeDesign::Hash01(P.X, P.Z, 79) * 2 * UE_DOUBLE_PI);
+			Of.Xfs.Add(FTransform(Turn, Foot, FVector(P.Size, P.Size, P.Size * Tall)));
+			Of.Colours.Add(FLinearColor::FromSRGBColor(B.Colours[P.Colour]) * FMath::Lerp(0.66f, 0.82f, float(FOTGTreeDesign::Hash01(P.X, P.Z, 89))));
+			N++;
+			// (the ball is slowed by a shrub, not by flowers)
+			if (!bShrub || P.Size < 0.5f) continue;
+			FDrawn& T = DrawnBeds.AddDefaulted_GetRef();
+			T.Base = Foot; T.R = P.Size * 48.0; T.H = P.Size * 85.0 * Tall; T.X = P.X; T.Z = P.Z; T.bAdded = true; T.Mesh = M;
+		}
+	}
+	for (auto& P : ByMesh)
+	{
+		auto* C = Course->Instances(P.Key, P.Value.Xfs, BushCull[0], BushCull[1], 6);
+		for (int32 i = 0; i < P.Value.Colours.Num(); i++)
+		{
+			const FLinearColor& K = P.Value.Colours[i];
+			C->SetCustomData(i, TArray<float>({ 0.f, 0.f, 0.f, K.R, K.G, K.B }), false);
+		}
+		C->MarkRenderStateDirty();
+		BedComps.Add(C);
+	}
+	if (N || Missing) UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Planting: %d plants of %d kinds%s"), N, ByMesh.Num(), Missing ? *FString::Printf(TEXT(", %d not drawn (their models aren't in the game)"), Missing) : TEXT(""));
 }
 
 const FOTGTreeDesign& FOTGCourseTrees::TreeDesign() const

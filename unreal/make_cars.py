@@ -180,6 +180,18 @@ return delta;
     old = MEL.get_material_property_input_node(m, MP.MP_BASE_COLOR)
     inputs["Original"] = (old, "return")
     if kind == "Glass":
+        # +X faces the driver's left, +Y forward. Only the lamp lenses
+        # below the windshield receive the three dashboard light channels.
+        lamps = node(m, D3, -1470, 1820, data_index=18, const_default_value=unreal.LinearColor(0,0,0,0))
+        glow = custom(m, """
+float3 p=PositionCm;
+float lens = step(30,abs(p.x))*step(68,abs(p.y))*step(p.z,70);
+float front=step(0,p.y);
+float blink=step(.5,-sign(p.x)*Lamp.z);
+float3 light=lerp(float3(1,.017,.006)*Lamp.y,float3(1,.87,.65)*Lamp.x,front);
+return lens*lerp(light,float3(23,5.5,.06),blink);
+""", {"PositionCm":(local,""),"Lamp":(lamps,"")}, F3)
+        assert MEL.connect_material_property(glow, "", MP.MP_EMISSIVE_COLOR)
         inputs["Alpha"] = (old, "Opacity")
         cracked = custom(m, """
 // Two impact stars at opposite edges, with fine branching fractures.
@@ -200,6 +212,9 @@ return lerp(Original,float3(.74,.84,.87),fracture*.95);
         assert MEL.connect_material_property(cracked, "return", MP.MP_BASE_COLOR)
         assert MEL.connect_material_property(cracked, "Opacity", MP.MP_OPACITY)
     else:
+        # Per-instance dirt is anchored to the body and each rotating tire.
+        inputs["Soil"] = (node(m,D3,-1470,1470,data_index=14,const_default_value=unreal.LinearColor(0,0,0,0)), "")
+        inputs["Wheel"] = (node(m,D1,-1470,1610,data_index=17,const_default_value=0.), "")
         scraped = custom(m, """
 float3 p=LocalCm;
 float endMask=smoothstep(80,113,abs(p.y));
@@ -210,12 +225,35 @@ float h=p.z-.085*u+.4*sin(u*.23)+.06*sin(u*4.);
 float scuff=1-smoothstep(.06,.39,abs(sin(h*3.9)+.25*sin(h*11.)));
 float mask=saturate((hit*58+5-abs(u+13*sin(floor(h)*1.62)))*.24);
 mask*=saturate(1-abs(h-41)/18)*saturate(hit*8);
-return lerp(Original,float3(.42,.37,.31),mask*(.16+.78*scuff));
+float3 coat=lerp(Original,float3(.42,.37,.31),mask*(.16+.78*scuff));
+float3 q=p+float3(1.7*sin(p.y*.36),1.4*sin(p.z*.67),.65*cos(p.x*1.1));
+float clump=frac(sin(dot(floor(q*.36),float3(17.31,9.6,4.135)))*2145.17);
+float grain=frac(sin(dot(floor(p*1.6),float3(5.34,7.483,11.745)))*651.93);
+float spray=1-smoothstep(19,54,p.z+13*clump-6*grain);
+float zone=lerp(spray,smoothstep(11,21,length(p.yz)),Wheel);
+float mud=saturate(Soil.x*zone*2.2-.74*clump-.37*grain);
+float sand=saturate(Soil.z*zone*1.6-.55*grain-.48*clump);
+float clipping=frac(sin(dot(floor(p*float3(.78,.36,3.4)),float3(21.61,5.11,14.33)))*3192.47);
+float grass=smoothstep(.92,1.,clipping+Soil.y*zone*.36)*zone*saturate(Soil.y*7.);
+coat=lerp(coat,float3(.087,.042,.016)*(.62+.66*grain),mud);
+coat=lerp(coat,float3(.50,.36,.18)*(.67+.56*grain),sand);
+return lerp(coat,float3(.078,.146,.015)*(.41+grain),grass);
 """, inputs, F3)
         assert MEL.connect_material_property(scraped, "", MP.MP_BASE_COLOR)
 
 
 def cart_materials():
+    m = material("M_BS_ChargePost")
+    m.set_editor_property("two_sided", True)
+    post = node(m, VC, -680, 0)
+    lit = custom(m, "return Col*Glow*3.;", {"Col":(post,""),"Glow":(post,"A")}, F3)
+    finish(m,(post,"",MP.MP_BASE_COLOR),(lit,"",MP.MP_EMISSIVE_COLOR))
+    m = material("M_BS_CartSpray")
+    m.set_editor_property("two_sided", True)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    color = node(m, VC, -400, 20)
+    finish(m, (color, "", MP.MP_BASE_COLOR), (color, "A", MP.MP_OPACITY))
     for kind, make in (("Car",body), ("Glass",glass), ("Badge",badge)):
         m = make(True)
         cart_wear(m,kind)

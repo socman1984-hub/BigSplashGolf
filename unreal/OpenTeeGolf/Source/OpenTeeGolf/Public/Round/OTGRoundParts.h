@@ -107,11 +107,23 @@ struct FOTGRoundCamera
 	// Where to watch a ball that's landed from so the pin's in the picture with it where it stops: how far back
 	// along its path and how high - worked out once for the shot (again if its path is corrected, or a setting changes)
 	void SolveFrame(const FVector& Rest, const FVector& Path, double Back0, double Height0, double Side);
-	// SolveFrame for this shot, once, as the camera sets off: how far behind where the ball will stop it goes no
-	// further than - so it never passes the pin and has to come back
+	// SolveFrame for this shot, once, as the ball lands: where the camera goes from where it's got to (LandFrom)
 	void PlanFrame(double Back, double Up, double Side);
-	bool PinFits() const { return bChip || !bFrameSolved || bFrameFits; }   // (else it stays on the ball: no half turn to a pin out of the picture)
-	bool bChip = false;   // (a chip: it stays as high as it stood)
+	// Once it's landed: CamGoal from Follow over to Framed, never going backwards
+	void EaseToFrame(const FVector& Ball, float Dt);
+	// The ball with its bounces left out: over the ground under it, or whatever it's running along
+	FVector Steady(const FVector& Ball, float Dt);
+	bool bFraming = false, bDown = false;
+	double FrameIn = 0, SteadyZ = 0;
+	FVector Follow = FVector::ZeroVector, Framed = FVector::ZeroVector;
+	FVector LandFrom = FVector::ZeroVector;   // (where the camera was as the ball landed)
+	bool PinFits() const { return bChip ? !bPastPin : !bFrameSolved || bFrameFits; }   // (else it stays on the ball: no half turn to a pin out of the picture)
+	// A chip: it stays as high over the ground as it stood (ChipUp), up a bank and down one
+	bool bChip = false;
+	bool bPastPin = false;   // (it went by the pin after the ball)
+	double ChipUp = 0;
+	FVector ChipGoal = FVector::ZeroVector, ChipDir = FVector::ZeroVector;   // (CamGoal while it's after one, and the way it's going)
+	double FloorAlong(const FVector& At, const FVector& Dir) const;   // (the ground or water there, evened out over a few metres along Dir)
 	void StartTest();     // (testing, -cameratest)
 	double HalfViewV() const;   // (half the picture's height, radians: 60 degrees across, whatever the window's shape)
 	void ToggleFreeView();
@@ -151,12 +163,12 @@ struct FOTGRoundCamera
 	// (a full shot: the camera stays where it was, turning to watch the ball go up, until just after the
 	// ball's top - then it goes after it, behind it along its path and a little to one side)
 	bool bChasing = false;
-	// (the driving range: on the mat, facing down the range the whole flight - turned only as far as keeps the
-	// ball in the picture. StandYaw, StandPitch: where it faced at address, and faces now)
-	bool bStand = false;
-	double StandYaw = 0, StandTurn = 0, StandPitch = 0;
-	double StandLevel = -1;   // (the pitch it settles at, looking out over the range: a very wide view's is higher)
-	FVector StandLook(const FVector& Ball, float Dt);
+	// (the pin the flight camera turns to. The driving range: the flag this shot was to be hit at, kept as it set
+	// off - the next one's may be picked before this ball's done - or none, just hitting balls: only the ball then)
+	bool HasPin() const;
+	FVector PinAt() const;   // (its foot, in the level)
+	bool bRangeFlag = false;
+	FVector RangeFlag = FVector::ZeroVector;
 	FVector ChaseDir = FVector::ZeroVector;   // (the way the ball's going, level: eased)
 	double ApexAt = -1;   // (when the ball started down this shot: AnimT; -1 still climbing)
 	double ChaseSide = 0;
@@ -167,6 +179,8 @@ struct FOTGRoundCamera
 	FVector FrameRest = FVector::ZeroVector, FrameAsk = FVector::ZeroVector;   // (what it was worked out for)
 	FVector ChaseFrom = FVector::ZeroVector;   // (where the camera set off from after the ball)
 	double FrameBack = 0, FrameHeight = 0;         // (its answer: cm, cm)
+	bool bFrameAround = false;                     // (or round the ball from there, to this spot)
+	FVector FrameEye = FVector::ZeroVector;
 	double OverviewLeft = 0;
 	float CamSpeed = 3.f;
 	FVector OrbitCentre = FVector::ZeroVector, OrbitGoal = FVector(1e30);   // (the address view: AddressView, UpdateCamera)
@@ -470,6 +484,7 @@ struct FOTGRoundRangeMode
 	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
 	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
+	bool FlagToHit(FVector2D& At) const;   // (the one flag this shot's to be hit at, course metres: a game's, a drill's or the coach's test's. False with none, or several to choose from)
 };
 
 // Practice > Calibrate your clubs (OTGRoundCalibrate.cpp): on the driving range, a few full swings with each
@@ -548,6 +563,7 @@ struct FOTGRoundCoach
 	void ChangePlayer(const FString& From, const FString& To);   // (someone else hitting: theirs read in its place)
 	void UpdateBar();
 	TSharedPtr<class SWidget> Panel(TSharedPtr<class SWidget>& Analysis); // live feedback and expandable analysis
+	const otg::range::FTarget* TestFlag() const { return Mode == EMode::Test ? TestTarget : nullptr; }   // (the flag the test's ball is to be hit at)
 	bool HideNumbers() const;            // (the last shot's numbers held back for the set)
 	TSharedRef<class FJsonObject> Situation();   // (what Claude is told: the coach's numbers)
 	void Explain();                      // (the bar's Ask the coach)
@@ -586,6 +602,7 @@ private:
 	FString DrillNote, Answer_;
 	TArray<FString> TestClubs;
 	TArray<int32> TestPts;
+	const otg::range::FTarget* TestTarget = nullptr;   // (one of otg::range::Targets)
 	FString TestLine;
 	// the camera
 	int32 ClipSerial = 0;

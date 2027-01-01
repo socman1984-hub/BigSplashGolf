@@ -3,7 +3,7 @@
 # <folder>: <Piece>_<n>.fbx, 0 the whole one, 3 the simplest, and wood.png). Run with no editor open:
 #   set OTG_FURNITURE=<that folder>, with logo.png in it too, then
 #   UnrealEditor-Cmd OpenTeeGolf.uproject -ExecutePythonScript=<this file, copied to a path without spaces, make_cars.py beside it> -unattended -nullrhi
-# (--set range, puttputt, boats: the driving range's bays, putt-putt and Sink the boats: any
+# (--set range, puttputt, boats, garden: the driving range's bays, putt-putt, Sink the boats and the planting of beds: any
 # of the sets' files may be in the folder, the others' assets stay as they are)
 # Front +X, up +Z, the ground at 0. Each one placed has six numbers of its own: the timber's colour and the enamel's.
 import os, glob, unreal
@@ -11,8 +11,8 @@ import os, glob, unreal
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = open(os.path.join(HERE, "make_cars.py"), encoding="utf8").read()
 os.environ["OTG_CARS"] = FROM = os.environ["OTG_FURNITURE"]
-exec(SRC[SRC.index("FROM = "):SRC.index("def body():")])          # (its tools: material, node, custom, finish)
-exec(SRC[SRC.index("def bring("):SRC.index("unreal.SystemLibrary.execute")])
+exec("DAMAGE_ONLY = False\n" + SRC[SRC.index("FROM = "):SRC.index("def body(")])          # (its tools: material, node, custom, finish)
+exec(SRC[SRC.index("def bring("):SRC.index("# The drivable cart alone")])
 ROOT, MATS, MESHES = ["/Game/BigSplashFurniture" + p for p in ("", "/Materials", "/Meshes")]
 SCREEN = [1.0, .22, .07, .025]
 
@@ -57,6 +57,26 @@ return lerp(lerp(own, Enamel, enamel), plank, timber);""", {
     return finish(m, (c, "return", MP.MP_BASE_COLOR), (c, "Metallic", MP.MP_METALLIC), (c, "Roughness", MP.MP_ROUGHNESS))
 
 
+def garden():
+    """the planting of beds: two-sided leaves the light comes through; Kind 6 is in the instance's own colour"""
+    m = material("M_BS_Garden")
+    m.set_editor_property("two_sided", True)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    c = custom(m, """
+float3 own = pow(max(Col, 0.0), 2.2);
+float petal = saturate(1.0 - abs(Kind.x - 6.0));
+Roughness = RM.x;
+float3 c = lerp(own, Own * own, petal);
+Through = c * lerp(0.35, 0.5, petal);
+return c;""", {
+        "Col": (node(m, VC, -900, -200), ""),
+        "RM": (node(m, UV, -900, 0, coordinate_index=1), ""),
+        "Kind": (node(m, UV, -900, 100, coordinate_index=2), ""),
+        "Own": (node(m, D3, -900, 350, data_index=3, const_default_value=unreal.LinearColor(.50, .03, .13, 1)), ""),
+    }, F3, [("Roughness", F1), ("Through", F3)])
+    return finish(m, (c, "return", MP.MP_BASE_COLOR), (c, "Roughness", MP.MP_ROUGHNESS), (c, "Through", MP.MP_SUBSURFACE_COLOR))
+
+
 def badge():
     m = material("M_BS_FurnitureBadge")
     s = node(m, unreal.MaterialExpressionTextureSample, -500, 0, texture=picture("logo.png", "T_BS_FurnitureLogo", True))
@@ -70,6 +90,8 @@ files = sorted(glob.glob(os.path.join(FROM, "*_0.fbx")))
 if files and all(os.path.basename(f).startswith("Boat") for f in files):
     OF = {"M_BS_Furniture": unreal.load_asset(MATS + "/M_BS_Furniture")}
     assert OF["M_BS_Furniture"], "Import the base furniture set first"
+elif files and all(os.path.basename(f).startswith("Bed") for f in files):
+    OF = {"M_BS_Garden": garden()}
 else:
     OF = {"M_BS_Furniture": furniture(), "M_BS_Badge": badge()}
 for first in files:

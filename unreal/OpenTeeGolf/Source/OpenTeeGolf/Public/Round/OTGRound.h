@@ -126,6 +126,9 @@ public:
 	static const FVector* TeeSpot(const struct FOTGHole& H, const FString& Tee);
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
 	void CastTest(const TArray<double>& Line = {});   // (testing)
+	void Plugged(const otg::V3& At, double Deep);   // (a ball stopped there, that deep in the sand: Plugs)
+	void PlugTest(double Deep);
+	void PlugShotTest();
 	void SurfaceTest();                // (testing) carry and roll by landing surface, logged
 	void CaddieReport() { Caddie.Report(); }   // (OTG.Caddie: the player's bag, today's form and the advice, logged)
 	void CaddieAsk(const FString& Question) { CaddieTalk.Ask(Question); }   // (OTG.Caddie.Ask: a typed question)
@@ -552,6 +555,13 @@ private:
 
 	otg::V3 Ball, PrevBall, BallShown;  // (BallShown: where it's drawn, its contact point)
 	otg::Surface Lie = otg::Surface::Tee;
+	// Balls stopped in the sand: where, and how deep (otg::ShotResult::plug). Looked up by the spot, so it goes with
+	// the ball through turns, mulligans, penalties and scrambles, and a ball moved or dropped elsewhere sits clean
+	struct FPlugged { otg::V3 At; double Deep = 0; };
+	TArray<FPlugged> Plugs;
+	double PlugAt(const otg::V3& P) const;
+	double PlugNow() const { return Lie == otg::Surface::Sand ? PlugAt(Ball) : 0; }
+	double BallSitsCm(const otg::V3& P) const { return 2.135 * (1 - 1.5 * PlugAt(P)); }   // (its middle over the ground, at its true size)
 	double Heading = 0, AimDist = 100;  // radians (0 = north, + toward east), metres
 	FString Club = TEXT("DR");
 	bool bAimPicked = false;            // (the player moved the aim: no auto-aim until they change club or play the next shot)

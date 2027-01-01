@@ -144,7 +144,7 @@ TSharedRef<FJsonObject> FOTGRoundCaddie::Situation()
 	J->SetNumberField(TEXT("hole"), H.Number);
 	J->SetNumberField(TEXT("par"), H.Par);
 	J->SetNumberField(TEXT("nextStroke"), R->Strokes + 1);
-	J->SetStringField(TEXT("lie"), SurfaceDisplay(R->Lie).ToLower());
+	J->SetStringField(TEXT("lie"), LieDisplay(R->Lie, R->PlugNow()).ToLower());
 	J->SetNumberField(TEXT("toThePin"), TalkUnits(R->DistToPin()));
 	J->SetNumberField(TEXT("pinAboveTheBall"), TalkUnits(R->Pin().y - R->Ball.y));
 	if (R->Phase != AOTGRound::EPhase::Ready) J->SetStringField(TEXT("rightNow"), TEXT("between shots: the last one is in the air, has just finished, or the hole is done"));

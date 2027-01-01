@@ -138,7 +138,13 @@ namespace otg
 	// a long club loses more ball speed from a bad lie than a short one - its shallow swing and little
 	// loft drag through more grass or sand before the ball. A 5 iron (15) and shorter lose what the
 	// lie takes above; a driver (11) twice that; the clubs between, in proportion. The spin's the same
-	OTGBALLPHYSICS_API LieEffect LieEffectFor(Surface lie, double clubVla);
+	// (plug: how deep the ball's buried in a bunker, ShotResult::plug - the deeper, the more the sand takes)
+	OTGBALLPHYSICS_API LieEffect LieEffectFor(Surface lie, double clubVla, double plug = 0);
+
+	// How deep a ball flying into a bunker buries itself: 0 sitting on the sand, 1 plugged. By the speed it goes
+	// straight into the sand with (m/s), so a low, running ball stays on top, a high one digs in, and one
+	// into the face of the bunker the most. Wet sand (wet, as in ShotOptions) is packed and holds it up a little
+	OTGBALLPHYSICS_API double SandPlug(double intoMps, double wet = 0);
 
 	// A sloped stance (Sloped lies on): the ground under the player tilts the strike. The slopes are in degrees
 	// - uphill: the ground rising toward the target (- downhill); above: the ball above the player's feet
@@ -238,6 +244,7 @@ namespace otg
 		V3 waterEntry;
 		PathPoint carryPoint;
 		double carry = 0, total = 0, offline = 0, apex = 0, flightTime = 0, duration = 0, spinTilt = 0;
+		double plug = 0;               // (stopped in a bunker: how deep in the sand, 0 to 1 - SandPlug)
 		std::vector<std::string> treeHits;
 		std::string regime;
 	};

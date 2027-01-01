@@ -213,17 +213,18 @@ void UOTGNetSubsystem::OpenRouterPort()
 	Opened = otg::net::FPortResult();
 	// (testing, for pictures of the Online page: -publicip=<address> is shown as the internet address, with
 	// the router's port as if open - nothing asked of the router or the internet, and no real address shown)
-	if (FString Shown; FParse::Value(FCommandLine::Get(), TEXT("publicip="), Shown)) { RouterState = EOTGRouterPort::Open; return; }
-	if (FParse::Param(FCommandLine::Get(), TEXT("norouter"))) { RouterState = EOTGRouterPort::Failed; Opened.Why = TEXT("Not asked (-norouter)"); return; }
+	// (with -router=<its description> too, that one is asked: a pretend router)
+	if (FString Shown; FParse::Value(FCommandLine::Get(), TEXT("publicip="), Shown) && !FParse::Value(FCommandLine::Get(), TEXT("router="), Shown)) { RouterState = EOTGRouterPort::Open; return; }
+	if (FString Pretend; FParse::Param(FCommandLine::Get(), TEXT("norouter")) && !FParse::Value(FCommandLine::Get(), TEXT("router="), Pretend)) { RouterState = EOTGRouterPort::Failed; Opened.Why = TEXT("Not asked (-norouter)"); return; }
 	const int32 Gen = Generation, Port = HostPort;
 	TWeakObjectPtr<UOTGNetSubsystem> Self(this);
 	Async(EAsyncExecution::Thread, [Self, Gen, Port]() {
 		const otg::net::FPortResult R = otg::net::OpenPort(Port, TEXT("Big Splash Golf"));
-		AsyncTask(ENamedThreads::GameThread, [Self, Gen, Port, R]() {
+		AsyncTask(ENamedThreads::GameThread, [Self, Gen, R]() {
 			UOTGNetSubsystem* N = Self.Get();
 			if (!N || N->Generation != Gen || !N->IsHost())
 			{
-				if (R.bMapped) Async(EAsyncExecution::Thread, [R, Port]() { otg::net::ClosePort(R, Port); });
+				if (R.bMapped) Async(EAsyncExecution::Thread, [R]() { otg::net::ClosePort(R); });
 				return;
 			}
 			N->Opened = R;
@@ -238,8 +239,7 @@ void UOTGNetSubsystem::CloseRouterPort()
 	if (Opened.bMapped)
 	{
 		const otg::net::FPortResult R = Opened;
-		const int32 Port = HostPort;
-		Async(EAsyncExecution::Thread, [R, Port]() { otg::net::ClosePort(R, Port); });
+		Async(EAsyncExecution::Thread, [R]() { otg::net::ClosePort(R); });
 	}
 	Opened = otg::net::FPortResult();
 	RouterState = EOTGRouterPort::None;
@@ -247,7 +247,8 @@ void UOTGNetSubsystem::CloseRouterPort()
 
 FString UOTGNetSubsystem::GameCode() const
 {
-	return IsHost() && PublicState == EOTGPublicAddress::Found ? otg::net::MakeCode(PublicAddr, HostPort, DefaultPort) : FString();
+	// (not before the router has answered: it may be another port)
+	return IsHost() && PublicState == EOTGPublicAddress::Found && RouterState != EOTGRouterPort::Asking ? otg::net::MakeCode(PublicAddr, InternetPort(), DefaultPort) : FString();
 }
 
 // The address the others use over the internet: the router's, which this computer can't see itself

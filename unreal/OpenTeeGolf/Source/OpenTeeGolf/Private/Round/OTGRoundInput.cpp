@@ -334,6 +334,64 @@ void AOTGRound::DropNearPin(double Yards)
 	HudView.Toast(FString::Printf(TEXT("(testing) dropped %s from the pin, %s"), *Len(M), *SurfaceDisplay(Lie).ToLower()));
 }
 
+void AOTGRound::PlugTest(double Deep)
+{
+	if (Phase != EPhase::Ready || Online.bOn) return;
+	// (the sand nearest the pin, 1.5 m or more in from its edge)
+	const otg::V3 P = Pin();
+	auto Sand = [this](double X, double Z) { return Course.SurfaceAt(X, Z) == otg::Surface::Sand; };
+	for (double R = 5; R < 250; R += 1)
+		for (int32 K = 0; K < 72; K++)
+		{
+			const double A = K * PI / 36, X = P.x + FMath::Sin(A) * R, Z = P.z + FMath::Cos(A) * R;
+			if (!Sand(X, Z) || !Sand(X + 1.5, Z) || !Sand(X - 1.5, Z) || !Sand(X, Z + 1.5) || !Sand(X, Z - 1.5)) continue;
+			Ball = OnGround(X, Z);
+			Lie = otg::Surface::Sand;
+			Plugged(Ball, Deep);
+			ClearTracer();
+			PlaceBall(Ball);
+			ResetAim(true);
+			Camera.AddressView(true);
+			HudView.UpdateHudInfo();
+			UE_LOG(LogOTGRound, Display, TEXT("(testing) in the sand %.0f m from the pin: %s"), R, *LieDisplay(Lie, PlugNow()));
+			return;
+		}
+	UE_LOG(LogOTGRound, Display, TEXT("(testing) no sand near this pin"));
+}
+
+void AOTGRound::PlugShotTest()
+{
+	if (Phase != EPhase::Ready || Online.bOn) return;
+	// (wedge to driver over the whole fan, still air: the one that goes deepest)
+	otg::ShotOptions O;
+	O.altitudeM = Data->AltitudeM;
+	O.tempC = Weather.TempC; O.humidity = Weather.Humidity; O.pressureHpa = Weather.PressureHpa; O.wet = Weather.PlayWet(); O.rainMm = Weather.RainMm;
+	O.trees = &Trees;
+	O.collider = &Collider;
+	const otg::LieEffect Fx = otg::LieEffectFor(Lie, LieVla(ClubIndex(Club)), PlugNow());
+	FOTGShot Best;
+	double Deep = 0, At = Heading;
+	for (const TCHAR* Code : { TEXT("PW"), TEXT("I7"), TEXT("DR") })
+		for (int32 L = 0; L < 10; L++)
+			for (int32 A = -45; A <= 45; A++)
+			{
+				const FClub& C = Clubs[ClubIndex(Code)];
+				otg::Shot S;
+				S.speedMph = C.Mph * (0.6 + 0.05 * L); S.vla = C.Vla; S.backSpin = C.Spin;
+				O.heading = Heading + A * PI / 180;
+				otg::Shot Played = S;
+				Played.speedMph *= Fx.speed; Played.backSpin *= Fx.spin;
+				const otg::ShotResult R = otg::SimulateShot(Course, Ball, Played, O);
+				if (R.plug <= Deep) continue;
+				Deep = R.plug; At = O.heading;
+				Best.SpeedMph = S.speedMph; Best.VLA = S.vla; Best.HLA = 0; Best.BackSpin = S.backSpin; Best.SideSpin = 0;
+			}
+	UE_LOG(LogOTGRound, Display, TEXT("(testing) a shot into the sand: %.2f plugged expected"), Deep);
+	if (Deep <= 0) return;
+	Heading = At;
+	OnShot(Best);
+}
+
 void AOTGRound::SurfaceTest()
 {
 	// Each club's typical strike, still air, fanned 60 degrees either side of the aim and in 4 lengths

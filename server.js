@@ -706,15 +706,15 @@ async function updateCourse(id, log) {
   let heights = null;
   try {
     const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
-    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, rocks: old.rocks, cartpath: old.features?.cartpath, parking: old.features?.parking };
+    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, rocks: old.rocks, beds: old.beds, cartpath: old.features?.cartpath, parking: old.features?.parking };
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
     heights = keptHeights(old, cd);
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null, ...(heights ? { heights, frame: b.frame || null } : {}) }, log);
-    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.rocks?.length || keep.cartpath || keep.parking) {
+    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.rocks?.length || keep.beds?.length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
-      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [], ...(keep.rocks?.length ? { rocks: keep.rocks } : {}) });
+      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [], ...(keep.rocks?.length ? { rocks: keep.rocks } : {}), ...(keep.beds?.length ? { beds: keep.beds } : {}) });
       // (and the cart paths and car parks drawn or moved in the course editor)
       if (keep.cartpath || keep.parking) nr.features = { ...nr.features, ...(keep.cartpath ? { cartpath: keep.cartpath } : {}), ...(keep.parking ? { parking: keep.parking } : {}) };
       fs.writeFileSync(rfNew, JSON.stringify(nr));

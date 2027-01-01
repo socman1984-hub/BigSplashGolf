@@ -12,6 +12,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "World/OTGTreeDesign.h"
 
 class FJsonObject;
 class FJsonValue;
@@ -119,8 +120,9 @@ public:
 	// The rocks the player's AI assistant laid (real.json's rocks: lib/coursemcp.js placeRocks), each
 	// stone: where (course metres), its size across and look (FOTGTreeDesign::RockModels; empty: the
 	// course's). Read only here: the editor's Save copies them into the game (trees_design.json)
-	struct FRock { FVector2D P = FVector2D::ZeroVector; float Size = 1.f; FString Look; };
+	struct FRock { FVector2D P = FVector2D::ZeroVector; float Size = 1.f; FString Look; float Lift = -1.f, Face = 0.f; };   // (Lift, Face: FOTGRockEdit)
 	TArray<FRock> Rocks;
+	TArray<FOTGBed> Beds;                         // (its planting, lib/coursemcp.js setPlants: in course metres here)
 	TMap<FString, FString> BuildingTypes;         // "x,z" -> type, or "removed": taken out of the game
 	TSet<FString> RemovedRoads;                   // the public roads taken out (public/js/roads.js roadKey)
 	// The cart paths and car parks: the course's own once saved from the editor (real.json's

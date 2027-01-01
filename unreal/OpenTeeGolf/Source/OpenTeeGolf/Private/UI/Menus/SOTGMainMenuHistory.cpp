@@ -60,7 +60,7 @@ namespace
 		if (S.Sent(BackSpin) && S.Sent(SideSpin)) B.Add(FMath::Abs(S.SideSpin) < 5 ? FString::Printf(TEXT("back %s, side 0"), *HRpm(S.BackSpin)) : FString::Printf(TEXT("back %s, side %s %s"), *HRpm(S.BackSpin), *HRpm(FMath::Abs(S.SideSpin)), S.SideSpin > 0 ? TEXT("R") : TEXT("L")));
 		else if (S.Sent(BackSpin)) B.Add(FString::Printf(TEXT("back %s"), *HRpm(S.BackSpin)));
 		if (S.Sent(SpinAxis)) B.Add(FString::Printf(TEXT("axis %s"), *HDegLR(S.SpinAxis)));
-		if (S.Sent(LmCarry)) B.Add(FString::Printf(TEXT("monitor's carry %s"), *otg::units::Distance(S.LmCarryYd / 1.09361)));
+		if (S.Sent(LmCarry)) B.Add(FString::Printf(TEXT("raw carry %s"), *otg::units::Distance(S.LmCarryYd / 1.09361)));
 		if (S.Sent(ClubSpeed)) C.Add(FString::Printf(TEXT("club %s"), *otg::units::Speed(S.ClubMph, 1)));
 		if (S.Sent(Smash)) C.Add(FString::Printf(TEXT("smash %.2f"), S.Smash));
 		if (S.Sent(Attack)) C.Add(FString::Printf(TEXT("attack %s"), *HDegSigned(S.Aoa)));
@@ -1524,7 +1524,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryTrends(const TArray<otg::history::FSave
 			{ ELm::Back, TEXT("Back spin"), TEXT("rpm"), Rpm, SdRpm, 82 }, { ELm::Side, TEXT("Side spin"), TEXT("rpm"), RpmLR, SdRpm, 74 },
 			{ ELm::Axis, TEXT("Spin axis"), TEXT("tilt"), DegLR, SdDeg, 70 }, { ELm::Carry, TEXT("Carry"), DU, Dist, SdDist, 60 },
 			{ ELm::Total, TEXT("Total"), DU, Dist, SdDist, 60 }, { ELm::Off, TEXT("Offline"), DU, DistLR, SdDist, 64 },
-			{ ELm::Apex, TEXT("Height"), DU, Dist, SdDist, 60 }, { ELm::LmCarry, TEXT("Monitor's carry"), DU, Dist, SdDist, 112 },
+			{ ELm::Apex, TEXT("Height"), DU, Dist, SdDist, 60 }, { ELm::LmCarry, TEXT("Raw carry"), DU, Dist, SdDist, 112 },
 		};
 		const TArray<FCol> ClubCols = {
 			{ ELm::ClubSpeed, TEXT("Club speed"), SU, Spd, SdSpd, 84 }, { ELm::Smash, TEXT("Smash"), TEXT("ball / club"), Num(2), [](double D) { return FString::Printf(TEXT("±%.2f"), D); }, 76 },

@@ -28,6 +28,8 @@ struct FOTGScenery
 	void Tick(float Dt);
 	static void Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,int32 SampleCount);
 	static void Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing);
+	// The sand pushed up round a ball down in a bunker (Deep: 0 none, 1 plugged; Size: the ball's drawn size, 1 a real one's)
+	static void Plug(AOTGRuntimeCourse* Owner,AOTGRound& Player,double Deep,double Size);
 	static void Inspect(UWorld* World,const FString& Feature);
 	// Months mapped to the northern growing season, zero for evergreen climates.
 	int32 SeasonMonth=0;
@@ -109,6 +111,7 @@ private:
 		double Life,Spin;
 	};
 	TArray<FChip> Chips;
+	TWeakObjectPtr<UStaticMeshComponent> PlugRim;
 	double ChipStart=-10.;
 	bool bSandLaunch=false;
 	FVector LaunchMark=FVector::ZeroVector,LandingMark=FVector::ZeroVector;

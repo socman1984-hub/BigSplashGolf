@@ -282,6 +282,13 @@ void FOTGRoundNet::SendUpdate(const otg::Shot& Play, int32 Seed)
 	N->SendGame(M);
 }
 
+// (how deep their ball's in the sand, as their game has it; an older game doesn't say)
+static void TakePlug(AOTGRound* Round, const TSharedPtr<FJsonObject>& M)
+{
+	double Deep = 0;
+	if (M->TryGetNumberField(TEXT("plug"), Deep)) Round->Plugged(NetV3(M, TEXT("ball")), Deep);
+}
+
 void FOTGRoundNet::SendRest()
 {
 	UOTGNetSubsystem* N = bOn ? UOTGNetSubsystem::Get(Round) : nullptr;
@@ -292,6 +299,7 @@ void FOTGRoundNet::SendRest()
 	M->SetNumberField(TEXT("hole"), Round->HoleIndex);
 	M->SetArrayField(TEXT("ball"), NetArr({ Round->Ball.x, Round->Ball.y, Round->Ball.z }));
 	M->SetNumberField(TEXT("lie"), int32(Round->Lie));
+	M->SetNumberField(TEXT("plug"), Round->PlugNow());
 	M->SetNumberField(TEXT("strokes"), Round->Strokes);
 	M->SetBoolField(TEXT("holed"), S.bHoled);
 	M->SetBoolField(TEXT("in"), Round->Res.result == "holed");
@@ -563,7 +571,7 @@ void FOTGRoundNet::PlaceOthers()
 		if (!bShow) continue;
 		const double Big = FMath::Max(2.f, otg::prefs::BallScale());
 		Ball->SetWorldScale3D(FVector(0.0427 * Big));
-		Ball->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, 2.135 * Big));
+		Ball->SetWorldLocation(Round->World(S.Ball) + FVector(0, 0, Round->BallSitsCm(S.Ball) * Big));
 	}
 }
 
@@ -641,6 +649,7 @@ bool FOTGRoundNet::TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Player, con
 	}
 	if (K == TEXT("rest"))
 	{
+		TakePlug(Round, M);
 		// (their shot still in the air here: where it finished, for when it does)
 		if (bRemoteShot && bTheirs && Round->Phase == AOTGRound::EPhase::Flying) { PendingRest = M; return true; }
 		// (finished here already: set right, if it isn't)
@@ -673,6 +682,7 @@ void FOTGRoundNet::ApplyRest()
 	// (holed here, or picked up: the hole's own way on)
 	if (M->GetBoolField(TEXT("holed")) || Round->Phase != AOTGRound::EPhase::Resting) return;
 	const otg::V3 B = NetV3(M, TEXT("ball"));
+	TakePlug(Round, M);   // (over what it came to here)
 	const int32 Strokes = NetInt(M, TEXT("strokes"));
 	const bool bOff = Dist(B, Round->Ball) > 0.05 || Strokes != Round->Strokes;
 	// (a scramble: to the last bit, or the games could each find a different ball the best)
@@ -723,6 +733,7 @@ bool FOTGRoundNet::TakeTogether(const TSharedPtr<FJsonObject>& M, int32 Side, co
 	}
 	if (K == TEXT("rest"))
 	{
+		TakePlug(Round, M);
 		if (F.bFlying) { F.Rest = M; return true; }
 		if (!S.bHoled)
 		{
