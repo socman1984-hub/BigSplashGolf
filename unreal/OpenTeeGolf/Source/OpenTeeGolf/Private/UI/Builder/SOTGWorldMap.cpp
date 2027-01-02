@@ -108,6 +108,8 @@ const FSlateBrush* SOTGWorldMap::Tile(int32 Z, int32 X, int32 Y) const
 int32 SOTGWorldMap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	const FVector2D Size = G.GetLocalSize();
+	// (drawn at the same size twice: the first time can be before what is beside it has its room)
+	bDrawn = Size.Equals(LastSize, 1.0);
 	LastSize = Size;
 	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 	FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), White, ESlateDrawEffect::None, FLinearColor(0.08f, 0.1f, 0.12f, 1.f));
@@ -165,6 +167,37 @@ int32 SOTGWorldMap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
 			if (!M.BuiltId.IsEmpty()) Disc(D.P, 9, GreenC, M.bInGame ? Ring : FLinearColor::White, 2);
 			else if (M.bFound) Disc(D.P, 7, Orange, FLinearColor::White, 2);
 			else Disc(D.P, 7, Blue, FLinearColor::White, 2);
+		}
+		Labels.Reset();
+		if (bFew)
+		{
+			// (each name on whichever side of its dot is clear of the other names and dots, or not at all)
+			const FSlateFontInfo F = Font(12, "Bold");
+			TArray<FSlateRect> Taken;
+			for (const FDot& D : Dots) { const double R = D.N > 1 ? 16 : 10; Taken.Add(FSlateRect(D.P.X - R, D.P.Y - R, D.P.X + R, D.P.Y + R)); }
+			if (Courses->IsValidIndex(Picked))
+			{
+				const FVector2D P = ScreenOf(G, (*Courses)[Picked].Lat, (*Courses)[Picked].Lon);
+				const FVector2D T = Measure->Measure((*Courses)[Picked].Name, Font(13, "Bold")) + FVector2D(12, 6);
+				Taken.Add(FSlateRect(P.X - T.X / 2, P.Y + 14, P.X + T.X / 2, P.Y + 14 + T.Y));
+			}
+			for (const FDot& D : Dots)
+			{
+				if (D.N > 1 || D.Index == Picked) continue;
+				const FString& Name = (*Courses)[D.Index].Name;
+				const FVector2D T = Measure->Measure(Name, F) + FVector2D(10, 4);
+				for (const FVector2D& At : { FVector2D(13, -T.Y / 2), FVector2D(-13 - T.X, -T.Y / 2), FVector2D(-T.X / 2, 12), FVector2D(-T.X / 2, -12 - T.Y) })
+				{
+					const FVector2D P(FMath::RoundToDouble(D.P.X + At.X), FMath::RoundToDouble(D.P.Y + At.Y));
+					const FSlateRect Rect(P.X, P.Y, P.X + T.X, P.Y + T.Y);
+					if (Rect.Left < 0 || Rect.Right > Size.X || Taken.ContainsByPredicate([&](const FSlateRect& O) { return FSlateRect::DoRectanglesIntersect(O, Rect); })) continue;
+					Taken.Add(Rect);
+					Labels.Add({ Rect, D.Index });
+					FSlateDrawElement::MakeBox(Out, L + 3, G.ToPaintGeometry(T, FSlateLayoutTransform(P)), White, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.72f));
+					FSlateDrawElement::MakeText(Out, L + 4, G.ToPaintGeometry(T, FSlateLayoutTransform(P + FVector2D(5, 2))), Name, F, ESlateDrawEffect::None, FLinearColor::White);
+					break;
+				}
+			}
 		}
 		Layer = L + 4 - 4;
 		if (Courses->IsValidIndex(Picked))
@@ -225,6 +258,22 @@ void SOTGWorldMap::Layout(const FGeometry& G) const
 	Dots.Reset();
 	if (!Courses) return;
 	const FVector2D Size = G.GetLocalSize();
+	if (bFew)
+	{
+		for (int32 i = 0; i < Courses->Num(); i++)
+		{
+			const FVector2D P = ScreenOf(G, (*Courses)[i].Lat, (*Courses)[i].Lon);
+			FDot* Near = Zoom < 12 ? Dots.FindByPredicate([&](const FDot& D) { return FVector2D::DistSquared(D.P, P) < 26 * 26; }) : nullptr;
+			if (Near) { Near->N++; Near->Sum += P; continue; }
+			FDot D;
+			D.P = D.Sum = P;
+			D.Index = i;
+			Dots.Add(D);
+		}
+		for (FDot& D : Dots) if (D.N > 1) D.P = D.Sum / D.N;
+		Dots.RemoveAll([&](const FDot& D) { return D.P.X < -30 || D.P.Y < -30 || D.P.X > Size.X + 30 || D.P.Y > Size.Y + 30; });
+		return;
+	}
 	const bool bCluster = Zoom < 12;
 	constexpr double Cell = 60;
 	// (the clusters on a grid of the world's own pixels, so they keep still as the map moves)
@@ -259,6 +308,7 @@ int32 SOTGWorldMap::HitCourse(const FGeometry& G, const FVector2D& L) const
 		const double R = D.N > 1 ? (D.N < 100 ? 15 : D.N < 1000 ? 19 : 23) : 11;
 		if (FVector2D::DistSquared(D.P, L) <= R * R) return D.N > 1 ? -2 - k : D.Index;
 	}
+	if (bFew) for (const FLabel& X : Labels) if (X.Box.ContainsPoint(L)) return X.Index;
 	return INDEX_NONE;
 }
 
@@ -294,6 +344,16 @@ void SOTGWorldMap::SetArea(const FArea& A, bool bFit)
 	const FVector2D Span = ToPx(A.MinLat, A.MaxLon, 0) - ToPx(A.MaxLat, A.MinLon, 0);
 	const double Fit = FMath::Min(LastSize.X * 0.62 / FMath::Max(Span.X, 1e-9), LastSize.Y * 0.62 / FMath::Max(Span.Y, 1e-9));
 	FlyTo((A.MinLat + A.MaxLat) / 2, (A.MinLon + A.MaxLon) / 2, FMath::Log2(Fit));
+}
+
+void SOTGWorldMap::Fit(double MinLat, double MinLon, double MaxLat, double MaxLon, double MostZoom)
+{
+	const FVector2D Span = ToPx(MinLat, MaxLon, 0) - ToPx(MaxLat, MinLon, 0);
+	const double Z = FMath::Log2(FMath::Min(LastSize.X * 0.8 / FMath::Max(Span.X, 1e-9), LastSize.Y * 0.8 / FMath::Max(Span.Y, 1e-9)));
+	// (the middle as it's seen, which isn't the middle latitude on this kind of map)
+	double La, Lo;
+	FromPx((ToPx(MinLat, MinLon, 0) + ToPx(MaxLat, MaxLon, 0)) / 2, 0, La, Lo);
+	FlyTo(La, Lo, FMath::Min(Z, MostZoom));
 }
 
 FReply SOTGWorldMap::OnMouseMove(const FGeometry& G, const FPointerEvent& E)

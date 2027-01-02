@@ -1,5 +1,5 @@
 // The course builder's "Shared courses": every course in the game's library in one list, over the map or the steps, to
-// look through without knowing what to search for. See it picks the course on the map, where its versions are to get
+// look through without knowing what to search for: in full, a line each, or on a map that has only them. See it picks the course on the map, where its versions are to get
 // (SOTGCourseBuilderShared.cpp).
 //
 // The library has no names: a course in it is a scrambled number (App/OTGSharedCourses.h). So the numbers of the world's
@@ -38,6 +38,20 @@ namespace
 		return SNew(SButton).ButtonStyle(&otg::menu::Style(bMain)).ContentPadding(FMargin(16, 8)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 			.OnClicked_Lambda([Fn = MoveTemp(Fn)]() { Fn(); return FReply::Handled(); })[Text(Label, 14, bMain ? otg::menu::Forest : Ink, "Bold")];
 	}
+	// (one line, cut with dots where there's no room)
+	TSharedRef<STextBlock> BrowseShort(TAttribute<FText> S, int32 Size, const FLinearColor& Colour, const char* Weight = "Regular")
+	{
+		return SNew(STextBlock).Font(Font(Size, Weight)).ColorAndOpacity(Colour).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text(S);
+	}
+	TSharedRef<SWidget> BrowseColumns(const TSharedRef<SWidget>& Name, const TSharedRef<SWidget>& Place, const TSharedRef<SWidget>& Who, const TSharedRef<SWidget>& When, const TSharedRef<SWidget>& Go)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.15f).VAlign(VAlign_Center)[Name]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(14, 0, 0, 0)[Place]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[SNew(SBox).WidthOverride(150)[Who]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[SNew(SBox).WidthOverride(90)[When]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)[SNew(SBox).WidthOverride(80).HAlign(HAlign_Right)[Go]];
+	}
 	FString BrowseDate(int64 Ms)
 	{
 		const FDateTime T = FDateTime(1970, 1, 1) + FTimespan(Ms * ETimespan::TicksPerMillisecond) + (FDateTime::Now() - FDateTime::UtcNow());
@@ -68,6 +82,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::BrowseOffer()
 void SOTGCourseBuilder::Browse(bool bOn)
 {
 	bBrowse = bOn && Lib();
+	if (FString K; bBrowse && GConfig && GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("SharedCoursesView"), K, GGameUserSettingsIni) && K != BrowseView && (K == TEXT("full") || K == TEXT("compact") || K == TEXT("map"))) { BrowseView = K; MakeBrowse(); }
 	if (bBrowse) { AskWhat.Empty(); MakeAsk(); Lib()->RefreshList(); BrowseSeen = -1; }
 	if (BrowseBox.IsValid()) BrowseBox->SetVisibility(bBrowse ? EVisibility::Visible : EVisibility::Collapsed);
 }
@@ -106,6 +121,14 @@ void SOTGCourseBuilder::BrowseTick()
 		BrowseBuilt = Built.Num();
 		ReadBrowse();
 		FillBrowse();
+	}
+	// (round them all, once the map has been drawn and has a size)
+	if (bBrowseFit && BrowseView == TEXT("map") && BrowseDots.Num() && BrowseWorld.IsValid() && BrowseWorld->Drawn())
+	{
+		bBrowseFit = false;
+		double A = 90, B = 180, C = -90, D = -180;
+		for (const FOTGMapCourse& M : BrowseDots) { A = FMath::Min(A, M.Lat); B = FMath::Min(B, M.Lon); C = FMath::Max(C, M.Lat); D = FMath::Max(D, M.Lon); }
+		BrowseWorld->Fit(A, B, C, D, 10);
 	}
 	AskPlace();
 }
@@ -176,7 +199,7 @@ void SOTGCourseBuilder::AskPlace()
 			FJsonSerializer::Serialize(Out, TJsonWriterFactory<>::Create(&T));
 			FFileHelper::SaveStringToFile(T, *BrowsePlaces(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 			// (the rows look theirs up for themselves. One found by its town, or in its name's place, has to be put there)
-			if (!Self->BrowseWords.IsEmpty() || Self->BrowseSort != TEXT("new")) Self->FillBrowse();
+			if (!Self->BrowseWords.IsEmpty() || Self->BrowseSort != TEXT("new") || Self->BrowseView == TEXT("map")) Self->FillBrowse();
 		});
 		return;
 	}
@@ -196,7 +219,7 @@ void SOTGCourseBuilder::MakeBrowse()
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(otg::menu::Modern() ? otg::menu::Display(30) : Font(22, "Bold")).ColorAndOpacity(BrowseLit()).Text(FText::FromString(TEXT("Shared courses")))]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[BrowseText(TEXT("Courses other players have worked on and shared. Press See it to look at one on the map and get it."), 14, Soft)]
 		]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[BrowseButton(TEXT("Back to the map"), [this]() { Browse(false); })]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[BrowseButton(TEXT("Back to the Course builder"), [this]() { Browse(false); })]
 	];
 	V->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
 	[
@@ -211,9 +234,48 @@ void SOTGCourseBuilder::MakeBrowse()
 			Dropdown({ TEXT("new"), TEXT("name") }, BrowseSort, [](const FString& K) { return FString(K == TEXT("new") ? TEXT("Newest first") : TEXT("By name")); },
 				[this](const FString& K) { BrowseSort = K; MakeBrowse(); FillBrowse(true); }, 14)
 		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
+		[
+			Dropdown({ TEXT("full"), TEXT("compact"), TEXT("map") }, BrowseView, [](const FString& K) { return FString(K == TEXT("full") ? TEXT("Full details") : K == TEXT("map") ? TEXT("On a map") : TEXT("Compact list")); },
+				[this](const FString& K) {
+					BrowseView = K;
+					if (GConfig) { GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("SharedCoursesView"), *K, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); }
+					MakeBrowse();
+					FillBrowse(true);
+				}, 14)
+		]
 	];
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 8)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() { return FText::FromString(BrowseSaid()); })];
-	V->AddSlot().FillHeight(1)[SAssignNew(BrowseList, SBox)];
+	SAssignNew(BrowseList, SBox);
+	BrowseCard.Reset();
+	if (BrowseView == TEXT("map"))
+	{
+		if (!BrowseWorld.IsValid())
+		{
+			SAssignNew(BrowseWorld, SOTGWorldMap);
+			BrowseWorld->bFew = true;
+			BrowseWorld->SetCourses(&BrowseDots);
+			BrowseWorld->OnPick = [this](int32 K) { if (BrowseDotOf.IsValidIndex(K)) BrowseOn(BrowseDotOf[K], false); };
+		}
+		// (the one picked under the map, not on it: the map's credit stays in sight)
+		V->AddSlot().FillHeight(1)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[SNew(SBox).WidthOverride(360)[BrowseList.ToSharedRef()]]
+			+ SHorizontalBox::Slot().FillWidth(1)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().FillHeight(1)[BrowseWorld.ToSharedRef()]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SAssignNew(BrowseCard, SBox)]
+			]
+		];
+	}
+	else
+	{
+		// (the compact list's columns, named once)
+		if (BrowseView == TEXT("compact")) V->AddSlot().AutoHeight().Padding(12, 0, 24, 4)[BrowseColumns(Text(TEXT("Course"), 12, Soft, "Bold"), Text(TEXT("Where"), 12, Soft, "Bold"), Text(TEXT("Shared by"), 12, Soft, "Bold"), Text(TEXT("Date"), 12, Soft, "Bold"), SNullWidget::NullWidget)];
+		V->AddSlot().FillHeight(1)[BrowseList.ToSharedRef()];
+	}
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[BrowseText(TEXT("Names and places from the map © OpenStreetMap contributors, under the ODbL."), 11, Soft)];
 	BrowseBox->SetContent(Box(V, FMargin(24, 18), otg::menu::Modern() ? FLinearColor(FColor(20, 36, 30)) : FLinearColor(0.03f, 0.05f, 0.035f, 1.f)));
 	BrowseBox->SetVisibility(bBrowse ? EVisibility::Visible : EVisibility::Collapsed);
@@ -255,9 +317,29 @@ void SOTGCourseBuilder::FillBrowse(bool bTop)
 	if (BrowseSort == TEXT("name")) Rows.StableSort([](const TPair<FString, const FShared*>& A, const TPair<FString, const FShared*>& B) { return A.Key < B.Key; });
 	BrowseFound = Rows.Num();
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-	for (int32 i = 0; i < FMath::Min(Rows.Num(), BrowseMost); i++) V->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[BrowseRow(*Rows[i].Value)];
+	for (int32 i = 0; i < FMath::Min(Rows.Num(), BrowseMost); i++)
+	{
+		const FShared& S = *Rows[i].Value;
+		if (BrowseView == TEXT("map")) V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[BrowseMapLine(S)];
+		else if (BrowseView == TEXT("compact")) V->AddSlot().AutoHeight().Padding(0, 0, 0, 3)[BrowseLine(S)];
+		else V->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[BrowseRow(S)];
+	}
+	if (BrowseView == TEXT("map"))
+	{
+		// (the map has all of them, by the names they go by here)
+		BrowseDots.Reset();
+		BrowseDotOf.Reset();
+		for (const TPair<FString, const FShared*>& R : Rows)
+		{
+			FOTGMapCourse& M = BrowseDots.Add_GetRef(Courses[R.Value->Index]);
+			M.Name = R.Key;
+			BrowseDotOf.Add(R.Value->Index);
+		}
+		if (bTop) bBrowseFit = true;
+		BrowseOn(BrowsePicked, false);
+	}
 	if (!Rows.Num() && SharedAll.Num())
-		V->AddSlot().AutoHeight().Padding(0, 10)[BrowseText(TEXT("None of the shared courses match that. To build a course nobody has shared, go back to the map and search there."), 14, Soft)];
+		V->AddSlot().AutoHeight().Padding(0, 10)[BrowseText(TEXT("None of the shared courses match that. To build a course nobody has shared, go back to the Course builder and search there."), 14, Soft)];
 	if (Rows.Num() > BrowseMost)
 		V->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4, 0, 8)[BrowseButton(FString::Printf(TEXT("Show %d more"), FMath::Min(BrowseFirst, Rows.Num() - BrowseMost)), [this]() { BrowseMost += BrowseFirst; FillBrowse(); })];
 	const TArray<float> At = bTop ? TArray<float>() : otg::ui::Scrolls(BrowseList);
@@ -265,9 +347,15 @@ void SOTGCourseBuilder::FillBrowse(bool bTop)
 	otg::ui::ScrollTo(BrowseList, At);
 }
 
-TSharedRef<SWidget> SOTGCourseBuilder::BrowseRow(const FShared& S)
+// Whether one of its versions is in the game here
+bool SOTGCourseBuilder::BrowseTheirs(const FShared& S) const
 {
 	const UOTGSharedCourses* L = Lib();
+	return L && Built.ContainsByPredicate([&](const FBuilt& B) { return !B.By.IsEmpty() && S.Versions.ContainsByPredicate([&](const UOTGSharedCourses::FVersion& X) { return X.Id == L->From(B.Id).Version; }); });
+}
+
+TSharedRef<SWidget> SOTGCourseBuilder::BrowseRow(const FShared& S)
+{
 	const int32 I = S.Index;
 	// (the one recommended, or the newest)
 	const UOTGSharedCourses::FVersion& V = S.Versions[0];
@@ -280,8 +368,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::BrowseRow(const FShared& S)
 				return FText::FromString(Said); })];
 	auto Mark = [&Head](const TCHAR* W, const FLinearColor& Fill, const FLinearColor& Words) { Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)[BrowseTag(W, Fill, Words)]; };
 	if (V.bPick) Mark(TEXT("Recommended"), BrowseLit(), otg::menu::Forest);
-	const bool bTheirs = L && Built.ContainsByPredicate([&](const FBuilt& B) { return !B.By.IsEmpty() && S.Versions.ContainsByPredicate([&](const UOTGSharedCourses::FVersion& X) { return X.Id == L->From(B.Id).Version; }); });
-	if (bTheirs) Mark(TEXT("You have this one"), FLinearColor(FColor(28, 82, 50)), Green);
+	if (BrowseTheirs(S)) Mark(TEXT("You have this one"), FLinearColor(FColor(28, 82, 50)), Green);
 	else if (!Courses[I].BuiltId.IsEmpty()) Mark(TEXT("You have your own"), FLinearColor(1, 1, 1, 0.14f), Ink);
 
 	TSharedRef<SVerticalBox> Words = SNew(SVerticalBox)
@@ -289,20 +376,78 @@ TSharedRef<SWidget> SOTGCourseBuilder::BrowseRow(const FShared& S)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this, I]() { return FText::FromString(Courses[I].Location); })
 			.Visibility_Lambda([this, I]() { return Courses[I].Location.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })];
 	if (!V.Note.IsEmpty()) Words->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[BrowseText(V.Note, 13, Ink)];
-	if (const FString Did = V.Did(); !Did.IsEmpty()) Words->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[BrowseText(Did, 12, Soft)];
+	// (whose it is, when, and what they did, in one line)
+	TSharedRef<SHorizontalBox> Who = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[Text(TEXT("Shared by "), 12, Soft)]
+		+ SHorizontalBox::Slot().AutoWidth()[Text(V.By, 12, Ink, "Bold")]
+		+ SHorizontalBox::Slot().AutoWidth()[Text(TEXT("  ·  ") + BrowseDate(V.At), 12, Soft)];
+	if (S.Versions.Num() > 1) Who->AddSlot().AutoWidth()[Text(FString::Printf(TEXT("  ·  %d versions"), S.Versions.Num()), 12, BrowseLit(), "Bold")];
+	if (const FString Did = V.Did(); !Did.IsEmpty()) Who->AddSlot().FillWidth(1)[BrowseText(TEXT("  ·  ") + Did, 12, Soft)];
+	Words->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Who];
 
-	TSharedRef<SVerticalBox> Who = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[BrowseText(V.By, 14, Ink, "Bold")]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[BrowseText(BrowseDate(V.At), 12, Soft)];
-	if (S.Versions.Num() > 1) Who->AddSlot().AutoHeight().Padding(0, 1, 0, 0)[BrowseText(FString::Printf(TEXT("%d versions"), S.Versions.Num()), 12, BrowseLit(), "Bold")];
 	static const FSlateRoundedBoxBrush Edge(FLinearColor(1, 1, 1, 0.055f), 10.f, FLinearColor(1, 1, 1, 0.10f), 1.f);
 	return SNew(SBorder).BorderImage(&Edge).Padding(FMargin(18, 12))
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Words]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(24, 0, 0, 0)[SNew(SBox).WidthOverride(170)[Who]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16, 0, 0, 0)[BrowseButton(TEXT("See it"), [this, I]() { SeeShared(I); }, true)]
 	];
+}
+
+// One line of the compact list: its note and what was done are in its tip
+TSharedRef<SWidget> SOTGCourseBuilder::BrowseLine(const FShared& S)
+{
+	const int32 I = S.Index;
+	const UOTGSharedCourses::FVersion& V = S.Versions[0];
+	TSharedRef<SHorizontalBox> Name = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[BrowseShort(TAttribute<FText>::CreateLambda([this, I]() { return FText::FromString(BrowseName(Courses[I])); }), 14, Ink, "Bold")];
+	auto Mark = [&Name](const TCHAR* W, const FLinearColor& Fill, const FLinearColor& Words) { Name->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)[BrowseTag(W, Fill, Words)]; };
+	if (V.bPick) Mark(TEXT("Recommended"), BrowseLit(), otg::menu::Forest);
+	if (BrowseTheirs(S)) Mark(TEXT("You have this one"), FLinearColor(FColor(28, 82, 50)), Green);
+	else if (!Courses[I].BuiltId.IsEmpty()) Mark(TEXT("You have your own"), FLinearColor(1, 1, 1, 0.14f), Ink);
+	FString Tip = V.Note;
+	if (const FString Did = V.Did(); !Did.IsEmpty()) Tip += (Tip.IsEmpty() ? TEXT("") : TEXT("\n")) + Did;
+	if (S.Versions.Num() > 1) Tip += (Tip.IsEmpty() ? TEXT("") : TEXT("\n")) + FString::Printf(TEXT("%d versions"), S.Versions.Num());
+	static const FSlateRoundedBoxBrush Edge(FLinearColor(1, 1, 1, 0.055f), 6.f);
+	return SNew(SBorder).BorderImage(&Edge).Padding(FMargin(12, 3)).ToolTipText(FText::FromString(Tip))
+	[
+		BrowseColumns(Name,
+			BrowseShort(TAttribute<FText>::CreateLambda([this, I]() { return FText::FromString(Courses[I].Location); }), 12, Soft),
+			BrowseShort(FText::FromString(V.By), 13, Ink),
+			BrowseShort(FText::FromString(BrowseDate(V.At)), 12, Soft),
+			Button(TEXT("See it"), [this, I]() { SeeShared(I); }, 12))
+	];
+}
+
+// One beside the map: a click on it goes there
+TSharedRef<SWidget> SOTGCourseBuilder::BrowseMapLine(const FShared& S)
+{
+	const int32 I = S.Index;
+	static const FSlateRoundedBoxBrush Fill(FLinearColor::White, 6.f);
+	return SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(0).OnClicked_Lambda([this, I]() { BrowseOn(I, true); return FReply::Handled(); })
+	[
+		SNew(SBorder).BorderImage(&Fill).Padding(FMargin(12, 6)).BorderBackgroundColor_Lambda([this, I]() { return FSlateColor(FLinearColor(1, 1, 1, BrowsePicked == I ? 0.2f : 0.055f)); })
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[BrowseShort(TAttribute<FText>::CreateLambda([this, I]() { return FText::FromString(BrowseName(Courses[I])); }), 14, Ink, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[BrowseShort(FText::FromString(TEXT("Shared by ") + S.Versions[0].By + TEXT("  ·  ") + BrowseDate(S.Versions[0].At)), 12, Soft)]
+		]
+	];
+}
+
+// One picked on the page's map, or none: its details and See it are under the map
+void SOTGCourseBuilder::BrowseOn(int32 I, bool bFly)
+{
+	const int32 K = I == INDEX_NONE ? INDEX_NONE : BrowseDotOf.Find(I);
+	BrowsePicked = K == INDEX_NONE ? INDEX_NONE : I;
+	if (BrowseWorld.IsValid())
+	{
+		BrowseWorld->SetPicked(K);
+		if (bFly && K != INDEX_NONE) BrowseWorld->FlyTo(BrowseDots[K].Lat, BrowseDots[K].Lon, 11);
+	}
+	if (!BrowseCard.IsValid()) return;
+	const FShared* S = K == INDEX_NONE ? nullptr : SharedAll.FindByPredicate([I](const FShared& X) { return X.Index == I; });
+	BrowseCard->SetContent(S ? BrowseRow(*S) : StaticCastSharedRef<SWidget>(BrowseText(TEXT("Click a course on the map or in the list. A number is several close together: click it to zoom in."), 13, Soft)));
 }
 
 // On the map, where its versions are

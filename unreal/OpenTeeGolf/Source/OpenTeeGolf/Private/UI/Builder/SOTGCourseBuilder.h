@@ -212,7 +212,17 @@ private:
 	TSharedRef<SWidget> BrowseRow(const FShared& S);
 	void SeeShared(int32 I);
 	TSharedRef<SWidget> BrowseOffer();     // (the way to it, in the classic view)
-	TSharedPtr<SBox> BrowseBox, BrowseList;
+	TSharedRef<SWidget> BrowseLine(const FShared& S);      // (the compact list's)
+	TSharedRef<SWidget> BrowseMapLine(const FShared& S);   // (the list's beside the map)
+	void BrowseOn(int32 I, bool bFly);     // (one picked on the page's map, index in Courses)
+	bool BrowseTheirs(const FShared& S) const;
+	TSharedPtr<SBox> BrowseBox, BrowseList, BrowseCard;
+	TSharedPtr<SOTGWorldMap> BrowseWorld;  // (a map of the shared ones only)
+	TArray<FOTGMapCourse> BrowseDots;      // (what it shows, as listed, and each one's index in Courses)
+	TArray<int32> BrowseDotOf;
+	int32 BrowsePicked = INDEX_NONE;
+	bool bBrowseFit = true;                // (the map to be put round them all)
+	FString BrowseView = TEXT("full");     // (full, compact or map: kept in the settings)
 	TArray<FShared> SharedAll;             // (newest first)
 	TMap<FGuid, int32> LibNumbers;            // (a course's number in the library -> index in Courses)
 	int32 NumbersAt = 0, Unnamed = 0, BrowseFound = 0, BrowseMost = 40;

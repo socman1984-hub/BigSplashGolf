@@ -40,11 +40,17 @@ public:
 	void SetCourses(const TArray<FOTGMapCourse>* InCourses) { Courses = InCourses; }
 	void SetPicked(int32 I) { Picked = I; }
 	void FlyTo(double Lat, double Lon, double Zoom);
+	bool Drawn() const { return bDrawn; }   // (so its size is known)
 	void SetLayer(const FString& L) { Layer_ = L; }
 	FString GetLayer() const { return Layer_; }
 	TFunction<void(int32 Index)> OnPick;   // (a course's dot clicked)
 	// What's shown: the ones built, the rest, a search's results (the key's switches)
 	bool bShowBuilt = true, bShowNotBuilt = true, bShowFound = true;
+	// A map of a few courses (the shared ones), not the world's: their names beside the dots, where there's room, and
+	// only dots that would touch put together
+	bool bFew = false;
+	// All of these in view, no closer than MostZoom
+	void Fit(double MinLat, double MinLon, double MaxLat, double MaxLon, double MostZoom);
 
 	// Choosing what to build (the builder's "Choose what to build"): a gold box on the map, the rest
 	// dimmed - its corners and edges dragged to resize it, its middle to move it; OnArea when let go
@@ -71,6 +77,8 @@ private:
 	struct FDot { FVector2D P; int32 N = 1; int32 Index = INDEX_NONE; FVector2D Sum = FVector2D::ZeroVector; };
 	void Layout(const FGeometry& G) const;
 	mutable TArray<FDot> Dots;
+	struct FLabel { FSlateRect Box; int32 Index = INDEX_NONE; };
+	mutable TArray<FLabel> Labels;       // (bFew: the names drawn, which can be clicked too)
 	FVector2D ToPx(double Lat, double Lon, double Z) const;      // world pixels at zoom Z
 	void FromPx(const FVector2D& P, double Z, double& Lat, double& Lon) const;
 	FVector2D ScreenOf(const FGeometry& G, double Lat, double Lon) const;
@@ -83,6 +91,7 @@ private:
 	FArea Area;
 	int32 Grab = 0, HoverGrab = 0;
 	mutable FVector2D LastSize = FVector2D(600, 500);
+	mutable bool bDrawn = false;
 
 	double Lat = 30, Lon = -40, Zoom = 2.6;
 	FString Layer_ = TEXT("map");
