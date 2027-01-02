@@ -12,7 +12,8 @@ do, its settings and its connection. The subsystem and the game's settings page 
 | `GarminR10.cpp`, `SquareGolf.cpp` | Garmin R10, Square Golf | A bridge program the game runs (`bridges/`), over FRP |
 | `Rela.cpp` | rēlā (docs.rela.golf), its simulator connection pointed at this PC | OpenConnect |
 | `RapsodoMLM2PRO.cpp` | Rapsodo MLM2PRO, through the community MLM2PRO Connector | OpenConnect |
-| `ProTeeVX.cpp` | ProTee VX (experimental, not yet tried with a real one), through the community VX Connector | OpenConnect |
+| `ProTeeLink.cpp` | ProTee VX (ProTee Link Open SDK BETA, `ProTeeConnector.dll` loaded dynamically on Windows) | ProTee Link DLL (`OTGProTeeLink`) |
+| `ProTeeVX.cpp` | ProTee VX (legacy fallback through the community VX Connector) | OpenConnect |
 | `GarminR50.cpp` | Garmin R50 (experimental, not yet tried with a real one), through the community KG2L Universal R50 Connector | OpenConnect |
 | `Uneekor.cpp` | Uneekor (experimental, not yet tried with a real one), through the community Uneekor Connector | OpenConnect |
 | `VTrack.cpp` | VTrack (experimental, one player has it working), through rēlā set to Socket Relay, which opens VTrack ToolKit | OpenConnect |
@@ -21,8 +22,13 @@ do, its settings and its connection. The subsystem and the game's settings page 
 The ways in:
 
 - **OpenConnect:** a program sends shots to TCP port 921. The game always listens, whichever launch
-  monitor is chosen. Split packets (ball data, then club data alone) are fine: a message without ball
-  data is answered as a heartbeat.
+  monitor is chosen. Split packets (ball data, then club data alone) enrich the live shot through
+  `OnClubData` without triggering a second shot.
+- **ProTee Link (`OTGProTeeLink`):** dynamically loads ProTee United's `ProTeeConnector.dll` (placed in
+  `Documents\Big Splash Golf\ProTeeLink\`, or passed via `-proteedll=<path>`), connects natively to
+  ProTee Labs `v1.12.24+`, keeps `FaceAngle`/`SwingPath` in standard `+ right / - left` golf signs
+  (as verified on live ProTee VX hardware), merges delayed `ClubData` via `OnClubData`, and reports
+  live mat ball offsets (`BallOffsetRightM/ForwardM/UpM`).
 - **FRP** (Flight Relay Protocol, `OTGFrp`): JSON over a WebSocket.
 
 Worth knowing about the connectors:
@@ -91,7 +97,7 @@ line and the `OTG.LM.*` console commands are listed at the top of `OTGLaunchMoni
 ## Checking it
 
 `node unreal/tests/launchmonitor/lm_check.mjs` runs the game against stand-ins
-for the devices and checks what it logs (name runs to do only those: `mevo`, `rapsodo`, `protee`, `r50`,
+for the devices and checks what it logs (name runs to do only those: `mevo`, `rapsodo`, `proteelink`, `protee`, `r50`,
 `uneekor`, `vtrack`, `rela`, `drop`, `frp`, `bridge`, `learn`). `OTG.LM.List` prints the launch monitors, what each can do, and what the chosen one is known to measure;
 `OTG.LM.Set` changes the chosen one's settings.
 

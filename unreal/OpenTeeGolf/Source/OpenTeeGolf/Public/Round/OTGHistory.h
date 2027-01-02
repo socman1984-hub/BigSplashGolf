@@ -218,6 +218,7 @@ struct OPENTEEGOLF_API FOTGRoundHistory
 
 	void OnHoleStart();      // (the first: the record begun)
 	void OnShot();           // (a shot just finished: FinishShotHere, before the ball's moved on)
+	void PatchLastClub(const FOTGClubData& Club);   // (delayed club data arriving after FinishShot)
 	void OnHoleOut(int32 Side, int32 Total, bool bPicked);
 	void OnMulligan();       // (the side's last shot taken back: out of the record too)
 	void OnBoost() { Rec.bBoost = true; }   // (a shot played with club boost: the round is marked boosted)

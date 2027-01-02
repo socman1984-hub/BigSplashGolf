@@ -703,7 +703,10 @@ const TArray<SOTGHud::FShotItem>& SOTGHud::ShotItems()
 		{ TEXT("aoa"), TEXT("Attack angle"), false },
 		{ TEXT("path"), TEXT("Club path"), false },
 		{ TEXT("face"), TEXT("Face to target"), false },
+		{ TEXT("facetopath"), TEXT("Face to path"), false },
 		{ TEXT("loft"), TEXT("Dynamic loft"), false },
+		{ TEXT("lie"), TEXT("Dynamic lie"), false },
+		{ TEXT("impact"), TEXT("Impact"), false },
 		{ TEXT("carry"), TEXT("Carry"), true },
 		{ TEXT("lmcarry"), TEXT("Raw carry"), false },
 		{ TEXT("total"), TEXT("Total"), true },
@@ -1351,7 +1354,7 @@ void SOTGHud::ShowShotSettings(bool bShow)
 		{
 			ShotValues = { { TEXT("ballspeed"), otg::units::Speed(148.2, 1) }, { TEXT("clubspeed"), otg::units::Speed(101.4, 1) }, { TEXT("smash"), TEXT("1.46") }, { TEXT("launch"), TEXT("12.1°") },
 				{ TEXT("direction"), TEXT("R1.2°") }, { TEXT("spin"), TEXT("2,650 rpm") }, { TEXT("backspin"), TEXT("2,610 rpm") }, { TEXT("sidespin"), TEXT("460 rpm R") },
-				{ TEXT("axis"), TEXT("R4.1°") }, { TEXT("aoa"), TEXT("2.0° up") }, { TEXT("path"), TEXT("R1.5°") }, { TEXT("face"), TEXT("R0.4°") }, { TEXT("loft"), TEXT("14.2°") },
+				{ TEXT("axis"), TEXT("R4.1°") }, { TEXT("aoa"), TEXT("2.0° up") }, { TEXT("path"), TEXT("R1.5°") }, { TEXT("face"), TEXT("R0.4°") }, { TEXT("facetopath"), TEXT("L1.1°") }, { TEXT("loft"), TEXT("14.2°") }, { TEXT("lie"), TEXT("R0.8°") }, { TEXT("impact"), TEXT("4mm R, 2mm Hi") },
 				{ TEXT("carry"), otg::units::Distance(225) }, { TEXT("lmcarry"), otg::units::Distance(221) }, { TEXT("total"), otg::units::Distance(248) }, { TEXT("offline"), otg::units::Distance(8) + TEXT(" R") }, { TEXT("apex"), otg::units::Height(28.6) } };
 			bSample = true;
 			BuildTiles();

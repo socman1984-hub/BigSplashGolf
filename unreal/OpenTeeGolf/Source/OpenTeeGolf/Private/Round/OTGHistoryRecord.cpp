@@ -201,6 +201,17 @@ void FOTGRoundHistory::OnShot()
 	Rec.Shots.Add(MoveTemp(S));
 }
 
+void FOTGRoundHistory::PatchLastClub(const FOTGClubData& Club)
+{
+	if (!bOn || !Club.bValid || !Rec.Shots.Num()) return;
+	FOTGHistoryShot& S = Rec.Shots.Last();
+	auto ClubNum = [&](double V, uint16 Bit, float& Out) { if (FMath::IsFinite(V)) { S.Has |= Bit; Out = float(V); } };
+	ClubNum(Club.SpeedMph, OTGShotData::ClubSpeed, S.ClubMph); ClubNum(Club.AngleOfAttack, OTGShotData::Attack, S.Aoa);
+	ClubNum(Club.FaceToTarget, OTGShotData::Face, S.Face); ClubNum(Club.Path, OTGShotData::Path, S.Path);
+	ClubNum(Club.Loft, OTGShotData::Loft, S.Loft); ClubNum(Club.SmashFactor, OTGShotData::Smash, S.Smash);
+	S.bClubData = (S.Has & OTGShotData::Club) != 0;
+}
+
 void FOTGRoundHistory::OnHoleOut(int32 Side, int32 Total, bool bPicked)
 {
 	if (!bOn || !Rec.Holes.IsValidIndex(CurHole) || !Round->Turns.Game) return;

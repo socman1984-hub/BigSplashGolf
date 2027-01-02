@@ -9,7 +9,8 @@ class FOTGProTeeDevice : public FOTGOpenConnectDevice
 	{
 		FOTGLaunchMonitorInfo I;
 		I.Id = TEXT("protee");
-		I.Name = TEXT("ProTee VX");
+		I.Name = TEXT("ProTee VX (VX Connector)");
+		I.Short = TEXT("ProTee VX");
 		I.bExperimental = true;
 		if (Port == 921)
 		{
@@ -18,7 +19,7 @@ class FOTGProTeeDevice : public FOTGOpenConnectDevice
 				TEXT("In ProTee Labs, under Game Options, set Game to the one VX Connector's instructions name, and click Connect. Dismiss the warning that OpenAPI is no longer supported."),
 				TEXT("The tray icon turns green when both are connected."),
 			};
-			I.Note = TEXT("Not yet tried with a real VX. VX Connector is an unofficial program, not supported by ProTee, and a ProTee Labs update can stop it working.");
+			I.Note = TEXT("Legacy fallback for older ProTee Labs versions. On ProTee Labs v1.12.24+, choose ProTee VX (ProTee Link) instead. VX Connector is an unofficial program and a ProTee Labs update can stop it working.");
 		}
 		else I.Note = FString::Printf(TEXT("VX Connector only sends to port 921, and this game is listening on port %d: start the game without -ocport to use a ProTee VX."), Port);
 		I.Link = TEXT("https://github.com/zonkey-acoustic/vx-connector");

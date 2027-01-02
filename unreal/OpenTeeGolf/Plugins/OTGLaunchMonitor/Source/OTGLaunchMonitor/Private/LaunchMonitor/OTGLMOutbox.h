@@ -18,6 +18,7 @@ struct FOTGLMDeviceState
 	int32 Ready = -1;     // 1 ready, 0 not, -1 not said
 	int32 Battery = -1;
 	double Tilt = NAN, Roll = NAN, TempC = NAN;
+	double BallOffsetRightM = NAN, BallOffsetForwardM = NAN, BallOffsetUpM = NAN;
 	int32 Camera = -1;    // (Mevo+ live view: 1 streaming, 0 off, -1 not asked)
 	FString CameraError;  // (Mevo+: why the camera didn't start)
 	int32 Clients = 0;    // (OpenConnect: connections open)
@@ -62,6 +63,19 @@ struct FOTGLMOutbox
 		Updates.Reset();
 		return Out;
 	}
+	// Delayed club data for a shot already launched (ProTee Link, split OpenConnect packets)
+	void ClubUpdate(const FOTGClubDataUpdate& U)
+	{
+		FScopeLock L(&Lock);
+		ClubUpdates.Add(U);
+	}
+	TArray<FOTGClubDataUpdate> TakeClubUpdates()
+	{
+		FScopeLock L(&Lock);
+		TArray<FOTGClubDataUpdate> Out = MoveTemp(ClubUpdates);
+		ClubUpdates.Reset();
+		return Out;
+	}
 	// Something the player should hear about now (a swing the device saw but couldn't read, ...)
 	void Notice(const FString& Text)
 	{
@@ -80,5 +94,6 @@ private:
 	FCriticalSection Lock;
 	FOTGLMDeviceState State;
 	TArray<FOTGShot> Shots, Updates;
+	TArray<FOTGClubDataUpdate> ClubUpdates;
 	TArray<FString> Notices;
 };

@@ -71,7 +71,8 @@ namespace
 		if (!C.bValid) return TEXT("null");
 		const double Smash = FMath::IsFinite(C.SmashFactor) ? C.SmashFactor : FMath::IsFinite(C.SpeedMph) && C.SpeedMph > 1 ? S.SpeedMph / C.SpeedMph : NAN;
 		return FFeedObj().Num(TEXT("speedMph"), C.SpeedMph, 1).Num(TEXT("attackDeg"), C.AngleOfAttack, 1).Num(TEXT("pathDeg"), C.Path, 1)
-			.Num(TEXT("faceToTargetDeg"), C.FaceToTarget, 1).Num(TEXT("loftDeg"), C.Loft, 1).Num(TEXT("smash"), Smash, 2).Done();
+			.Num(TEXT("faceToTargetDeg"), C.FaceToTarget, 1).Num(TEXT("loftDeg"), C.Loft, 1).Num(TEXT("smash"), Smash, 2)
+			.Num(TEXT("dynamicLieDeg"), C.DynamicLie, 1).Num(TEXT("impactHorizontalMm"), C.ImpactHorizontalMm, 1).Num(TEXT("impactVerticalMm"), C.ImpactVerticalMm, 1).Done();
 	}
 }
 

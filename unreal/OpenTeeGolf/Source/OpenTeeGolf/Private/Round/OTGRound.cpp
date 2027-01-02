@@ -688,6 +688,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	{
 		ShotHandle = LM->OnShotNative.AddUObject(this, &AOTGRound::OnShot);
 		ShotUpdateHandle = LM->OnShotUpdateNative.AddUObject(this, &AOTGRound::OnShotUpdate);
+		ClubDataHandle = LM->OnClubDataNative.AddUObject(this, &AOTGRound::OnClubData);
 		NoticeHandle = LM->OnNoticeNative.AddWeakLambda(this, [this](const FString& Text) { HudView.Toast(Text, 6.f); });
 	}
 
@@ -834,6 +835,7 @@ void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 		{
 			LM->OnShotNative.Remove(ShotHandle);
 			LM->OnShotUpdateNative.Remove(ShotUpdateHandle);
+			LM->OnClubDataNative.Remove(ClubDataHandle);
 			LM->OnNoticeNative.Remove(NoticeHandle);
 			LM->SetTurn(false);
 		}
