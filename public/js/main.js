@@ -2,6 +2,7 @@
 import { buildCourse, TEE_TYPES, pointInPoly } from './course.js';
 import { smoothLine, keptRoads } from './roads.js';
 import { keptBuildings } from './buildingtypes.js';
+import { beforeChanges } from './earliertrees.js';
 import { fitRiverBanks, riverPhoto, needsBanks, markOldRivers, photoAround } from './riverbanks.js';
 import { fitBunkers, needsBunkerFit } from './bunkerfit.js';
 import { exportForUnreal } from './export-unreal.js';
@@ -698,6 +699,12 @@ $('btn-start').onclick = async () => {
     loader.step('course', 'Course layout');
     await breathe();
     S.course = buildCourse(S.selectedData, real);
+    // (shapes changed in the course editor: as they were, and the trees it has, so no new ones come up round them)
+    const earlier = beforeChanges(S.selectedData, real);
+    if (earlier) {
+      S.course.before = buildCourse(earlier.data, earlier.real);
+      S.course.treesWere = await fetch(`/api/courses/${id}/treeswere`).then((r) => r.json()).catch(() => null);
+    }
     S.courseId = key;
     S.geo = real?.geo || null;
     loader.finish('course');

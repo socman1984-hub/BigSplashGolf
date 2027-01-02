@@ -172,6 +172,50 @@ namespace
 			if (bIs) V->AsObject()->SetBoolField(TEXT("found"), true);
 		}
 	}
+	// The trees it has ([[x, z], ...]) when its player changed any shapes, so no others come up there because of it
+	// (public/js/earliertrees.js). All of them: one covered can change those 50 m off. Not the ones found in the
+	// aerial photo, which stay out of it like the shapes. False: no need, or not known which the photo gave
+	bool CourseFileTreesThere(const FJsonObject& Real, const FString& Src, const FString& Game, const FString& Id, FCourseFileList& Out)
+	{
+		const TSharedPtr<FJsonObject>* Features = nullptr;
+		if (Game.IsEmpty() || !Real.TryGetObjectField(TEXT("features"), Features)) return false;
+		bool bChanged = false;
+		for (const auto& K : (*Features)->Values)
+		{
+			const FCourseFileList* L = nullptr;
+			if (!K.Value.IsValid() || !K.Value->TryGetArray(L)) continue;
+			bChanged |= L->ContainsByPredicate([](const TSharedPtr<FJsonValue>& V) {
+				const TSharedPtr<FJsonObject>* S = nullptr;
+				FString From;
+				if (!V.IsValid() || !V->TryGetObject(S)) return false;
+				const TArray<FVector2D> Was = CourseFileOutline(**S, TEXT("orig"));
+				return Was.Num() < 3 ? (*S)->TryGetStringField(TEXT("src"), From) && From == TEXT("user") : Was != CourseFileOutline(**S, TEXT("pts"));
+			});
+		}
+		if (!bChanged) return false;
+		const TSharedPtr<FJsonObject> Play = otg::coursefile::Read(FPaths::Combine(Game, TEXT("play.json"))), Seen = otg::coursefile::Read(FPaths::Combine(Src, Id + TEXT(".sat"), TEXT("phototrees.json")));
+		const FCourseFileList *Trees = nullptr, *Photo = nullptr;
+		if (!Play.IsValid() || !Play->TryGetArrayField(TEXT("trees"), Trees) || !Seen.IsValid() || !Seen->TryGetArrayField(TEXT("trees"), Photo)) return false;
+		auto At = [](const TSharedPtr<FJsonValue>& V, FVector2D& Q) {
+			const FCourseFileList* T = nullptr;
+			return V.IsValid() && V->TryGetArray(T) && T->Num() >= 2 && (*T)[0]->TryGetNumber(Q.X) && (*T)[1]->TryGetNumber(Q.Y);
+		};
+		auto Cell = [](const FVector2D& Q) { return FIntPoint(FMath::FloorToInt32(Q.X / 4), FMath::FloorToInt32(Q.Y / 4)); };
+		FVector2D Q;
+		TMultiMap<FIntPoint, FVector2D> FromPhoto;
+		for (const TSharedPtr<FJsonValue>& V : *Photo) if (At(V, Q)) FromPhoto.Add(Cell(Q), Q);
+		for (const TSharedPtr<FJsonValue>& V : *Trees)
+		{
+			if (!At(V, Q)) continue;
+			// (one put off a path stands up to 3 m from where the photo showed it)
+			bool bPhoto = false;
+			for (int32 i = -1; i <= 1 && !bPhoto; ++i)
+				for (int32 j = -1; j <= 1 && !bPhoto; ++j)
+					for (auto It = FromPhoto.CreateConstKeyIterator(Cell(Q) + FIntPoint(i, j)); It && !bPhoto; ++It) bPhoto = FVector2D::DistSquared(It.Value(), Q) < 3.1 * 3.1;
+			if (!bPhoto) Out.Add(MakeShared<FJsonValueArray>(FCourseFileList{ MakeShared<FJsonValueNumber>(Q.X), MakeShared<FJsonValueNumber>(Q.Y) }));
+		}
+		return true;
+	}
 }
 
 int32 otg::coursefile::LeaveOutPhotoShapes(const TSharedRef<FJsonObject>& File, int32* Own)
@@ -306,7 +350,8 @@ TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString&
 			if (!Heights.IsValid()) return nullptr;
 			Real->SetObjectField(TEXT("heights"), Heights);
 		}
-		for (const TCHAR* K : { TEXT("grid"), TEXT("generated") }) Real->RemoveField(K);
+		for (const TCHAR* K : { TEXT("grid"), TEXT("generated"), TEXT("treesThere") }) Real->RemoveField(K);
+		if (FCourseFileList There; bForOthers && CourseFileTreesThere(*Real, Src, Game, Id, There)) Real->SetArrayField(TEXT("treesThere"), There);
 		if (const FString From = bForOthers ? CourseFilePhoto(Src, Id) : FString(); !From.IsEmpty()) Real->SetStringField(TEXT("photoFrom"), From);
 		Out->SetObjectField(TEXT("real"), Real);
 	}

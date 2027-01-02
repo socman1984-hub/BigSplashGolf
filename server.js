@@ -1128,6 +1128,18 @@ const httpServer = http.createServer(async (req, res) => {
       if (!fs.existsSync(file)) return json(res, { runs: null });
       return json(res, JSON.parse(fs.readFileSync(file, 'utf8')));
     }
+    if ((m = p.match(/^\/api\/courses\/([\w-]+)\/treeswere$/)) && req.method === 'GET') {
+      // The trees the course has ([[x, z], ...]; null: none yet), before it's put in the game again: round the shapes
+      // its player changed no others come up (public/js/earliertrees.js). One just shared: its sharer's, but
+      // for those their photo showed (shared: true)
+      const f = courseFile(m[1]);
+      if (!f) return json(res, { error: 'No such course' }, 404);
+      let theirs = null;
+      try { theirs = JSON.parse(fs.readFileSync(realFile(f), 'utf8')).treesThere; } catch { /* no map data */ }
+      const list = Array.isArray(theirs) ? theirs : treesIn(path.join(GAME_COURSES, m[1]));
+      const trees = list.filter((t) => Array.isArray(t) && Number.isFinite(t[0]) && Number.isFinite(t[1])).map((t) => [t[0], t[1]]);
+      return json(res, { trees: trees.length || Array.isArray(theirs) ? trees : null, shared: Array.isArray(theirs) });
+    }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/phototrees$/))) {
       // Trees the game saw in the aerial photo, saved by the game so the editor shows the same ones
       // ({ version, trees: [[x, z, height, radius], ...] }; an older version's are found again)
@@ -1162,7 +1174,9 @@ const httpServer = http.createServer(async (req, res) => {
       fs.writeFileSync(path.join(game, m[2]), body);
       // (the trees may stand a little elsewhere now: what the player changed of them goes with them)
       if (treesWere) try {
-        const own = JSON.parse(fs.readFileSync(realFile(courseFile(m[1])), 'utf8')).userTrees || [];
+        const rf = realFile(courseFile(m[1])), real = JSON.parse(fs.readFileSync(rf, 'utf8')), own = real.userTrees || [];
+        // (its sharer's trees: in the game now, so its own from here on)
+        if (real.treesThere) { delete real.treesThere; fs.writeFileSync(rf, JSON.stringify(real)); }
         const n = followTrees(game, treesWere, treesIn(game), own.map((t) => [t.x, t.z]));
         if (n) console.log(`[helper] ${m[1]}: ${n} changed trees found again where they stand now`);
       } catch (err) { console.log(`[helper] ${m[1]}: its changed trees weren't looked for (${err.message})`); }

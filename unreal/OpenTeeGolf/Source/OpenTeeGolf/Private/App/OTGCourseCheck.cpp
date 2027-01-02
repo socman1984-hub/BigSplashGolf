@@ -155,7 +155,7 @@ namespace
 			if (!bOk) return TEXT("has shapes that can't be right");
 		}
 		auto BadList = [](const TCHAR* K) { return FString::Printf(TEXT("has a list that can't be right (%s)"), K); };
-		for (const TCHAR* K : { TEXT("trees"), TEXT("treeRows"), TEXT("userTrees"), TEXT("treeAreas"), TEXT("tallGrass"), TEXT("removedTrees"), TEXT("removedRoads"), TEXT("rocks"), TEXT("beds"), TEXT("leftOut") })
+		for (const TCHAR* K : { TEXT("trees"), TEXT("treeRows"), TEXT("userTrees"), TEXT("treeAreas"), TEXT("tallGrass"), TEXT("removedTrees"), TEXT("removedRoads"), TEXT("rocks"), TEXT("beds"), TEXT("leftOut"), TEXT("treesThere") })
 			if (const FCheckValue V = R.TryGetField(K); !CheckNone(V) && !CheckIs(V, EJson::Array)) return BadList(K);
 		for (const TCHAR* K : { TEXT("treeAreas"), TEXT("tallGrass") })
 			if (const FCheckValue V = R.TryGetField(K); !CheckNone(V) && !CheckShapes(V)) return BadList(K);
@@ -327,7 +327,8 @@ bool FOTGCourseSharedOwn::RunTest(const FString&)
 		{"pts":[[80,5],[89,5],[89,8],[80,8]],"src":"user","flow":true,"banks":true},
 		{"pts":[[99,5],[108,5],[108,8],[99,8]],"src":"user","photo":true,"flow":true,"banks":true}]}})"));
 	Put(Src / TEXT("T.sat/manifest.json"), TEXT(R"({"provider":"naip"})"));
-	Put(Game / TEXT("play.json"), TEXT(R"({"trees":[[10.99,-5,8,0.2,"oak"],[30,30,8,0.2,"oak"]]})"));
+	Put(Game / TEXT("play.json"), TEXT(R"({"trees":[[10.99,-5,8,0.2,"oak"],[30,30,8,0.2,"oak"],[45,15,8,0.2,"oak"],[85,-4,8,0.2,"oak"],[45,80,8,0.2,"oak"]]})"));
+	Put(Src / TEXT("T.sat/phototrees.json"), TEXT(R"({"version":2,"trees":[[84,-4,8,2]]})"));
 	Put(Game / TEXT("trees_design.json"), TEXT(R"({"trees":[{"x":11.01,"z":-5.02,"removed":true},{"x":33,"z":30,"removed":true},{"x":30,"z":30,"added":true,"kind":"oak"}]})"));
 	const FCheckObject Mine = otg::coursefile::Make(Src, Game, TEXT("T")), File = otg::coursefile::Make(Src, Game, TEXT("T"), FString(), FString(), 0, true);
 	if (!TestTrue(TEXT("Both made"), Mine.IsValid() && File.IsValid())) return false;
@@ -335,6 +336,10 @@ bool FOTGCourseSharedOwn::RunTest(const FString&)
 	auto Found = [&](const FCheckObject& F, int32 i) { return Edits(F)[i]->AsObject()->HasField(TEXT("found")); };
 	TestTrue(TEXT("The edit of a tree that stands there says so, and no other"), Found(File, 0) && !Found(File, 1) && !Found(File, 2));
 	TestFalse(TEXT("The backup's is as it was"), Found(Mine, 0) || Mine->GetObjectField(TEXT("real"))->HasField(TEXT("photoFrom")));
+	const TArray<FCheckValue>* There = nullptr;
+	if (TestTrue(TEXT("Its trees, in a share only"), File->GetObjectField(TEXT("real"))->TryGetArrayField(TEXT("treesThere"), There) && !Mine->GetObjectField(TEXT("real"))->HasField(TEXT("treesThere")))
+		&& TestEqual(TEXT("All but the photo's"), There->Num(), 4))
+		for (const FCheckValue& V : *There) TestNotEqual(TEXT("Not the photo's"), V->AsArray()[0]->AsNumber(), 85.0);
 	TestEqual(TEXT("The photo"), File->GetObjectField(TEXT("real"))->GetStringField(TEXT("photoFrom")), FString(TEXT("naip")));
 	int32 Own = 0;
 	TestEqual(TEXT("Left out: never touched, put back, lined up with the photo, found by a click"), otg::coursefile::LeaveOutPhotoShapes(File.ToSharedRef(), &Own), 4);

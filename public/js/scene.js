@@ -22,6 +22,7 @@ import { ToonForest } from './toontrees.js';
 import { Forest, treesFromCanopy, assignSpecies, addMappedTrees, addTreeAreas, fade, impostorLight } from './trees.js';
 import { isConifer } from './trees.js';
 import { farWoods } from './farwoods.js';
+import { keepTrees } from './earliertrees.js';
 import { treesFromPhoto, removeTrees, treeRegion, holeDistance, nearHoles, replaceOffSpecies } from './treeplace.js';
 import { tuftGeometry, reedGeometry, rushGeometry, grassMaterial, grassMesh, grassWind, addBend, NATIVE_KINDS, nativeClumpGeometry, SHARED_INSTANCES } from './grass.js';
 import { MOW_WIDTH, mowIndex } from './mowing.js';
@@ -463,10 +464,14 @@ export class CourseScene {
     // Trees: the canopy height map's, then OpenStreetMap's and the player's, then the ones the
     // aerial photo shows where none stand yet; less any taken out in the course editor
     this.pendingTrees = []; this.photoTrees = 0; this.photoTreeList = null;
-    if (canopy) this.addTreesFromCanopy(course, canopy);
-    else if (!sat && course.autoTrees !== false) this.addTrees(course); // (practice areas bring their own)
-    this.addOsmTrees(course, canopy, keptBuildings(buildings, buildingTypes));
-    if (this.photoRaster) this.addPhotoTrees(course, canopy);
+    const find = (c) => {
+      if (canopy) this.addTreesFromCanopy(c, canopy);
+      else if (!sat && c.autoTrees !== false) this.addTrees(c); // (practice areas bring their own)
+      this.addOsmTrees(c, canopy, keptBuildings(buildings, buildingTypes));
+      if (this.photoRaster) this.addPhotoTrees(c, canopy);
+    };
+    find(course);
+    if (course.before && (canopy || this.photoRaster)) this.keepEarlierTrees(course, find);
     this.photoRaster = null;
     this.pendingTrees = removeTrees(this.pendingTrees, course.removedTrees);
     // (not kilometres of forest up the mountains: only out to a couple of hundred metres from the holes)
@@ -2423,14 +2428,36 @@ export class CourseScene {
     };
   }
 
-  // Trees from the canopy height map: one per crown, with its real height and spread
-  addTreesFromCanopy(course, canopy) {
+  // Ground a tree found from above may stand on
+  treeGround(course) {
     const ok = new Set(['rough', 'deeprough', 'native', 'oob']);
-    const trees = treesFromCanopy(canopy, (x, z) => {
+    return (x, z) => {
       if (course.heightAt(x, z) === null) return false;
       const s = this.fastSurface(x, z);
       return s === null || ok.has(s);
-    });
+    };
+  }
+
+  // No new trees round the shapes the player changed (earliertrees.js): all of them found again by the outlines as
+  // they were (course.before), and the two lists compared. find: finds them into pendingTrees
+  keepEarlierTrees(course, find) {
+    const now = this.pendingTrees, osm = this.osmTrees, lookup = this.lookup;
+    const old = Object.assign(Object.create(course), { surfaceAt: course.before.surfaceAt });
+    this.makeSurfaceLookup(course.before, this.buildSurfaceMask(course.before));
+    this.pendingTrees = [];
+    try { find(old); } finally { this.lookup = lookup; }
+    const { trees, dropped } = keepTrees({ now, before: this.pendingTrees, was: course.treesWere?.trees || null, shared: !!course.treesWere?.shared, allowed: this.treeGround(course) });
+    this.pendingTrees = trees;
+    this.osmTrees = osm;
+    const seen = trees.filter((t) => t.photo);
+    if (this.photoTreeList) { this.photoTreeList = seen.map((t) => [t.x, t.z, t.h, t.r]); this.photoTrees = seen.length; }
+    if (dropped.length) console.log(`Trees: ${dropped.length} left out that only came up because shapes were changed`);
+  }
+
+  // Trees from the canopy height map: one per crown, with its real height and spread
+  addTreesFromCanopy(course, canopy) {
+    const allowed = this.treeGround(course);
+    const trees = treesFromCanopy(canopy, allowed);
     assignSpecies(trees, this.photoAt(), this.treeRegion);
     this.pendingTrees = trees;
   }
