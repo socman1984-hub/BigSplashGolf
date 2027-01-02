@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+const { traceMissing } = await import('../../lib/phototrace.js');
+const { resizeRGB } = await import('../../lib/imagery.js');
+const m=JSON.parse(fs.readFileSync('photo.json')), P=fs.readFileSync('photo.rgb'), B=m.B;
+const M=(q)=>[(q[0]-m.w/2)*.4,(m.h/2-q[1])*.4], toLL=([x,z])=>{const px=x/.4+m.w/2,py=m.h/2-z/.4;const lon=B.minLon+px/m.w*(B.maxLon-B.minLon),lat=B.maxLat-py/m.h*(B.maxLat-B.minLat);return {lat,lon,0:lat,1:lon};};
+const fetchPhoto=async(b,w,h)=>{const d=Buffer.alloc(w*h*3);for(let j=0;j<h;j++)for(let i=0;i<w;i++){const lon=b.minLon+(i+.5)/w*(b.maxLon-b.minLon),lat=b.maxLat-(j+.5)/h*(b.maxLat-b.minLat);
+ const x=(lon-B.minLon)/(B.maxLon-B.minLon)*m.w-.5,y=(B.maxLat-lat)/(B.maxLat-B.minLat)*m.h-.5,x0=Math.max(0,Math.min(m.w-2,Math.floor(x))),y0=Math.max(0,Math.min(m.h-2,Math.floor(y))),u=Math.max(0,Math.min(1,x-x0)),v=Math.max(0,Math.min(1,y-y0));
+ for(let c=0;c<3;c++){const q=(a,b)=>P[((y0+b)*m.w+x0+a)*3+c];d[(j*w+i)*3+c]=(q(0,0)*(1-u)+q(1,0)*u)*(1-v)+(q(0,1)*(1-u)+q(1,1)*u)*v;}} return resizeRGB({w,h,rgb:d},w,h);};
+const holes=JSON.parse(fs.readFileSync('route_best.json')).map(([n,t,,g,f])=>({number:n,line:[t,...(f||[]),g].map(M)}));
+const features={green:[],fairway:[],tee:[],bunker:[],water:[],rough:[],penalty:[]};
+const r=await traceMissing({holes,features,toLL,fetchPhoto,log:()=>{}});
+for(const k of ['green','fairway','tee','bunker']) console.log(k,features[k].length,'surest/least',features[k].map(f=>+(f.conf??0).toFixed(2)).sort((a,b)=>b-a).join(' '));
+console.log('nothing found:',JSON.stringify(r.failed)); fs.writeFileSync('traced.json',JSON.stringify({features,holes}));

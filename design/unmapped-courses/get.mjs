@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+const { fetchPhotoRGB } = await import('../../lib/imagery.js');
+const b=JSON.parse(fs.readFileSync('osm.json')).elements[0].bounds, p=.0006;
+const B={minLat:b.minlat-p,maxLat:b.maxlat+p,minLon:b.minlon-p,maxLon:b.maxlon+p};
+const wM=(B.maxLon-B.minLon)*111320*Math.cos(B.minLat*Math.PI/180), hM=(B.maxLat-B.minLat)*110990, px=.4, N=2;
+const tw=Math.round(wM/px/N), th=Math.round(hM/px/N), w=tw*N, h=th*N, out=Buffer.alloc(w*h*3);
+await Promise.all([0,1,2,3].map(async k=>{ const i=k%2,j=k>>1, lo=(B.maxLon-B.minLon)/N, la=(B.maxLat-B.minLat)/N;
+  const d=await fetchPhotoRGB({minLon:B.minLon+i*lo,maxLon:B.minLon+(i+1)*lo,maxLat:B.maxLat-j*la,minLat:B.maxLat-(j+1)*la},tw,th);
+  const q=d.rgb||d.data||d.px||d; const ch=q.length/(tw*th); if(ch!==3) throw new Error(Object.keys(d)+" "+ch); const s=Buffer.from(q); for(let y=0;y<th;y++) s.copy(out,((y+j*th)*w+i*tw)*3,y*tw*3,(y+1)*tw*3); }));
+fs.writeFileSync('photo.rgb',out); fs.writeFileSync('photo.json',JSON.stringify({B,w,h,px})); console.log(w,h);
