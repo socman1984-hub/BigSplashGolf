@@ -180,10 +180,14 @@ async function mevoDropRun() {
   const socks = new Set();
   server.on('connection', (s) => { socks.add(s); s.on('close', () => socks.delete(s)); });
   await new Promise((r) => server.listen(mevoPort, '127.0.0.1', r));
-  let connections = 0, dropped = false, armedAfterDrop = false;
+  let connections = 0, armedAt = 0, dropped = false, armedAfterDrop = false;
   server.on('connection', () => connections++);
   const t = setInterval(() => {
-    if (seen.armed && !dropped) { dropped = true; seen.armed = false; for (const s of socks) s.destroy(); }
+    if (seen.armed && !armedAt) armedAt = Date.now();
+    // (cut half a second after arming: the fake is armed a moment before its word of it gets to the game,
+    // and a cut in between is a failed arming, not a drop. Not on the game's "ready" line: that waits for
+    // its first frame, which a slow start can put off till it's quitting)
+    if (armedAt && Date.now() - armedAt >= 500 && !dropped) { dropped = true; seen.armed = false; for (const s of socks) s.destroy(); }
     else if (dropped && seen.armed) armedAfterDrop = true;
   }, 100);
   const { lines } = await runGame(['-lm=direct', `-mevo=127.0.0.1:${mevoPort}`, '-lmturn', '-ocport=0'], { seconds: 16 });
