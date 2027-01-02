@@ -307,6 +307,19 @@ assert.match((await edit([wood({ species: 'birch' })])).text, /tree lists disagr
 fs.writeFileSync(G('trees.json'), JSON.stringify(stand.map(([, , kind, h]) => ({ kind, h: h * 100 }))));
 mcp = fresh();
 
+// (a lone tree in a fairway can be planted, one on a green can't)
+{ const before = fs.readFileSync(`${base}.real.json`, 'utf8'), had = fs.readFileSync(G('trees_design.json'), 'utf8'), rj = JSON.parse(before), sq = (x, z) => [[x - 20, z - 20], [x + 20, z - 20], [x + 20, z + 20], [x - 20, z + 20]];
+  rj.features = { ...rj.features, fairway: [{ hole: false, pts: sq(50, 400) }], green: [...(rj.features.green || []), { hole: false, pts: sq(150, 400) }] };
+  fs.writeFileSync(`${base}.real.json`, JSON.stringify(rj));
+  mcp = fresh();
+  const plant = (x) => edit([{ type: 'set_trees', add_at: [[x, 400]], species: 'sycamore', height_m: 22, why: 'a lone tree', photos: ['aerial'] }]);
+  assert.match((await plant(150)).text, /is on a green/);
+  assert.match((await plant(50)).text, /1 new sycamore tree about 22 m high/);
+  assert.equal(design().trees.at(-1).height, 22, 'a lone tree is as tall as asked');
+  fs.writeFileSync(`${base}.real.json`, before);
+  fs.writeFileSync(G('trees_design.json'), had);
+  mcp = fresh(); }
+
 // ---- a kind of tree the game hasn't got: agreed, modelled, shown, drawn
 await ok('survey_course', { do: 'restart' });
 await ok('view_reference_photo', { photo: building });

@@ -1,6 +1,9 @@
 // The runtime course's ground (see OTGRuntimeCourse.h): the heightmap made into tiles of mesh, the
 // ponds' banks lifted and held, the water's levels settled, and the ground's height anywhere.
 
+#include "CoreMinimal.h"
+#include "AssetRegistry/AssetData.h"   // (the shared headers below use these two)
+#include "Containers/Queue.h"
 #include "World/OTGRuntimeCourse.h"
 
 #include "Course/OTGCourseData.h"
@@ -636,7 +639,37 @@ void FOTGCourseGround::ApplyWalls(bool bRedraw)
 		if (!WallBetween(ToLand(A.AX, A.AZ), ToLand(A.BX, A.BZ), W)) continue;
 		W.Look = A.Look;
 		W.Added = a;
-		Wt.Walls.Add(MoveTemp(W));
+		// (only where no wall stands yet: two on the same edge would be one in the other. Every wall's points
+		// are its pond's edge's own, so the same spot is the same point)
+		const int32 Np = W.Pts.Num();
+		TArray<bool> Has;
+		Has.Init(false, Np);
+		int32 Covered = 0;
+		for (const FOTGCourseWater::FWall& O : Wt.Walls)
+		{
+			if (O.Look == TEXT("none") || O.Level != W.Level) continue;
+			TSet<FIntPoint> At;
+			for (const FVector& P : O.Pts) At.Add(FIntPoint(FMath::RoundToInt32(P.X), FMath::RoundToInt32(P.Y)));
+			for (int32 k = 0; k < Np; k++)
+				if (!Has[k] && At.Contains(FIntPoint(FMath::RoundToInt32(W.Pts[k].X), FMath::RoundToInt32(W.Pts[k].Y)))) { Has[k] = true; Covered++; }
+		}
+		if (!Covered) { Wt.Walls.Add(MoveTemp(W)); continue; }
+		for (int32 k = 0; k < Np; k++)
+		{
+			if (Has[k]) continue;
+			int32 End = k;
+			while (End + 1 < Np && !Has[End + 1]) End++;
+			// (up to the walls beside it; under a metre and a half isn't worth a wall)
+			const int32 From = FMath::Max(0, k - 1), To = FMath::Min(Np - 1, End + 1);
+			if (End - k >= 5)
+			{
+				FOTGCourseWater::FWall Bit = W;
+				Bit.Pts = TArray<FVector>(W.Pts.GetData() + From, To - From + 1);
+				Bit.In = TArray<FVector2D>(W.In.GetData() + From, To - From + 1);
+				Wt.Walls.Add(MoveTemp(Bit));
+			}
+			k = End;
+		}
 	}
 	// the ground started again, then shaped round the walls that stand
 	GroundHeights = HeightsBeforeWalls;

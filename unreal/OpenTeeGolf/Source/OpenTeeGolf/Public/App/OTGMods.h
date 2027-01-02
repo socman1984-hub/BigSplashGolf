@@ -116,7 +116,7 @@ namespace otg::mods
 	// of that course as its sharer made it, so there they come before the player's own, as a host's do in their round
 	OPENTEEGOLF_API FString LibraryFor(const FString& CourseId);
 	OPENTEEGOLF_API TArray<FMod> InLibraryFor(const FString& CourseId);
-	// A course is about to be played. bHost: in the host's round, so theirs come first. (Scan forgets it)
+	// A course is about to be played: the folder is looked in again. bHost: in the host's round, so theirs come first. (Scan forgets it)
 	OPENTEEGOLF_API void OnCourse(const FString& CourseId, bool bHost);
 	// (those that came with it)
 	OPENTEEGOLF_API const TArray<FMod>& Received();

@@ -170,6 +170,17 @@ assert.deepEqual(readAnswer(null, a, area, grid).suggestions, [], 'no answer: no
   assert.deepEqual(built.buildings.map((q) => q.type), ['house'], 'a building taken out in the editor is not built');
   assert.ok(!built.trees.some((t) => t.x === 300), 'nor a tree taken out');
   assert.ok(built.trees.length > 10 && !built.trees.some((t) => Math.abs(t.x - 250) < 15 && Math.abs(t.z - 160) < 10), "an area's trees stand round the building, not in it");
+  // (the height map's trees: none on a fairway, where the game plants none of them, but on an island in one and beside it)
+  const tops = [[20, 20], [60, 20], [100, 20]], heights = Buffer.alloc(120 * 40);
+  for (const [i, j] of tops) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) heights[(j + b) * 120 + i + a] = 12 - Math.abs(a) - Math.abs(b);
+  fs.writeFileSync(path.join(sat, 'canopy.json'), JSON.stringify({ available: true, w: 120, h: 40, minX: -120, maxZ: -100, res: 1 }));
+  fs.writeFileSync(path.join(sat, 'canopy.bin'), heights);
+  const tall = (features) => builtThings(sat, { features }, holes).trees.filter((t) => t.z < -100).map((t) => Math.round(t.x)).sort((a, b) => a - b);
+  const all = tall({});
+  assert.equal(all.length, 3);
+  assert.deepEqual(tall({ fairway: [{ hole: false, pts: box(-80, -120, 80, 30) }] }), [all[2]]);
+  assert.deepEqual(tall({ fairway: [{ hole: false, pts: box(-80, -120, 80, 30) }, { hole: true, pts: box(-60, -120, 14, 14) }] }), [all[1], all[2]]);
+  fs.rmSync(path.join(sat, 'canopy.json'));
   built.trees = built.trees.filter((t) => t.z < 100);
   assert.match(factsFor(a, area, holes, { name: 'Test Links' }, built), /house: x 496 to 568, y 411 to 459/);
   const f2 = (type, x, z, o = {}) => { const [px, py] = toPx(area, x, z); return { ...F({ type, ...o }), x: px, y: py }; };

@@ -6,6 +6,7 @@
 #include "Course/OTGTextures.h"
 #include "Course/OTGCourseData.h"
 #include "Course/OTGCourseSubsystem.h"
+#include "App/OTGMods.h"
 #include "App/OTGHelperSubsystem.h"
 #include "World/OTGTreeDesign.h"
 #include "Course/OTGQuickUpdate.h"
@@ -21,6 +22,8 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "TextureResource.h"
+#include "UObject/Package.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -216,6 +219,7 @@ void SOTGCourseEditor::LoadDesigns()
 	UOTGCourseSubsystem* C = G ? G->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
 	if (!C || GameDir.IsEmpty()) return;
 	const FString Dir = GameDir;
+	otg::mods::Scan();   // (models made since, by the player's AI assistant)
 	Found.Reset();
 	Design = FOTGTreeDesign::Load(Dir);
 	Biomes = FOTGCourseBiomes::Load(Dir);

@@ -430,8 +430,8 @@ TArray<otg::mods::FMod> otg::mods::InLibraryFor(const FString& CourseId)
 
 void otg::mods::OnCourse(const FString& CourseId, bool bHost)
 {
-	All();
-	Sent.Reset();
+	// (looked at again: a model the player's AI assistant has made since the game started is on the course by now)
+	Scan();
 	bSentFirst = bHost;
 	if (CourseId.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("nomods"))) return;
 	// (in a host's round it's theirs, which has these if they have them)
