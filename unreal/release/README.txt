@@ -68,13 +68,21 @@ Rapsodo MLM2PRO        Through the free MLM2PRO Connector. Set it up as its own 
                        when the Connector says so), send to this PC (127.0.0.1) and port 921,
                        then connect the MLM2PRO (steady red light). Putts don't come from the
                        MLM2PRO.
-ProTee VX              Experimental. Through VX Connector (github.com/zonkey-acoustic/vx-connector),
-                       an unofficial program, not supported by ProTee, that a ProTee Labs update
-                       can stop working. Run it on this PC, right-click its tray icon and choose
-                       Switch to OpenAPI Compatible. Then in ProTee Labs, under Game Options, set
-                       Game to the one VX Connector's instructions name and click Connect (dismiss
-                       its warning that OpenAPI is no longer supported). The tray icon turns green
-                       when both are connected.
+ProTee VX              Experimental. Through ProTee Link, which needs ProTee Labs 1.12.24 or newer.
+(ProTee Link)          Download the ProTee VX Open SDK from ProTee (the Launch monitor panel has the
+                       link) and copy ProTeeConnector.dll into the folder the panel names. In ProTee
+                       Labs, under Settings > Game Options, choose ProTee Link as the game connector,
+                       then choose ProTee VX (ProTee Link) in this game.
+                       Big Splash Golf is not supported, approved or certified by ProTee United, and
+                       a ProTee update can stop this working. For help, ask us, not ProTee: send
+                       %LOCALAPPDATA%\OpenTeeGolf\Saved\Logs\proteelink-log.txt.
+ProTee VX              Experimental, for older versions of ProTee Labs. Through VX Connector
+(VX Connector)         (github.com/zonkey-acoustic/vx-connector), an unofficial program, not supported
+                       by ProTee, that a ProTee Labs update can stop working. Run it on this PC,
+                       right-click its tray icon and choose Switch to OpenAPI Compatible. Then in
+                       ProTee Labs, under Game Options, set Game to the one VX Connector's
+                       instructions name and click Connect (dismiss its warning that OpenAPI is no
+                       longer supported). The tray icon turns green when both are connected.
 Garmin R50             Experimental, not yet tried with a real R50. Through the KG2L Universal R50
                        Connector (github.com/chrisk8635/R50-Universal-Downloads), an unofficial,
                        unsigned program, not supported by Garmin, that an update of the R50 or of

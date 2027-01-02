@@ -5,7 +5,7 @@
 // (test/fake-bridge.js) - and compares every shot the game reports with what lib/mevo.js,
 // lib/frp.js and server.js's toShot make of the same messages.
 //
-//   node unreal/tests/launchmonitor/lm_check.mjs [mevo|rapsodo|uneekor|vtrack|proteelink|protee|r50|rela|drop|frp|bridge|learn ...]
+//   node unreal/tests/launchmonitor/lm_check.mjs [mevo|rapsodo|uneekor|vtrack|proteelink|proteeslow|proteeretry|protee|r50|rela|drop|frp|bridge|learn ...]
 //   (the editor target built; no editor open; no names: all of them)
 
 import { execFileSync, execSync, spawn } from 'node:child_process';
@@ -306,8 +306,8 @@ async function vtrackRun() {
 }
 
 // ---------------------------------------------------------------- ProTee VX (native ProTee Link SDK)
-async function proteelinkRun() {
-  console.log('ProTee VX native ProTee Link SDK (mock ProTeeConnector.dll)');
+// The stand-in ProTeeConnector.dll, compiled into a folder of its own
+function mockProTee() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-proteelink-'));
   const dll = path.join(tmpDir, 'ProTeeConnector.dll');
   const mockLog = path.join(tmpDir, 'mock.log');
@@ -317,7 +317,12 @@ async function proteelinkRun() {
   const src = path.join(HERE, 'mock_protee_dll.cpp');
   const obj = path.join(tmpDir, 'mock_protee_dll.obj');
   execSync(`cmd /d /s /c "call "${vcvars}" >nul && cl /nologo /std:c++17 /O2 /EHsc /D_CRT_SECURE_NO_WARNINGS /LD "${src}" /Fe:"${dll}" /Fo:"${obj}""`, { stdio: ['ignore', 'pipe', 'inherit'], cwd: tmpDir });
+  return { tmpDir, dll, mockLog };
+}
 
+async function proteelinkRun() {
+  console.log('ProTee VX native ProTee Link SDK (mock ProTeeConnector.dll)');
+  const { tmpDir, dll, mockLog } = mockProTee();
   const { shots, clubUpdates, lines } = await runGame(
     ['-lm=proteelink', `-proteedll=${dll}`, '-lmturn', '-execat="2.5:OTG.LM.Status|5.5:OTG.LM.Player PT 4|8:OTG.LM.Status"'],
     { seconds: 11, env: { PROTEE_MOCK_LOG: mockLog } },
@@ -348,6 +353,39 @@ async function proteelinkRun() {
   check(/UPDATE 2 30 1/.test(log), 'sent ShotReceived after ball data');
   check(/UPDATE 1 1 1/.test(log), 'sent PT club update');
   check(/DISCONNECT/.test(log), 'called Disconnect() cleanly on exit');
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+
+// A slow network: the first Connect() takes 30 s. Disconnecting meanwhile doesn't hold the game up, and
+// connecting again waits for the old call to return and be disconnected.
+async function proteeslowRun() {
+  console.log('ProTee Link: stopped while still connecting');
+  const { tmpDir, dll, mockLog } = mockProTee();
+  const read = () => (fs.existsSync(mockLog) ? fs.readFileSync(mockLog, 'utf8') : '');
+  let atStatus = '';
+  const { lines } = await runGame(
+    ['-lm=proteelink', `-proteedll=${dll}`, '-lmturn', '-ocport=0', `-GameUserSettingsINI=${path.join(tmpDir, 'GameUserSettings.ini')}`,
+      '-execat="2:OTG.LM.Disconnect|3:OTG.LM.Connect proteelink|4:OTG.LM.Status|40:OTG.LM.Status"'],
+    { seconds: 42, env: { PROTEE_MOCK_LOG: mockLog, PROTEE_MOCK_SLOW_MS: '30000' }, onLine: (l) => { if (!atStatus && /\(execat\) OTG\.LM\.Status/.test(l)) atStatus = read(); } },
+  );
+  check(/CONNECT Big/.test(atStatus) && !/RETURNS/.test(atStatus), 'disconnected and connected again with the first Connect() still going');
+  const order = read().split(/\r?\n/).filter((l) => /^(CONNECT|DISCONNECT)/.test(l)).map((l) => l.replace(/ @.*| Big.*/, '')).join(', ');
+  check(order === 'CONNECT, CONNECT RETURNS, DISCONNECT, CONNECT, CONNECT RETURNS, DISCONNECT', `the DLL's calls in order (${order})`);
+  check(lines.some((l) => /proteelink: connected, ready/.test(l)), 'the second connection came up');
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+
+// Every Connect() fails: the waits between tries grow (5 s, 10 s, ...)
+async function proteeretryRun() {
+  console.log('ProTee Link: retries that keep failing');
+  const { tmpDir, dll, mockLog } = mockProTee();
+  await runGame(['-lm=proteelink', `-proteedll=${dll}`, '-lmturn', '-ocport=0'], { seconds: 44, env: { PROTEE_MOCK_LOG: mockLog, PROTEE_MOCK_FAIL: '1' } });
+  const at = [...fs.readFileSync(mockLog, 'utf8').matchAll(/CONNECT Big Splash Golf @(\d+)/g)].map((m) => m[1] / 1000);
+  const gaps = at.slice(1).map((v, i) => v - at[i]);
+  const said = gaps.map((g) => g.toFixed(1)).join(', ');
+  check(gaps.length >= 2 && gaps.length <= 3, `${at.length} tries (waits: ${said} s)`);
+  // (the first can be longer: the game is still loading)
+  check(gaps[0] >= 4.9 && gaps[1] >= 9.9 && gaps[1] < 12 && (gaps[2] === undefined || (gaps[2] >= 19.9 && gaps[2] < 22)), 'each wait twice the last');
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
@@ -494,7 +532,7 @@ async function learnRun() {
 }
 
 // (all of them, or only the ones named: node lm_check.mjs mevo frp)
-const RUNS = { mevo: mevoRun, rapsodo: rapsodoRun, uneekor: uneekorRun, vtrack: vtrackRun, proteelink: proteelinkRun, protee: proteeRun, r50: r50Run, rela: relaRun, drop: mevoDropRun, frp: frpRun, bridge: bridgeRun, learn: learnRun };
+const RUNS = { mevo: mevoRun, rapsodo: rapsodoRun, uneekor: uneekorRun, vtrack: vtrackRun, proteelink: proteelinkRun, proteeslow: proteeslowRun, proteeretry: proteeretryRun, protee: proteeRun, r50: r50Run, rela: relaRun, drop: mevoDropRun, frp: frpRun, bridge: bridgeRun, learn: learnRun };
 const named = process.argv.slice(2);
 const unknown = named.filter((n) => !RUNS[n]);
 if (unknown.length) { console.log(`No such run: ${unknown.join(', ')} (${Object.keys(RUNS).join(', ')})`); process.exit(2); }

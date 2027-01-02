@@ -81,6 +81,27 @@ FOTGShot otg::practiceball::AsReal(const FOTGShot& Read, const FAdjust& A)
 	return S;
 }
 
+bool otg::practiceball::AddClub(FOTGShot& Shot, const FOTGClubData& Late, const FAdjust& Applied)
+{
+	if (!Late.bValid) return false;
+	FOTGClubData& C = Shot.Club;
+	bool bAny = false;
+	auto Take = [&bAny](double& To, double From) { if (FMath::IsFinite(From)) { To = From; bAny = true; } };
+	Take(C.SpeedMph, Late.SpeedMph);
+	Take(C.AngleOfAttack, Late.AngleOfAttack);
+	Take(C.FaceToTarget, Late.FaceToTarget);
+	Take(C.Path, Late.Path);
+	Take(C.Loft, Late.Loft);
+	Take(C.DynamicLie, Late.DynamicLie);
+	Take(C.ImpactHorizontalMm, Late.ImpactHorizontalMm);
+	Take(C.ImpactVerticalMm, Late.ImpactVerticalMm);
+	// (smash from this shot's own ball speed where the club's is known; one sent alone is for the ball as read)
+	if (FMath::IsFinite(Late.SpeedMph) && Late.SpeedMph > 1 && Shot.SpeedMph > 0) C.SmashFactor = Shot.SpeedMph / Late.SpeedMph;
+	else Take(C.SmashFactor, Late.SmashFactor * (1 + Applied.SpeedPct / 100));
+	if (bAny) C.bValid = true;
+	return bAny;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGPracticeBallTest, "OpenTeeGolf.Round.PracticeBall", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -104,6 +125,36 @@ bool FOTGPracticeBallTest::RunTest(const FString&)
 	TestTrue(TEXT("Bad numbers kept in"), Bad.SpeedPct == 0 && Bad.SpinPct == MaxSpinPct && Less.SpeedPct == 0 && Less.SpinPct == MinSpinPct);
 	TestEqual(TEXT("In words"), Says(Safe(40, -10)), FString(TEXT("+40% ball speed, -10% spin")));
 	TestTrue(TEXT("A real ball says nothing"), Says(FAdjust()).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGLateClubTest, "OpenTeeGolf.Round.LateClubData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGLateClubTest::RunTest(const FString&)
+{
+	using namespace otg::practiceball;
+	const FAdjust Real, Foam = Safe(40, 0);
+	FOTGShot Shot;
+	Shot.SpeedMph = 140;
+	FOTGClubData Empty;
+	Empty.bValid = true;
+	TestFalse(TEXT("Nothing measured: nothing added"), AddClub(Shot, Empty, Real));
+	TestFalse(TEXT("And the shot still has no club data"), Shot.Club.bValid);
+	FOTGClubData Full = Empty;
+	Full.SpeedMph = 100; Full.Path = 2; Full.FaceToTarget = -1; Full.Loft = 14;
+	TestTrue(TEXT("All of it"), AddClub(Shot, Full, Real));
+	TestTrue(TEXT("Now it has"), Shot.Club.bValid && Shot.Club.SpeedMph == 100 && Shot.Club.Path == 2 && Shot.Club.FaceToTarget == -1 && Shot.Club.Loft == 14);
+	TestEqual(TEXT("Smash worked out"), Shot.Club.SmashFactor, 1.4, 0.001);
+	FOTGClubData Part = Empty;
+	Part.AngleOfAttack = -3; Part.Path = 0;
+	TestTrue(TEXT("A part of it"), AddClub(Shot, Part, Real));
+	TestTrue(TEXT("The new numbers in, the others kept"), Shot.Club.AngleOfAttack == -3 && Shot.Club.Path == 0 && Shot.Club.SpeedMph == 100 && Shot.Club.FaceToTarget == -1 && Shot.Club.Loft == 14);
+	TestEqual(TEXT("Smash kept"), Shot.Club.SmashFactor, 1.4, 0.001);
+	AddClub(Shot, Empty, Real);
+	TestTrue(TEXT("An empty one blanks nothing"), Shot.Club.SpeedMph == 100 && Shot.Club.AngleOfAttack == -3);
+	FOTGClubData Smash = Empty;
+	Smash.SmashFactor = 1;
+	AddClub(Shot, Smash, Foam);
+	TestEqual(TEXT("A foam ball's smash made a real one's"), Shot.Club.SmashFactor, 1.4, 0.001);
 	return true;
 }
 #endif

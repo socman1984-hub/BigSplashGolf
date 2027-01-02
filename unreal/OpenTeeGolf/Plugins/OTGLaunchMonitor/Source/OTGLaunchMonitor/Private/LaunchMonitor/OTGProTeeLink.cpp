@@ -12,6 +12,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#include <thread>
 #include <type_traits>
 
 #if PLATFORM_WINDOWS
@@ -76,6 +77,11 @@ namespace
 	// Active client guard for cdecl callbacks (no user-data pointer in SDK signatures)
 	FCriticalSection GActiveLock;
 	FOTGProTeeLinkClient* GActiveClient = nullptr;
+
+	// The DLL has one connection: whose it is (FOTGProTeeConnect::Id, 0 none), held through Connect() and Disconnect()
+	FCriticalSection GSessionLock;
+	uint32 GSessionOwner = 0;
+	std::atomic<uint32> GNextId { 0 };
 
 	bool LoadApi(const FString& Path, FString& OutError)
 	{
@@ -257,6 +263,10 @@ bool FOTGProTeeLinkClient::Start()
 	bGameStateDirty = true;
 	bShotReceivedPending = false;
 	ClearReconnect();
+	Retries = 0;
+	Connecting = MakeShared<FOTGProTeeConnect, ESPMode::ThreadSafe>();
+	Connecting->Client = this;
+	Connecting->Id = ++GNextId;
 
 	Log(FString::Printf(TEXT("Loaded %s (handles msg=%d status=%d ball=%d club=%d)"), *GApi.LoadedPath, MsgHandle, StatusHandle, BallHandle, ClubHandle));
 	Out->Update([](FOTGLMDeviceState& D) {
@@ -272,11 +282,12 @@ bool FOTGProTeeLinkClient::Start()
 	return true;
 }
 
-void FOTGProTeeLinkClient::ScheduleReconnect(double DelaySec)
+void FOTGProTeeLinkClient::ScheduleReconnect()
 {
 	FScopeLock L(&ReconnectLock);
 	if (bStopping.load()) return;
-	NextReconnectAt = FPlatformTime::Seconds() + DelaySec;
+	// 5 s, then twice as long each time, up to a minute: each try asks ProTee's server to check the game
+	NextReconnectAt = FPlatformTime::Seconds() + FMath::Min(60.0, 5.0 * (1 << FMath::Min(Retries, 4)));
 	bReconnectNeeded = true;
 }
 
@@ -287,23 +298,54 @@ void FOTGProTeeLinkClient::ClearReconnect()
 	NextReconnectAt = 0;
 }
 
+void FOTGProTeeLinkClient::Connected()
+{
+	FScopeLock L(&ReconnectLock);
+	bReconnectNeeded = false;
+	NextReconnectAt = 0;
+	Retries = 0;
+}
+
 void FOTGProTeeLinkClient::LaunchConnect(bool bReconnect)
 {
-	if (ConnectThread.joinable()) ConnectThread.join();
-	bConnectInFlight = true;
-	ConnectThread = std::thread([this, bReconnect]() {
-		if (bReconnect && !bStopping.load()) GApi.Disconnect();
-		if (!bStopping.load())
+	const TSharedRef<FOTGProTeeConnect, ESPMode::ThreadSafe> Job = Connecting.ToSharedRef();
+	{
+		FScopeLock L(&Job->Lock);
+		Job->bInFlight = true;
+	}
+	std::thread([Job, bReconnect]() { RunConnect(Job, bReconnect); }).detach();
+}
+
+void FOTGProTeeLinkClient::RunConnect(const TSharedRef<FOTGProTeeConnect, ESPMode::ThreadSafe>& Job, bool bReconnect)
+{
+	// (one at a time: a client started while a stopped one's Connect() is still going waits here for it)
+	FScopeLock Session(&GSessionLock);
+	auto Cancelled = [&Job]() { FScopeLock L(&Job->Lock); return Job->bCancelled; };
+	if (!Cancelled())
+	{
+		if (GSessionOwner != 0) GApi.Disconnect();
+		GSessionOwner = Job->Id;
 		{
-			const int32 Rc = GApi.Connect("Big Splash Golf");
-			Log(FString::Printf(TEXT("%s(\"Big Splash Golf\") -> %d"), bReconnect ? TEXT("Reconnect") : TEXT("Connect"), Rc));
-			if (Rc != 0 && !bStopping.load())
-			{
-				ScheduleReconnect(5.0);
-			}
+			FScopeLock L(&Job->Lock);
+			// (that Disconnect() can report itself as a lost connection: it's being connected right now)
+			if (!Job->bCancelled) Job->Client->ClearReconnect();
 		}
-		bConnectInFlight = false;
-	});
+		const int32 Rc = GApi.Connect("Big Splash Golf");
+		FScopeLock L(&Job->Lock);
+		if (!Job->bCancelled)
+		{
+			Job->Client->Log(FString::Printf(TEXT("%s(\"Big Splash Golf\") -> %d"), bReconnect ? TEXT("Reconnect") : TEXT("Connect"), Rc));
+			if (Rc != 0) Job->Client->ScheduleReconnect();
+			Job->bInFlight = false;
+			return;
+		}
+	}
+	// Stopped meanwhile: Stop() left the disconnecting to this thread
+	if (GSessionOwner == Job->Id)
+	{
+		GApi.Disconnect();
+		GSessionOwner = 0;
+	}
 }
 
 void FOTGProTeeLinkClient::Stop()
@@ -325,14 +367,27 @@ void FOTGProTeeLinkClient::Stop()
 		FScopeLock L(&GActiveLock);
 		if (GActiveClient == this) GActiveClient = nullptr;
 	}
-	// Wait for any in-flight background Connect() call to finish before disconnecting and destroying this object
-	if (ConnectThread.joinable()) ConnectThread.join();
-	bConnectInFlight = false;
-	if (GApi.IsReady())
+	// A Connect() still going can take as long as the network does, so it isn't waited for here: its own
+	// thread disconnects when it returns, and no longer touches this object
+	bool bInFlight = false;
 	{
-		GApi.Disconnect();
+		FScopeLock L(&Connecting->Lock);
+		Connecting->bCancelled = true;
+		Connecting->Client = nullptr;
+		bInFlight = Connecting->bInFlight;
+	}
+	if (bInFlight) Log(TEXT("Stopped while connecting"));
+	else
+	{
+		FScopeLock Session(&GSessionLock);
+		if (GSessionOwner == Connecting->Id)
+		{
+			GApi.Disconnect();
+			GSessionOwner = 0;
+		}
 		Log(TEXT("Disconnected"));
 	}
+	Connecting.Reset();
 	Out->Update([](FOTGLMDeviceState& D) {
 		D.bConnected = false;
 		D.Ready = 0;
@@ -392,13 +447,18 @@ void FOTGProTeeLinkClient::Tick(double Now)
 		SendGameData(bWantReady ? ProTee_ReadyForShot : ProTee_NotReady);
 		bGameStateDirty = false;
 	}
-	bool bDue = false;
-	if (!bConnectInFlight.load())
+	bool bDue = false, bInFlight = false;
+	{
+		FScopeLock L(&Connecting->Lock);
+		bInFlight = Connecting->bInFlight;
+	}
+	if (!bInFlight)
 	{
 		FScopeLock L(&ReconnectLock);
 		if (bReconnectNeeded && Now >= NextReconnectAt)
 		{
 			bReconnectNeeded = false;
+			Retries++;
 			bDue = true;
 		}
 	}
@@ -534,8 +594,8 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 				bScheduleReconnect = true;
 			}
 		});
-		if (bNowConnected) ClearReconnect();
-		else if (bScheduleReconnect) ScheduleReconnect(5.0);
+		if (bNowConnected) Connected();
+		else if (bScheduleReconnect) ScheduleReconnect();
 		return;
 	}
 
@@ -583,8 +643,8 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 			}
 		}
 	});
-	if (bLost) ScheduleReconnect(5.0);
-	else if (bNowConnected) ClearReconnect();
+	if (bLost) ScheduleReconnect();
+	else if (bNowConnected) Connected();
 }
 
 void FOTGProTeeLinkClient::HandleBallData(const FProTeeBallData& Raw)

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <mutex>
@@ -64,6 +65,11 @@ namespace
 	std::atomic<bool> GRunning { false };
 	std::thread GWorker;
 	std::string GLogPath;
+
+	long long NowMs()
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	}
 
 	void Record(const std::string& Line)
 	{
@@ -137,7 +143,13 @@ PROTEE_EXPORT void PROTEE_CDECL UpdateGameData(int32_t status, int32_t club, int
 
 PROTEE_EXPORT int32_t PROTEE_CDECL Connect(const char* identifier)
 {
-	Record(std::string("CONNECT ") + (identifier ? identifier : ""));
+	Record(std::string("CONNECT ") + (identifier ? identifier : "") + " @" + std::to_string(NowMs()));
+	// (PROTEE_MOCK_SLOW_MS: the first Connect() takes this long, as on a slow network; PROTEE_MOCK_FAIL: every one fails)
+	static std::atomic<bool> First { true };
+	const char* Slow = std::getenv("PROTEE_MOCK_SLOW_MS");
+	if (First.exchange(false) && Slow) std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(Slow)));
+	Record("CONNECT RETURNS @" + std::to_string(NowMs()));
+	if (std::getenv("PROTEE_MOCK_FAIL")) return -1;
 	if (GWorker.joinable()) { GRunning = false; GWorker.join(); }
 	GRunning = true;
 	GWorker = std::thread([]() {

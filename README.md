@@ -140,6 +140,13 @@ Pick yours in the game's **Launch monitor** panel.
   unofficial, unsigned program that needs another simulator program installed (its instructions
   say which). Keep that simulator closed, choose Connect on the R50 and pick it there, and run the
   connector in its muni mode (port 921).
+* **ProTee VX (experimental):** through ProTee Link, with ProTee Labs 1.12.24 or newer. Download the
+  [ProTee VX Open SDK](https://csc.protee-united.com/hc/en-us/articles/32807169914652-ProTee-VX-Open-SDK-Third-Party-Software-Integration-and-Support-Policy)
+  from ProTee, copy `ProTeeConnector.dll` into the folder the Launch monitor panel names, and choose
+  ProTee Link as the game connector in ProTee Labs. Big Splash Golf is not supported, approved or
+  certified by ProTee United, and a ProTee update can stop this working. For help, ask us, not ProTee.
+  Older versions of ProTee Labs can use the community
+  [VX Connector](https://github.com/zonkey-acoustic/vx-connector) instead.
 * **Uneekor (experimental, not yet tried with a real one):** through the community Uneekor Connector,
   sending to this PC, port 921.
 * **VTrack (experimental, one player has it working):** through [rēlā](https://docs.rela.golf). Set its

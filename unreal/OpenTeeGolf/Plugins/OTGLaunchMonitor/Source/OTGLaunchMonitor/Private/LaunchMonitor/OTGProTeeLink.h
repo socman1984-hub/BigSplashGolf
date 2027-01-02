@@ -22,7 +22,6 @@
 
 #include <atomic>
 #include <cstddef>
-#include <thread>
 
 // Exact C ABI structs matching ProTeeConnector.dll ([StructLayout(LayoutKind.Sequential)])
 struct FProTeeBallData
@@ -52,6 +51,19 @@ struct FProTeeClubData
 };
 static_assert(sizeof(FProTeeClubData) == 72 && offsetof(FProTeeClubData, ClubSpeed) == 8, "FProTeeClubData ABI mismatch");
 
+class FOTGProTeeLinkClient;
+
+// What a client shares with its background Connect(): that call can outlast the client, as Stop() doesn't
+// wait for it. Client is only used under Lock, and only while bCancelled is false.
+struct FOTGProTeeConnect
+{
+	FCriticalSection Lock;
+	FOTGProTeeLinkClient* Client = nullptr;
+	uint32 Id = 0;
+	bool bCancelled = false;
+	bool bInFlight = false;
+};
+
 class FOTGProTeeLinkClient
 {
 public:
@@ -79,8 +91,10 @@ private:
 	void HandleClubData(const FProTeeClubData& Raw);
 	void SendGameData(int32 SimStatus);
 	void LaunchConnect(bool bReconnect);
-	void ScheduleReconnect(double DelaySec);
+	static void RunConnect(const TSharedRef<FOTGProTeeConnect, ESPMode::ThreadSafe>& Job, bool bReconnect);   // (background thread)
+	void ScheduleReconnect();
 	void ClearReconnect();
+	void Connected();   // (the connection's up: nothing to retry, and the next wait is short again)
 	void Log(const FString& Line);
 
 	// Static cdecl trampolines registered with ProTeeConnector.dll
@@ -98,14 +112,14 @@ private:
 	bool bWantReady = false;
 	bool bGameStateDirty = false;
 	std::atomic<bool> bStopping { false };
-	std::atomic<bool> bConnectInFlight { false };
 	std::atomic<bool> bShotReceivedPending { false };
 
 	FCriticalSection ReconnectLock;
 	bool bReconnectNeeded = false;
 	double NextReconnectAt = 0;
+	int32 Retries = 0;   // (since it was last connected: each waits longer)
 
-	std::thread ConnectThread;
+	TSharedPtr<FOTGProTeeConnect, ESPMode::ThreadSafe> Connecting;
 
 	FString ClubCode = TEXT("DR");
 	FString HandedCode = TEXT("RH");

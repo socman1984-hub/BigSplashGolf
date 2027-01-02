@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 
 struct FOTGShot;
+struct FOTGClubData;
 
 namespace otg::practiceball
 {
@@ -31,4 +32,7 @@ namespace otg::practiceball
 	OPENTEEGOLF_API FAdjust Safe(double SpeedPct, double SpinPct);   // (kept within the limits: online, another computer's numbers)
 	OPENTEEGOLF_API FString Says(const FAdjust& A);      // ("+40% ball speed, -10% spin")
 	OPENTEEGOLF_API FOTGShot AsReal(const FOTGShot& Read, const FAdjust& A);
+	// Club data that came after the ball's, put with its shot: what wasn't measured this time leaves what the shot
+	// already had. Applied: what AsReal has already added to this shot's ball speed. False: nothing was measured
+	OPENTEEGOLF_API bool AddClub(FOTGShot& Shot, const FOTGClubData& Late, const FAdjust& Applied);
 }
