@@ -1998,7 +1998,8 @@ void FOTGCourseFarLand::UpdateForestFloor()
 	const auto* Woods = Course->MaskPixels.Find(TEXT("woods"));
 	const auto& Data = *Course->Data;
 	const bool Local = Course->Scenery.IsValid() && CVarUndergrowth.GetValueOnGameThread() != 0;
-	if (!Hills && !Local) return;
+	const bool bStraw = Data.TreeDesign.Straw.Num() > 0;
+	if (!Hills && !Local && !bStraw) return;
 	// Keep one ground sampler. The linear texture carries duff, needle
 	// cover and exposed soil in RGB. Its red channel also thins the grass.
 	const int32 N = FMath::Clamp(FMath::CeilToInt32(Course->LandCm/85.),32,3072);
@@ -2040,13 +2041,23 @@ void FOTGCourseFarLand::UpdateForestFloor()
 					Bgra[2] = FMath::Max(Bgra[2],uint8(255.*FMath::Max(Soil,Leaf)));
 				}
 		}
+	// Pine straw the player painted goes in the alpha, upside down: 255 is none.
+	TArray<uint8> Straw;
+	otg::FPicture StrawMask;
+	if (bStraw)
+	{
+		Straw = FOTGGrassStroke::Cover(Data.TreeDesign.Straw,FVector2D(Step*.005),Step*.01,N,N,1.3);
+		StrawMask.W = StrawMask.H = N;
+		StrawMask.Channels = 1;
+		StrawMask.Pixels.SetNumZeroed(N*N);
+	}
 	for (int32 I=0; I<N*N; ++I)
 	{
 		uint8* Bgra = &Floor.Pixels[4*I];
 		Bgra[3] = 255;
 		const int32 X = I%N, Y = I/N;
 		const uint8 Hill = At(Hills,X,Y), Stand = At(Woods,X,Y);
-		if (!Hill && !Stand && !Bgra[2]) continue;
+		if (!Hill && !Stand && !Bgra[2] && !(bStraw && Straw[I])) continue;
 		const double East = (X+.5)*Step*.01, South = (Y+.5)*Step*.01;
 		const auto Lie = otg::Surface(Data.SurfaceCodeAt(Data.HeightX0+East,Data.HeightZ1-South));
 		if (Lie==otg::Surface::None || Lie==otg::Surface::Oob)
@@ -2055,9 +2066,19 @@ void FOTGCourseFarLand::UpdateForestFloor()
 			Bgra[2] = FMath::Max(Bgra[2],uint8(Stand*.44));
 		else if (Lie==otg::Surface::Rough)
 			Bgra[2] = uint8(Bgra[2]*.44 + Bgra[0]*.49);
-		else Bgra[0] = Bgra[1] = Bgra[2] = 0;
+		else { Bgra[0] = Bgra[1] = Bgra[2] = 0; if (bStraw) Straw[I] = 0; }
 		Shade.Pixels[I] = Bgra[2];
+		if (bStraw && Straw[I]) { Bgra[3] = 255-Straw[I]; StrawMask.Pixels[I] = Straw[I]; }
 	}
+	if (bStraw)
+	{
+		if (Course->Turf.Grass.IsValid()) Course->Turf.Grass->SetMask(TEXT("PineStraw"),StrawMask);
+		int32 Cells = 0;
+		for (uint8 V : StrawMask.Pixels) Cells += V > 127;
+		UE_LOG(LogOTGRuntimeCourse,Display,TEXT("Pine straw: %d strokes, %.0f m2"),Data.TreeDesign.Straw.Num(),Cells*Step*Step*1e-4);
+		Course->MaskPixels.Add(TEXT("PineStraw"),MoveTemp(StrawMask));   // (for the grass, grown after this)
+	}
+	Course->GroundMat->SetScalarParameterValue(TEXT("PineStraw"),bStraw ? 1.f : 0.f);
 	if (Course->Turf.Grass.IsValid()) Course->Turf.Grass->SetMask(TEXT("TreeShade"), Shade);
 	Course->MaskPixels.Add(TEXT("TreeShade"),MoveTemp(Shade));
 	if (UTexture2D* Map = otg::MakeTexture(Floor, otg::ETexKind::Data, Course))

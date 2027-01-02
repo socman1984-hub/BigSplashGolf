@@ -275,6 +275,23 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 	if (J->TryGetArrayField(TEXT("beds"), List))
 		for (const TSharedPtr<FJsonValue>& V : *List)
 			if (FOTGBed B; V.IsValid() && V->Type == EJson::Object && FOTGBed::Read(V->AsObject(), B)) D.Beds.Add(MoveTemp(B));
+	if (J->TryGetArrayField(TEXT("straw"), List))
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			const TSharedPtr<FJsonObject> O = V.IsValid() && V->Type == EJson::Object ? V->AsObject() : nullptr;
+			const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+			FOTGGrassStroke S;
+			if (!O.IsValid() || !O->TryGetNumberField(TEXT("r"), S.R) || !(S.R > 0) || S.R > 100 || !O->TryGetArrayField(TEXT("pts"), Pts)) continue;
+			for (const TSharedPtr<FJsonValue>& P : *Pts)
+			{
+				const TArray<TSharedPtr<FJsonValue>>* XZ = nullptr;
+				if (!P.IsValid() || !P->TryGetArray(XZ) || XZ->Num() < 2) continue;
+				const FVector2D Q((*XZ)[0]->AsNumber(), (*XZ)[1]->AsNumber());
+				if (FMath::IsFinite(Q.X) && FMath::IsFinite(Q.Y)) S.Pts.Add(Q);
+			}
+			O->TryGetBoolField(TEXT("clear"), S.bErase);
+			if (S.Pts.Num()) D.Straw.Add(MoveTemp(S));
+		}
 	if (J->TryGetArrayField(TEXT("forests"), List))
 		for (const TSharedPtr<FJsonValue>& V : *List)
 		{
@@ -326,6 +343,7 @@ bool FOTGBed::Read(const TSharedPtr<FJsonObject>& O, FOTGBed& Out)
 		P.Colour = A->Num() > 3 ? FMath::Clamp(int32((*A)[3]->AsNumber()), 0, Out.Colours.Num() - 1) : 0;
 		Out.Plants.Add(P);
 	}
+	O->TryGetBoolField(TEXT("mine"), Out.bMine);
 	return Out.Plants.Num() > 0;
 }
 
@@ -339,7 +357,50 @@ TSharedRef<FJsonObject> FOTGBed::ToJson() const
 		Pts.Add(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueNumber>(P.X), MakeShared<FJsonValueNumber>(P.Z), MakeShared<FJsonValueNumber>(P.Size), MakeShared<FJsonValueNumber>(P.Colour) }));
 	O->SetArrayField(TEXT("colors"), Cols);
 	O->SetArrayField(TEXT("pts"), Pts);
+	if (bMine) O->SetBoolField(TEXT("mine"), true);
 	return O;
+}
+
+double FOTGGrassStroke::DistTo(const FVector2D& P) const
+{
+	double Best = MAX_dbl;
+	for (int32 k = 0; k < Pts.Num(); k++) Best = FMath::Min(Best, k + 1 < Pts.Num() || Pts.Num() == 1
+		? FVector2D::Distance(P, FMath::ClosestPointOnSegment2D(P, Pts[k], Pts[FMath::Min(k + 1, Pts.Num() - 1)])) : MAX_dbl);
+	return Best;
+}
+
+bool FOTGGrassStroke::Covers(const TArray<FOTGGrassStroke>& Strokes, const FVector2D& P)
+{
+	// (the last one over it has the say)
+	for (int32 i = Strokes.Num() - 1; i >= 0; i--) if (Strokes[i].DistTo(P) <= Strokes[i].R) return !Strokes[i].bErase;
+	return false;
+}
+
+TArray<uint8> FOTGGrassStroke::Cover(const TArray<FOTGGrassStroke>& Strokes, const FVector2D& First, double Step, int32 W, int32 H, double Soft)
+{
+	TArray<uint8> Out;
+	Out.SetNumZeroed(W * H);
+	if (Step <= 0) return Out;
+	for (const FOTGGrassStroke& S : Strokes)
+		for (int32 k = 0; k < S.Pts.Num(); k++)
+		{
+			if (k + 1 == S.Pts.Num() && k > 0) break;
+			const FVector2D A = S.Pts[k], B = S.Pts[FMath::Min(k + 1, S.Pts.Num() - 1)];
+			const double Reach = S.R + Soft * 0.5;
+			const int32 I0 = FMath::Max(0, FMath::CeilToInt32((FMath::Min(A.X, B.X) - Reach - First.X) / Step)), I1 = FMath::Min(W - 1, FMath::FloorToInt32((FMath::Max(A.X, B.X) + Reach - First.X) / Step));
+			const int32 J0 = FMath::Max(0, FMath::CeilToInt32((FMath::Min(A.Y, B.Y) - Reach - First.Y) / Step)), J1 = FMath::Min(H - 1, FMath::FloorToInt32((FMath::Max(A.Y, B.Y) + Reach - First.Y) / Step));
+			for (int32 j = J0; j <= J1; j++)
+				for (int32 i = I0; i <= I1; i++)
+				{
+					const FVector2D Q = First + FVector2D(i, j) * Step;
+					const double D = FVector2D::Distance(Q, FMath::ClosestPointOnSegment2D(Q, A, B));
+					const double In = Soft > 0 ? FMath::Clamp(0.5 + (S.R - D) / Soft, 0.0, 1.0) : D <= S.R ? 1.0 : 0.0;
+					const uint8 V = uint8(FMath::RoundToInt(In * 255));
+					uint8& C = Out[j * W + i];
+					C = S.bErase ? FMath::Min<uint8>(C, 255 - V) : FMath::Max(C, V);
+				}
+		}
+	return Out;
 }
 
 bool FOTGTreeDesign::Save(const FString& Dir) const
@@ -429,6 +490,22 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 		for (const FOTGBed& B : Beds) List.Add(MakeShared<FJsonValueObject>(B.ToJson()));
 		J->SetArrayField(TEXT("beds"), List);
 	}
+	if (Straw.Num())
+	{
+		TArray<TSharedPtr<FJsonValue>> List;
+		for (const FOTGGrassStroke& S : Straw)
+		{
+			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+			TArray<TSharedPtr<FJsonValue>> Pts;
+			for (const FVector2D& P : S.Pts)
+				Pts.Add(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueNumber>(FMath::RoundToDouble(P.X * 100) / 100), MakeShared<FJsonValueNumber>(FMath::RoundToDouble(P.Y * 100) / 100) }));
+			O->SetArrayField(TEXT("pts"), Pts);
+			O->SetNumberField(TEXT("r"), S.R);
+			if (S.bErase) O->SetBoolField(TEXT("clear"), true);
+			List.Add(MakeShared<FJsonValueObject>(O));
+		}
+		J->SetArrayField(TEXT("straw"), List);
+	}
 	if (Forests.Num())
 	{
 		TArray<TSharedPtr<FJsonValue>> List;
@@ -456,7 +533,7 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 bool FOTGTreeDesign::IsDefault() const
 {
 	if (AllSize != 1.f || AllDensity != 1.f || !bRocks || RockSize != 1.f || RockDensity != 1.f || !RockModel.IsEmpty() || Trees.Num() || Rocks.Num() || Forests.Num()) return false;
-	if (!bBushes || BushSize != 1.f || BushDensity != 1.f || !BushModel.IsEmpty() || Bushes.Num() || Beds.Num()) return false;
+	if (!bBushes || BushSize != 1.f || BushDensity != 1.f || !BushModel.IsEmpty() || Bushes.Num() || Beds.Num() || Straw.Num()) return false;
 	for (const auto& KV : Species) if (KV.Value.Model != TEXT("auto") || KV.Value.Size != 1.f || KV.Value.Density != 1.f) return false;
 	return true;
 }
@@ -608,7 +685,13 @@ bool FOTGBedsTest::RunTest(const FString&)
 	B.Plant = TEXT("flowers");
 	B.Colours = { FColor(200, 50, 110), FColor(244, 244, 240) };
 	B.Plants.Add({ 1.5, 2.5, 0.5f, 1 });
+	B.bMine = true;
 	D.Beds.Add(B);
+	FOTGGrassStroke St;
+	St.Pts = { FVector2D(5, 10), FVector2D(25, 10) }; St.R = 3;
+	D.Straw.Add(St);
+	St.Pts = { FVector2D(15, 10) }; St.R = 1; St.bErase = true;
+	D.Straw.Add(St);
 	TestFalse(TEXT("planting is a design"), D.IsDefault());
 	TestTrue(TEXT("saved"), D.Save(Dir));
 	const FOTGTreeDesign R = FOTGTreeDesign::Load(Dir);
@@ -616,6 +699,16 @@ bool FOTGBedsTest::RunTest(const FString&)
 	TestEqual(TEXT("lift"), R.Rocks[0].Lift, 0.45f); TestEqual(TEXT("face"), R.Rocks[0].Face, 276.f);
 	TestTrue(TEXT("a stone on the ground stays there"), R.Rocks[1].Lift < 0);
 	TestTrue(TEXT("colours"), R.Beds[0].Colours == B.Colours);
+	TestTrue(TEXT("planted by hand"), R.Beds[0].bMine);
+	// pine straw: painted, and a hole rubbed in the middle of it
+	if (!TestEqual(TEXT("straw"), R.Straw.Num(), 2)) return false;
+	TestTrue(TEXT("straw on the stroke"), FOTGGrassStroke::Covers(R.Straw, FVector2D(8, 12)));
+	TestFalse(TEXT("none where it's rubbed out"), FOTGGrassStroke::Covers(R.Straw, FVector2D(15, 10.5)));
+	TestFalse(TEXT("none beside it"), FOTGGrassStroke::Covers(R.Straw, FVector2D(8, 14)));
+	const TArray<uint8> Grid = FOTGGrassStroke::Cover(R.Straw, FVector2D(0.5, 0.5), 1, 30, 20, 0);
+	int32 Differ = 0;
+	for (int32 j = 0; j < 20; j++) for (int32 i = 0; i < 30; i++) Differ += (Grid[j * 30 + i] == 255) != FOTGGrassStroke::Covers(R.Straw, FVector2D(i + 0.5, j + 0.5));
+	TestEqual(TEXT("the grid as the strokes"), Differ, 0);
 	TestEqual(TEXT("which colour"), R.Beds[0].Plants[0].Colour, 1); TestEqual(TEXT("size"), R.Beds[0].Plants[0].Size, 0.5f);
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	return true;

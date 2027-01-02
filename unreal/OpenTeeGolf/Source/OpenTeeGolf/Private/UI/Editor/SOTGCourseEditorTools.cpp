@@ -38,13 +38,13 @@ using namespace otg::ui;
 
 SOTGCourseEditor::FSnap SOTGCourseEditor::Snap() const
 {
-	return FSnap{ Src.Holes, Src.Shapes, Src.UserTrees, Src.RemovedTrees, Src.TallGrass, Src.BuildingTypes, Src.RemovedRoads, Src.Name, Src.Location, Src.Stimp,
+	return FSnap{ Src.Holes, Src.Shapes, Src.UserTrees, Src.RemovedTrees, Src.TallGrass, Src.Straw, Src.Beds, Src.BuildingTypes, Src.RemovedRoads, Src.Name, Src.Location, Src.Stimp,
 		Src.bPhotoFairway, Src.bPhotoGreen, Src.bPhotoRough, Src.PhotoShift, Src.MowFairway, Src.MowGreen, Src.RoughScale, Src.NativeScale, Src.TreesOff, Src.PlantsOff, Src.PlantsExtra, Src.PlantAmount, Struct };
 }
 
 void SOTGCourseEditor::Restore(const FSnap& S)
 {
-	Src.Holes = S.Holes; Src.Shapes = S.Shapes; Src.UserTrees = S.UserTrees; Src.RemovedTrees = S.RemovedTrees; Src.TallGrass = S.TallGrass; Src.BuildingTypes = S.BuildingTypes; Src.RemovedRoads = S.RemovedRoads;
+	Src.Holes = S.Holes; Src.Shapes = S.Shapes; Src.UserTrees = S.UserTrees; Src.RemovedTrees = S.RemovedTrees; Src.TallGrass = S.TallGrass; Src.Straw = S.Straw; Src.Beds = S.Beds; Src.BuildingTypes = S.BuildingTypes; Src.RemovedRoads = S.RemovedRoads;
 	Src.Name = S.Name; Src.Location = S.Location; Src.Stimp = S.Stimp; Src.bPhotoFairway = S.bPF; Src.bPhotoGreen = S.bPG; Src.bPhotoRough = S.bPR; Src.PhotoShift = S.PhotoShift;
 	Src.MowFairway = S.MowF; Src.MowGreen = S.MowG; Src.RoughScale = S.RS; Src.NativeScale = S.NS; Src.TreesOff = S.TreesOff; Src.PlantsOff = S.PlantsOff; Src.PlantsExtra = S.PlantsExtra; Src.PlantAmount = S.PlantAmount;
 	Struct = S.Struct;
@@ -104,8 +104,77 @@ void SOTGCourseEditor::SetMode(EMode M, const FString& Kind, const FString& Key)
 	else if (M == EMode::PutBuilding || (M == EMode::Draw && Kind.StartsWith(TEXT("my:")))) Tab = 7;
 	else if (M == EMode::Draw) Tab = Kind == TEXT("trees") ? 2 : 1;
 	else if (M == EMode::AddTree || M == EMode::Cut) Tab = 2;
-	else if (M == EMode::Paint || M == EMode::Erase || M == EMode::Patch) Tab = 3;
+	else if (M == EMode::Paint || M == EMode::Erase || M == EMode::Patch || M == EMode::Straw || M == EMode::StrawErase) Tab = 3;
+	else if (M == EMode::Plant || M == EMode::Unplant) { Tab = 6; Status.Reset(); }
 	else if (M == EMode::Forest || M == EMode::Join) Tab = 2;
+	Changed();
+}
+
+// ------------------------------------------------------------------ plants and pine straw
+
+TArray<FColor> SOTGCourseEditor::PlantColours() const
+{
+	// (the game darkens them a little where they stand: FOTGCourseTrees::BuildBeds)
+	const FColor White(247, 244, 240), Pink(238, 142, 178);
+	if (PlantColour == TEXT("white")) return { White };
+	if (PlantColour == TEXT("pink")) return { Pink };
+	if (PlantColour == TEXT("deeppink")) return { FColor(216, 62, 122) };
+	if (PlantColour == TEXT("red")) return { FColor(200, 40, 44) };
+	if (PlantColour == TEXT("purple")) return { FColor(140, 84, 176) };
+	if (PlantColour == TEXT("yellow")) return { FColor(240, 200, 60) };
+	if (PlantColour == TEXT("green")) return { FColor(61, 90, 40) };
+	if (PlantColour == TEXT("straw")) return { FColor(140, 154, 86) };
+	return { White, Pink };
+}
+
+void SOTGCourseEditor::PlantAt(const FVector2D& P)
+{
+	if (Mode == EMode::Unplant) { Src.Unplant(P, PlantR); return; }
+	const int32 N = Src.Plant(PlantKind, PlantColours(), P, bPlantBrush ? PlantR : 0, PlantSize);
+	if (N) Status.Reset();
+	else if (Src.PlantCount() >= FOTGCourseSource::MaxPlants) Status = FString::Printf(TEXT("That's all the plants a course can have (%d)"), FOTGCourseSource::MaxPlants);
+	else if (!bPlantBrush) Status = Src.CanPlant(P) ? TEXT("Too close to the plant beside it") : TEXT("Not on mown grass, sand, water or a path");
+}
+
+void SOTGCourseEditor::PlantDone()
+{
+	if (!UndoStack.Num()) return;
+	int32 Was = 0;
+	for (const FOTGBed& B : UndoStack.Last().Beds) Was += B.Plants.Num();
+	if (Was != Src.PlantCount()) return;
+	UndoStack.Pop();
+	bDirty = ChangeList().Num() > 0;
+}
+
+void SOTGCourseEditor::StrawUnderPines()
+{
+	static const TSet<FString> Pines = { TEXT("pine"), TEXT("loblolly"), TEXT("ponderosa") };
+	struct FPine { FVector2D P; double R; };
+	TArray<FPine> At;
+	for (const FFound& F : Found) if (Pines.Contains(F.Kind) && F.Design != 1 && F.Design != 2 && !Src.TreesOff.Contains(F.Kind)) At.Add({ F.P, FMath::Clamp(F.R * 1.25, 2.0, 9.0) });
+	for (const FOTGSourceTree& T : Src.UserTrees) if (Pines.Contains(T.Kind)) At.Add({ T.P, T.Size == TEXT("large") ? 6.0 : T.Size == TEXT("small") ? 2.5 : 4.0 });
+	if (!At.Num()) { Status = Found.Num() ? TEXT("There are no pines on this course") : TEXT("The game's trees aren't known until the course is in the game: Save first"); Changed(); return; }
+	// (the widest first, and one already standing in straw left alone: in a stand, far fewer spots than trees.
+	// Looked up by 16 m squares: a wooded course has tens of thousands)
+	At.Sort([](const FPine& A, const FPine& B) { return A.R > B.R; });
+	constexpr double Sq = 16;
+	TMap<FIntPoint, TArray<FPine>> By;
+	const TArray<FOTGGrassStroke> Was = Src.Straw;
+	TArray<FOTGGrassStroke> New;
+	for (const FPine& T : At)
+	{
+		if (Was.Num() + New.Num() >= 30000) break;   // (lib/groundcover.js, server.js)
+		const FIntPoint C(FMath::FloorToInt32(T.P.X / Sq), FMath::FloorToInt32(T.P.Y / Sq));
+		bool bIn = false;
+		for (int32 j = -1; j <= 1 && !bIn; j++) for (int32 i = -1; i <= 1 && !bIn; i++)
+			if (const TArray<FPine>* L = By.Find(C + FIntPoint(i, j))) bIn = L->ContainsByPredicate([&](const FPine& O) { return FVector2D::Distance(O.P, T.P) + T.R * 0.6 < O.R; });
+		if (bIn || FOTGGrassStroke::Covers(Was, T.P)) continue;
+		By.FindOrAdd(C).Add(T);
+		FOTGGrassStroke& S = New.AddDefaulted_GetRef();
+		S.Pts = { T.P }; S.R = FMath::RoundToDouble(T.R * 10) / 10;
+	}
+	if (New.Num()) { Change(); Src.Straw.Append(New); }
+	Status = New.Num() ? FString::Printf(TEXT("Pine straw put under the course's %d pines"), At.Num()) : FString(TEXT("The pines all have pine straw under them already"));
 	Changed();
 }
 

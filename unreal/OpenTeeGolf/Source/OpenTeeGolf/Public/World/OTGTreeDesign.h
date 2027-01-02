@@ -66,8 +66,21 @@ struct FOTGBushEdit
 	static constexpr float SizeLo = 0.3f, SizeHi = 2.5f;
 };
 
-// Planting the player's AI assistant set as part of a landscaped feature (the course editor's Save copies
-// it from the course's source: lib/coursemcp.js setPlants): one kind of plant, each where it stands
+// A stroke of the course editor's brushes (the tall grass, the pine straw): painted, or rubbed out
+struct OPENTEEGOLF_API FOTGGrassStroke
+{
+	TArray<FVector2D> Pts;
+	double R = 4;                                 // brush radius, m
+	bool bErase = false;
+	double DistTo(const FVector2D& P) const;      // (from the line it was drawn along)
+	// What strokes cover, one after another, on a grid of W x H cells Step apart whose first one's middle
+	// is First: 0 to 255, over an edge Soft wide (0: in or out)
+	static TArray<uint8> Cover(const TArray<FOTGGrassStroke>& Strokes, const FVector2D& First, double Step, int32 W, int32 H, double Soft);
+	static bool Covers(const TArray<FOTGGrassStroke>& Strokes, const FVector2D& P);
+};
+
+// Planting: the player's own, or their AI assistant's as part of a landscaped feature (the course editor's
+// Save copies it from the course's source: lib/coursemcp.js setPlants): one kind of plant, each where it stands
 // (the level's metres), its size across and which of the colours it is
 struct FOTGBed
 {
@@ -75,6 +88,7 @@ struct FOTGBed
 	FString Plant;                  // flowers spikes grass shrub blossom (Mesh)
 	TArray<FColor> Colours;
 	TArray<FPlant> Plants;
+	bool bMine = false;             // (planted by hand in the course editor: it adds to these, never to the assistant's)
 	static constexpr float SizeLo = 0.2f, SizeHi = 3.f;
 	static FString Mesh(const FString& Plant);   // (its model: FOTGScenery::Furniture's name; empty: no such plant)
 	static bool Read(const TSharedPtr<class FJsonObject>& O, FOTGBed& Out);   // ({ plant, colors, pts: [[x, z, size, colour]] })
@@ -136,7 +150,8 @@ struct OPENTEEGOLF_API FOTGTreeDesign
 	float BushSize = 1.f, BushDensity = 1.f;
 	FString BushModel;                                         // (their look: BushModels; empty: the game's mix)
 	TArray<FOTGBushEdit> Bushes;
-	TArray<FOTGBed> Beds;                                      // (the assistant's planting)
+	TArray<FOTGBed> Beds;                                      // (the planting, the player's and the assistant's)
+	TArray<FOTGGrassStroke> Straw;                             // (pine straw on the ground: the level's metres, Z south)
 	TArray<FOTGForest> Forests;                                // (the course editor's: OTGCourseData ForEachDesignedTree)
 	const FOTGForest* ForestAt(double X, double Z) const;      // (the last drawn that holds it)
 

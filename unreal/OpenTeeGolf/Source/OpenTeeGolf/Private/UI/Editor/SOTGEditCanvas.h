@@ -38,7 +38,7 @@ private:
 	SOTGCourseEditor* Ed = nullptr;
 	mutable FVector2D Size = FVector2D(800, 600);
 	FVector2D Hover = FVector2D(-1, -1);
-	enum class EDrag : uint8 { None, Pan, Handle, Vertex, Move, Tree, Box, Cut, Brush, Scribble, Placed, PlacedPt, PlacedTurn };
+	enum class EDrag : uint8 { None, Pan, Handle, Vertex, Move, Tree, Box, Cut, Brush, Plants, Scribble, Placed, PlacedPt, PlacedTurn };
 	EDrag Drag = EDrag::None;
 	FVector2D DragFrom, DragLast, PanFrom;
 	bool bMoved = false;

@@ -58,13 +58,22 @@ public:
 	FString SelPlaced;
 	void PutBuilding(const FVector2D& P);   // (EMode::PutBuilding, ModeKey its type)
 	float StructYaw = 0;                    // (the way the next one's turned)
-	enum class EMode : uint8 { None, Draw, Place, AddTree, Cut, Paint, Erase, Forest, Patch, Join, Find, PutBuilding };
+	enum class EMode : uint8 { None, Draw, Place, AddTree, Cut, Paint, Erase, Forest, Patch, Join, Find, PutBuilding, Plant, Unplant, Straw, StrawErase };
 	EMode Mode = EMode::None;
 	FString ModeKind, ModeKey;             // (Draw: the shape's kind; Place: tee/aim/green/pin and which)
 	TArray<FVector2D> DrawPts;
 	// the tools' settings
 	FString TreeSize = TEXT("medium"), TreeKind = TEXT("auto"), AreaDensity = TEXT("medium"), AreaKind = TEXT("auto");
 	double AreaHMin = 10, AreaHMax = 18, CutR = 6, BrushR = 4;
+	// (the Plants tab's tools: what's planted, its colour (PlantColours), its size across, and the brush)
+	FString PlantKind = TEXT("blossom"), PlantColour = TEXT("whitepink");
+	float PlantSize = 1.2f;
+	double PlantR = 2;
+	bool bPlantBrush = false;              // (one plant a click, or the brush's circle filled)
+	TArray<FColor> PlantColours() const;
+	void PlantAt(const FVector2D& P);      // (the click or the drag at P: planted, or taken out - by the mode)
+	void PlantDone();                      // (let go: a click that planted nothing isn't an undo step)
+	void StrawUnderPines();                // (a spot of pine straw under each pine that has none)
 	bool bShowPhoto = true, bShowTrees = true, bShowGrass = true, bShowBuildings = true, bShowRoads = true, bColourSpecies = false;
 	// Photo only: nothing drawn over the photo (or the shading) - the shapes, holes, trees, grass,
 	// buildings all hidden - to see what's under them; H or the top bar's tick box goes between the two
@@ -379,6 +388,8 @@ private:
 	TSharedRef<SWidget> TreePanel();
 	TSharedRef<SWidget> PlantPanel();
 	TSharedRef<SWidget> GrassPanel();
+	TSharedRef<SWidget> StrawPanel();
+	TSharedRef<SWidget> PlantToolPanel();
 	TSharedRef<SWidget> BuildingPanel();
 	TSharedRef<SWidget> StructurePanel();
 	TSharedRef<SWidget> PlacedPanel();
@@ -389,6 +400,7 @@ private:
 	TMap<FString, FVector2f> StructSize;
 	bool bStructSlide = false;
 	bool bStructTested = false;
+	bool bPlantTested = false;
 	TSharedRef<SWidget> ForestPanel();
 	TSharedRef<SWidget> BiomePanel();
 	void AutoPins(FOTGSourceHole& H);
@@ -398,7 +410,7 @@ private:
 	struct FSnap
 	{
 		TArray<FOTGSourceHole> Holes; TArray<FOTGSourceShape> Shapes; TArray<FOTGSourceTree> UserTrees; TArray<FVector2D> RemovedTrees;
-		TArray<FOTGGrassStroke> TallGrass; TMap<FString, FString> BuildingTypes; TSet<FString> RemovedRoads;
+		TArray<FOTGGrassStroke> TallGrass, Straw; TArray<FOTGBed> Beds; TMap<FString, FString> BuildingTypes; TSet<FString> RemovedRoads;
 		FString Name, Location; double Stimp; bool bPF, bPG, bPR; FVector2D PhotoShift; FString MowF, MowG; float RS, NS; TSet<FString> TreesOff, PlantsOff, PlantsExtra; float PlantAmount;
 		FOTGStructures Struct;
 	};

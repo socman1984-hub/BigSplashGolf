@@ -208,6 +208,13 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 	SurfacesBase = Surfaces;
 	RoughEdits = FOTGRoughEdits::Load(Dir, *this);
 	for (const auto& P : RoughEdits.Cells) if (Surfaces.IsValidIndex(P.Key)) Surfaces[P.Key] = P.Value;
+	// pine straw (TreeDesign.Straw): nothing tall grows in it, so what was deep rough or tall grass plays as rough
+	if (TreeDesign.Straw.Num() && SurfaceRes > 0 && Surfaces.Num() == SurfaceW * SurfaceH)
+	{
+		const TArray<uint8> In = FOTGGrassStroke::Cover(TreeDesign.Straw, FVector2D(SurfaceMinX - HeightX0, HeightZ1 - SurfaceMaxZ) + FVector2D(SurfaceRes / 2), SurfaceRes, SurfaceW, SurfaceH, 0);
+		for (int32 k = 0; k < In.Num(); k++)
+			if (In[k] && otg::rough::IsDeep(Surfaces[k])) { Surfaces[k] = SurfacesBase[k] = uint8(otg::Surface::Rough); RoughEdits.Cells.Remove(k); }
+	}
 	RoughEditsSaved = RoughEdits;
 	StandBridges();
 	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %s, %d holes, %d trees, heights %d^2, surfaces %dx%d, %d ground samples shaped, %d surface cells painted"), *CourseName, Holes.Num(), Trees.Num(), HeightSamples, SurfaceW, SurfaceH, GroundEdits.Units.Num(), RoughEdits.Cells.Num());

@@ -475,7 +475,7 @@ int32 SOTGCourseEditor::PutRocksInGame()
 	// (as the game's folder has it now: an assistant may have changed trees in it since it was read here)
 	Design = FOTGTreeDesign::Load(GameDir);
 	const int32 Was = Design.Rocks.FilterByPredicate([](const FOTGRockEdit& E) { return E.bSource; }).Num();
-	if (!Was && !Src.Rocks.Num() && !Design.Beds.Num() && !Src.Beds.Num()) return 0;
+	if (!Was && !Src.Rocks.Num() && !Design.Beds.Num() && !Src.Beds.Num() && !Design.Straw.Num() && !Src.Straw.Num()) return 0;
 	Design.Rocks.RemoveAll([](const FOTGRockEdit& E) { return E.bSource; });
 	for (const FOTGCourseSource::FRock& R : Src.Rocks)
 	{
@@ -486,11 +486,13 @@ int32 SOTGCourseEditor::PutRocksInGame()
 		E.Model = FOTGTreeDesign::RockModels().Contains(R.Look) ? R.Look : FString();
 		E.Lift = R.Lift; E.Face = R.Face;
 	}
-	// (and its planting)
+	// (and the planting, the assistant's and the player's own, and the pine straw)
+	Design.Straw = Src.Straw;
+	for (FOTGGrassStroke& S : Design.Straw) for (FVector2D& P : S.Pts) P = FVector2D(P.X - LevelX0, LevelZ1 - P.Y);
 	Design.Beds = Src.Beds;
 	for (FOTGBed& B : Design.Beds) for (FOTGBed::FPlant& P : B.Plants) { P.X -= LevelX0; P.Z = LevelZ1 - P.Z; }
 	if (!Design.Save(GameDir)) { UE_LOG(LogTemp, Warning, TEXT("Couldn't save the assistant's rocks for the game")); return 0; }
-	UE_LOG(LogTemp, Display, TEXT("Course editor: %d rocks your assistant laid put in the game (was %d), and %d beds it planted"), Src.Rocks.Num(), Was, Src.Beds.Num());
+	UE_LOG(LogTemp, Display, TEXT("Course editor: %d rocks your assistant laid put in the game (was %d), %d plants and %d strokes of pine straw"), Src.Rocks.Num(), Was, Src.PlantCount(), Src.Straw.Num());
 	return Src.Rocks.Num();
 }
 
