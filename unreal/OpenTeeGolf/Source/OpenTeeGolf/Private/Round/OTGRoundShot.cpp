@@ -316,21 +316,25 @@ void AOTGRound::OnShotUpdate(const FOTGShot& Read)
 void AOTGRound::OnClubData(const FOTGClubDataUpdate& Update)
 {
 	if (!Update.Club.bValid) return;
-	auto ApplyClub = [](FOTGShot& Target, const FOTGClubData& In) {
+	// (PendingShot still holds raw ball speed and will run practiceball::AsReal when played;
+	// LastShot already holds the adjusted speed, so recompute smash from it or scale an already-supplied smash)
+	auto ApplyClub = [](FOTGShot& Target, const FOTGClubData& In, const otg::practiceball::FAdjust* AppliedBall) {
 		FOTGClubData C = In;
-		if (!FMath::IsFinite(C.SmashFactor) && FMath::IsFinite(C.SpeedMph) && C.SpeedMph > 1.0 && Target.SpeedMph > 0)
+		if (FMath::IsFinite(C.SpeedMph) && C.SpeedMph > 1.0 && Target.SpeedMph > 0)
 			C.SmashFactor = Target.SpeedMph / C.SpeedMph;
+		else if (AppliedBall && AppliedBall->Any() && FMath::IsFinite(C.SmashFactor))
+			C.SmashFactor *= 1.0 + AppliedBall->SpeedPct / 100.0;
 		Target.Club = C;
 	};
 	if (PendingShot && Update.ShotNumber >= 0 && PendingShot->ShotNumber == Update.ShotNumber)
 	{
-		ApplyClub(*PendingShot, Update.Club);
+		ApplyClub(*PendingShot, Update.Club, nullptr);
 		return;
 	}
 	if (!bHasRes) return;
 	const bool bMatch = Update.ShotNumber >= 0 ? (LastShot.ShotNumber == Update.ShotNumber) : !LastShot.Club.bValid;
 	if (!bMatch) return;
-	ApplyClub(LastShot, Update.Club);
+	ApplyClub(LastShot, Update.Club, &LastBall);
 	HudView.ShowShotData();
 	// If FinishShot already ran (e.g. a quick chip or putt), patch the recorded replay and history too
 	if (Phase != EPhase::Flying)

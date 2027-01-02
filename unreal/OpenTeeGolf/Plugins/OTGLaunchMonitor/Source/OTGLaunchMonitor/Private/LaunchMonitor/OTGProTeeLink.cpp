@@ -251,11 +251,12 @@ bool FOTGProTeeLinkClient::Start()
 	BallHandle = GApi.RegisterBallDataCallback(&FOTGProTeeLinkClient::StaticBallData);
 	ClubHandle = GApi.RegisterClubDataCallback(&FOTGProTeeLinkClient::StaticClubData);
 
+	bStopping = false;
 	bActive = true;
 	bConnected = false;
 	bGameStateDirty = true;
 	bShotReceivedPending = false;
-	bReconnectNeeded = false;
+	ClearReconnect();
 
 	Log(FString::Printf(TEXT("Loaded %s (handles msg=%d status=%d ball=%d club=%d)"), *GApi.LoadedPath, MsgHandle, StatusHandle, BallHandle, ClubHandle));
 	Out->Update([](FOTGLMDeviceState& D) {
@@ -267,21 +268,51 @@ bool FOTGProTeeLinkClient::Start()
 		D.Device = TEXT("ProTee VX");
 	});
 
-	const int32 Rc = GApi.Connect("Big Splash Golf");
-	Log(FString::Printf(TEXT("Connect(\"Big Splash Golf\") -> %d"), Rc));
-	if (Rc != 0)
-	{
-		bReconnectNeeded = true;
-		NextReconnectAt = FPlatformTime::Seconds() + 5.0;
-	}
+	LaunchConnect(false);
 	return true;
+}
+
+void FOTGProTeeLinkClient::ScheduleReconnect(double DelaySec)
+{
+	FScopeLock L(&ReconnectLock);
+	if (bStopping.load()) return;
+	NextReconnectAt = FPlatformTime::Seconds() + DelaySec;
+	bReconnectNeeded = true;
+}
+
+void FOTGProTeeLinkClient::ClearReconnect()
+{
+	FScopeLock L(&ReconnectLock);
+	bReconnectNeeded = false;
+	NextReconnectAt = 0;
+}
+
+void FOTGProTeeLinkClient::LaunchConnect(bool bReconnect)
+{
+	if (ConnectThread.joinable()) ConnectThread.join();
+	bConnectInFlight = true;
+	ConnectThread = std::thread([this, bReconnect]() {
+		if (bReconnect && !bStopping.load()) GApi.Disconnect();
+		if (!bStopping.load())
+		{
+			const int32 Rc = GApi.Connect("Big Splash Golf");
+			Log(FString::Printf(TEXT("%s(\"Big Splash Golf\") -> %d"), bReconnect ? TEXT("Reconnect") : TEXT("Connect"), Rc));
+			if (Rc != 0 && !bStopping.load())
+			{
+				ScheduleReconnect(5.0);
+			}
+		}
+		bConnectInFlight = false;
+	});
 }
 
 void FOTGProTeeLinkClient::Stop()
 {
 	if (!bActive) return;
+	bStopping = true;
 	bActive = false;
 	bConnected = false;
+	ClearReconnect();
 
 	if (GApi.IsReady())
 	{
@@ -294,6 +325,9 @@ void FOTGProTeeLinkClient::Stop()
 		FScopeLock L(&GActiveLock);
 		if (GActiveClient == this) GActiveClient = nullptr;
 	}
+	// Wait for any in-flight background Connect() call to finish before disconnecting and destroying this object
+	if (ConnectThread.joinable()) ConnectThread.join();
+	bConnectInFlight = false;
 	if (GApi.IsReady())
 	{
 		GApi.Disconnect();
@@ -358,17 +392,19 @@ void FOTGProTeeLinkClient::Tick(double Now)
 		SendGameData(bWantReady ? ProTee_ReadyForShot : ProTee_NotReady);
 		bGameStateDirty = false;
 	}
-	if (bReconnectNeeded.load() && Now >= NextReconnectAt)
+	bool bDue = false;
+	if (!bConnectInFlight.load())
 	{
-		bReconnectNeeded = false;
-		GApi.Disconnect();
-		const int32 Rc = GApi.Connect("Big Splash Golf");
-		Log(FString::Printf(TEXT("Reconnect(\"Big Splash Golf\") -> %d"), Rc));
-		if (Rc != 0)
+		FScopeLock L(&ReconnectLock);
+		if (bReconnectNeeded && Now >= NextReconnectAt)
 		{
-			bReconnectNeeded = true;
-			NextReconnectAt = Now + 5.0;
+			bReconnectNeeded = false;
+			bDue = true;
 		}
+	}
+	if (bDue)
+	{
+		LaunchConnect(true);
 	}
 }
 
@@ -437,6 +473,7 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 		if (Up.IsEmpty()) return;
 
 		bool bScheduleReconnect = false;
+		bool bNowConnected = false;
 		Out->Update([&](FOTGLMDeviceState& D) {
 			D.Device = TEXT("ProTee VX");
 			D.LastText = Raw;
@@ -447,6 +484,7 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 				D.State = TEXT("ready");
 				D.Text = TEXT("ready");
 				D.Error.Reset();
+				bNowConnected = true;
 			}
 			else if (Up == TEXT("NOT READY"))
 			{
@@ -456,6 +494,7 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 				D.Text = TEXT("connected, not ready");
 				D.Error.Reset();
 				D.BallOffsetRightM = NAN; D.BallOffsetForwardM = NAN; D.BallOffsetUpM = NAN;
+				bNowConnected = true;
 			}
 			else if (Up == TEXT("CONNECTED"))
 			{
@@ -463,6 +502,7 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 				D.State = D.Ready == 1 ? TEXT("ready") : TEXT("connected");
 				D.Text = D.Ready == 1 ? TEXT("ready") : TEXT("connected, not ready");
 				D.Error.Reset();
+				bNowConnected = true;
 			}
 			else if (Up == TEXT("VALIDATING") || Up == TEXT("WAITING FOR CONNECTION") || Up == TEXT("CONNECTING"))
 			{
@@ -494,11 +534,8 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 				bScheduleReconnect = true;
 			}
 		});
-		if (bScheduleReconnect)
-		{
-			bReconnectNeeded = true;
-			NextReconnectAt = FPlatformTime::Seconds() + 5.0;
-		}
+		if (bNowConnected) ClearReconnect();
+		else if (bScheduleReconnect) ScheduleReconnect(5.0);
 		return;
 	}
 
@@ -514,6 +551,7 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 	const FString Low = Text.ToLower();
 	const bool bLost = !bReady && (Low.Contains(TEXT("disconnect")) || Low.Contains(TEXT("closed")) || Low.Contains(TEXT("lost")) || Low.Contains(TEXT("failed")));
 
+	bool bNowConnected = false;
 	Out->Update([&](FOTGLMDeviceState& D) {
 		D.Device = TEXT("ProTee VX");
 		if (!Text.IsEmpty()) D.LastText = Text;
@@ -528,6 +566,7 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 		else if (bStatusUpdate || bHasReady || Type.Equals(TEXT("StatusUpdate"), ESearchCase::IgnoreCase))
 		{
 			D.bConnected = true;
+			bNowConnected = true;
 			D.Ready = bReady ? 1 : 0;
 			D.State = bReady ? TEXT("ready") : TEXT("connected");
 			D.Text = bReady ? TEXT("ready") : TEXT("connected, not ready");
@@ -544,11 +583,8 @@ void FOTGProTeeLinkClient::HandleMessage(const char* Data, int32 Length, bool bS
 			}
 		}
 	});
-	if (bLost)
-	{
-		bReconnectNeeded = true;
-		NextReconnectAt = FPlatformTime::Seconds() + 5.0;
-	}
+	if (bLost) ScheduleReconnect(5.0);
+	else if (bNowConnected) ClearReconnect();
 }
 
 void FOTGProTeeLinkClient::HandleBallData(const FProTeeBallData& Raw)

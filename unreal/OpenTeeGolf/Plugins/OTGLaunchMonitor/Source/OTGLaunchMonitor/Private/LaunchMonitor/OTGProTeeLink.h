@@ -6,11 +6,12 @@
 // FPlatformProcess::GetDllHandle and kept loaded for the lifetime of the process (NativeAOT DLLs
 // cannot be safely unloaded and reloaded in the same process).
 //
-// Units & sign conventions (ProTeeLinkReference.pdf):
+// Units & sign conventions (ProTeeLinkReference.pdf + live ProTee Labs 1.12.26.0 / ProTee VX):
 //   - BallSpeed, ClubSpeed: m/s -> converted to mph (* 2.2369363)
 //   - HorizontalImpactPoint, VerticalImpactPoint: metres -> converted to mm (* 1000)
-//   - FaceAngle: negative = right, positive = left -> NEGATED to match Big Splash Golf (+ = right)
-//   - SwingPath: negative = left-to-right, positive = right-to-left -> NEGATED (+ = right)
+//   - FaceAngle, SwingPath: live ProTee VX + ProTee Labs 1.12.26.0 outputs standard golf signs
+//     (+ = right / open / in-to-out, - = left / closed / out-to-in), matching Big Splash Golf
+//     directly without negation (note: ProTeeLinkReference.pdf p. 13 describes them inverted).
 //   - LaunchDirection, SpinAxis, SideSpin, HorizontalImpactPoint, ballOffsetRight: + = right
 
 #pragma once
@@ -21,6 +22,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <thread>
 
 // Exact C ABI structs matching ProTeeConnector.dll ([StructLayout(LayoutKind.Sequential)])
 struct FProTeeBallData
@@ -40,8 +42,8 @@ struct FProTeeClubData
 {
 	int32 ShotNumber;
 	double ClubSpeed;             // m/s
-	double FaceAngle;             // deg (- right, + left; negated on read)
-	double SwingPath;             // deg (- L->R, + R->L; negated on read)
+	double FaceAngle;             // deg (+ right, - left; verified on live ProTee VX)
+	double SwingPath;             // deg (+ in-to-out / right, - out-to-in / left; verified on live ProTee VX)
 	double AttackAngle;           // deg
 	double DynamicLoft;           // deg
 	double Lie;                   // deg (- left higher, + right higher)
@@ -76,6 +78,9 @@ private:
 	void HandleBallData(const FProTeeBallData& Raw);
 	void HandleClubData(const FProTeeClubData& Raw);
 	void SendGameData(int32 SimStatus);
+	void LaunchConnect(bool bReconnect);
+	void ScheduleReconnect(double DelaySec);
+	void ClearReconnect();
 	void Log(const FString& Line);
 
 	// Static cdecl trampolines registered with ProTeeConnector.dll
@@ -92,9 +97,15 @@ private:
 	bool bConnected = false;
 	bool bWantReady = false;
 	bool bGameStateDirty = false;
+	std::atomic<bool> bStopping { false };
+	std::atomic<bool> bConnectInFlight { false };
 	std::atomic<bool> bShotReceivedPending { false };
-	std::atomic<bool> bReconnectNeeded { false };
+
+	FCriticalSection ReconnectLock;
+	bool bReconnectNeeded = false;
 	double NextReconnectAt = 0;
+
+	std::thread ConnectThread;
 
 	FString ClubCode = TEXT("DR");
 	FString HandedCode = TEXT("RH");

@@ -144,8 +144,9 @@ Everything in `shot`, plus:
 
 `outcome` is `rest`, `holed`, `water` or `out` (out of bounds). `lie` is what the ball finished on, and
 `toPinYd` how far it finished from the flag (`null` in the water, out of bounds and on the range). Use
-the `ball` numbers here if they differ from the `shot`'s: some launch monitors send the full spin while
-the ball is in the air.
+the `ball` and `clubData` numbers here if they differ from the `shot`'s: some launch monitors send the
+full spin or delayed club data (such as ProTee Link and split OpenConnect packets) while the ball is in
+the air, in which case `shot.clubData` is `null` and `result.clubData` carries the club reading.
 
 ### hole
 

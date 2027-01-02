@@ -26,8 +26,9 @@ The ways in:
   `OnClubData` without triggering a second shot.
 - **ProTee Link (`OTGProTeeLink`):** dynamically loads ProTee United's `ProTeeConnector.dll` (placed in
   `Documents\Big Splash Golf\ProTeeLink\`, or passed via `-proteedll=<path>`), connects natively to
-  ProTee Labs `v1.12.24+`, negates ProTee's inverted `FaceAngle`/`SwingPath` signs, merges delayed
-  `ClubData` via `OnClubData`, and reports live mat ball offsets (`BallOffsetRightM/ForwardM/UpM`).
+  ProTee Labs `v1.12.24+`, keeps `FaceAngle`/`SwingPath` in standard `+ right / - left` golf signs
+  (as verified on live ProTee VX hardware), merges delayed `ClubData` via `OnClubData`, and reports
+  live mat ball offsets (`BallOffsetRightM/ForwardM/UpM`).
 - **FRP** (Flight Relay Protocol, `OTGFrp`): JSON over a WebSocket.
 
 Worth knowing about the connectors:
