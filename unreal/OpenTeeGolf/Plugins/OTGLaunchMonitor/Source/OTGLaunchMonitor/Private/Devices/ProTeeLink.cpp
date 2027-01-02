@@ -25,7 +25,7 @@ public:
 			TEXT("In ProTee Labs, under Settings > Game Options, choose ProTee Link as the game connector."),
 			TEXT("Start or reconnect here: Big Splash Golf connects directly to ProTee Labs without port 921 or VX Connector."),
 		};
-		I.Note = TEXT("Uses ProTee United's official ProTee Link Open SDK BETA (Windows x64). ProTeeConnector.dll is downloaded separately from ProTee United.");
+		I.Note = TEXT("Connects through ProTee Link, using ProTee United's Open SDK (beta, Windows x64), which you download from ProTee. Big Splash Golf is not supported, approved or certified by ProTee United, and a ProTee update can stop this working. For help with this connection, contact Big Splash Golf, not ProTee.");
 		I.Link = TEXT("https://csc.protee-united.com/hc/en-us/articles/32807169914652-ProTee-VX-Open-SDK-Third-Party-Software-Integration-and-Support-Policy");
 		I.LinkText = TEXT("Get ProTee Link SDK");
 		I.ClubData = EOTGLMAbility::Yes;
