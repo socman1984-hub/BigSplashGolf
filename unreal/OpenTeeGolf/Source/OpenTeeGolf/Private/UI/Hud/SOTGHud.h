@@ -225,6 +225,9 @@ private:
 	TSharedPtr<SBox> TileSlot, ShotSettingsSlot, SideSlot;
 	// (the places: a stack each - tl tc tr bl bc br - with the tiles' own slot at its end; and the parts)
 	TSharedPtr<SVerticalBox> Stacks[6];
+	float KeysMore() const;
+	float KeysDown() const;
+	float KeysOver() const;
 	TSharedPtr<SBox> StackTiles[6];
 	TSharedPtr<SWidget> HoleBox;
 	TSharedPtr<SBorder> ReplayTag;

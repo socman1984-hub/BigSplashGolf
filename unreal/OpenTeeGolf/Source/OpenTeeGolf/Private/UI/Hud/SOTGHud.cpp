@@ -328,6 +328,9 @@ void SOTGHud::Construct(const FArguments&)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(TEXT("Menu"), 15, Ink, "Bold")]
 			];
 	}
+	// (what sits above the keys goes up with them: the fixed room is for two lines of them, and a narrower
+	// window wraps them onto more)
+	auto OverKeys = [this](float Top, float Bottom) { return TAttribute<FMargin>::CreateLambda([this, Top, Bottom]() { return FMargin(24, Top, 24, Bottom + KeysOver()); }); };
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -338,10 +341,10 @@ void SOTGHud::Construct(const FArguments&)
 		// bottom ones above the keys
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24)[SAssignNew(Stacks[0], SVerticalBox)]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 24, 0, 0)[SAssignNew(Stacks[1], SVerticalBox)]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(24, 24, 24, 40)[SAssignNew(Stacks[2], SVerticalBox)]
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[3], SVerticalBox)]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[4], SVerticalBox)]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[5], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(OverKeys(24, 40))[SAssignNew(Stacks[2], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(OverKeys(24, 64))[SAssignNew(Stacks[3], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(OverKeys(24, 64))[SAssignNew(Stacks[4], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(OverKeys(24, 64))[SAssignNew(Stacks[5], SVerticalBox)]
 		// the yardage over each target of the range's games (placed each frame: SetTargetTags)
 		+ SOverlay::Slot()[SAssignNew(TargetTagLayer, SOverlay).Visibility(EVisibility::HitTestInvisible)]
 		// the pin's yardage and height, over the flag (placed each frame: SetPinTag)
@@ -393,7 +396,7 @@ void SOTGHud::Construct(const FArguments&)
 			]
 		]
 		// the shot data's tiles down the left side (elsewhere: at the end of their place's stack - BuildTiles)
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(24, 200, 24, 64).Expose(TilePlace)
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(OverKeys(200, 64)).Expose(TilePlace)
 		[
 			SAssignNew(TileSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
@@ -418,7 +421,7 @@ void SOTGHud::Construct(const FArguments&)
 			SAssignNew(Shots, SOTGShotPanel).Visibility(EVisibility::Collapsed)
 		]
 		// the shot data
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24, 24, 24, 48)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(OverKeys(24, 48))
 		[
 			SAssignNew(ShotBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(18, 8)).Visibility(EVisibility::Collapsed)
 			[
@@ -429,7 +432,7 @@ void SOTGHud::Construct(const FArguments&)
 		]
 		// the keys and the launch monitor, one row along the bottom: the keys wrap onto a second line
 		// rather than run under the launch monitor's status when the window is narrower
-		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom).Padding(24)
+		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom).Padding(TAttribute<FMargin>::CreateLambda([this]() { return FMargin(24, 24, 24, 24 - KeysDown()); }))
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Bottom).Padding(0, 0, 16, 0)
@@ -437,7 +440,7 @@ void SOTGHud::Construct(const FArguments&)
 				SAssignNew(Keys, STextBlock).Font(Font(12)).ColorAndOpacity(FLinearColor(1, 1, 1, 0.7f)).ShadowOffset(FVector2D(1, 1)).AutoWrapText(true)
 				.Text_Lambda([this]() { return otg::keys::PadInUse() ? PadNow : KeysNow; })   // (the player's keys, or their gamepad's buttons: OTGKeys.h)
 			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(TAttribute<FMargin>::CreateLambda([this]() { return FMargin(0, 0, 0, KeysDown()); }))   // (it stays where it was)
 			[
 				SAssignNew(StatusBox, SBox)[Box(SAssignNew(Status, STextBlock).Font(Font(13)).ColorAndOpacity(Soft), FMargin(10, 5))]
 			]
@@ -787,6 +790,15 @@ void SOTGHud::SetShotValues(const TMap<FString, FString>& Values)
 	bSample = false;
 	BuildTiles();
 }
+
+// How much taller the keys along the bottom are than the room always kept for them: 40, above an edge of 24. They take
+// most of that edge first (KeysDown), then what's above them goes up by the rest (KeysOver): higher, it covers the ball
+float SOTGHud::KeysMore() const
+{
+	return Keys && Keys->GetVisibility().IsVisible() ? FMath::Max(0.f, float(Keys->GetDesiredSize().Y) + 2.f - 40.f) : 0.f;
+}
+float SOTGHud::KeysDown() const { return FMath::Min(KeysMore(), 18.f); }
+float SOTGHud::KeysOver() const { return KeysMore() - KeysDown(); }
 
 void SOTGHud::BuildTiles()
 {
