@@ -38,6 +38,7 @@
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
 #include "HAL/IConsoleManager.h"
+#include "Visuals/OTGVisualsInterface.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
@@ -49,6 +50,13 @@ void FOTGCourseWater::BuildWater()
 {
 	if (!bWaterSettled) Course->Ground.SettleWater();
 	if (!WaterPos.Num()) return;
+	IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider();
+	const FOTGVisualsCourseContext VisualsCtx{ Course->GetWorld(), Course, Course->Data ? Course->Data->CourseName : FString(), Course->Data ? Course->Data->ExportDir : FString(), otg::prefs::Cartoon(), Course->LandCm };
+	if (VisualsProvider && VisualsProvider->OverrideBuildWater(VisualsCtx))
+	{
+		VisualsProvider->OnWaterBuilt(VisualsCtx);
+		return;
+	}
 	otg::FGlbMesh G;
 	G.Positions = WaterPos;   // (flat enough: straight up everywhere - no normals)
 	G.Indices = WaterIdx;
@@ -56,7 +64,11 @@ void FOTGCourseWater::BuildWater()
 	// (every pond, lake and river is Tidewright water now - OTGWater.cpp - and none of the game's own
 	// is drawn; -oldwater draws it as before, for comparison)
 	TArray<bool> Gone;
-	if (BuildTidewright(Gone)) return;
+	if (BuildTidewright(Gone))
+	{
+		if (VisualsProvider) VisualsProvider->OnWaterBuilt(VisualsCtx);
+		return;
+	}
 	UStaticMeshComponent* C = MeshFromGlb(Course, G, Course->Data->LevelOrigin, WaterLiftCm, false, Load<UMaterialInterface>(TEXT("M_Water")));
 	C->SetCastShadow(false);
 	// (see-through: it mustn't hide what's under it from the renderer - the ground tiles under a
@@ -64,6 +76,7 @@ void FOTGCourseWater::BuildWater()
 	C->bUseAsOccluder = false;
 	Course->Parts.Add(C);
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water: %d triangles"), G.Indices.Num() / 3);
+	if (VisualsProvider) VisualsProvider->OnWaterBuilt(VisualsCtx);
 }
 
 // The sea beside a seaside course (sea.glb, sea.json: none inland), drawn as open sea - M_Sea:

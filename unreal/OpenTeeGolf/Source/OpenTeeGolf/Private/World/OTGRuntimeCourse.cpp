@@ -44,6 +44,7 @@
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
 #include "HAL/IConsoleManager.h"
+#include "Visuals/OTGVisualsInterface.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
@@ -70,6 +71,8 @@ void AOTGRuntimeCourse::QualityChanged()
 {
 	otg::vram::Apply(true);
 	if (bNanitePlaying) CourseNaniteDetail(true);
+	if (IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider())
+		VisualsProvider->OnCourseQualityChanged();
 }
 
 AOTGRuntimeCourse::AOTGRuntimeCourse()

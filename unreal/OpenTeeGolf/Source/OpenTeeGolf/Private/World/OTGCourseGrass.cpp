@@ -40,6 +40,7 @@
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
 #include "HAL/IConsoleManager.h"
+#include "Visuals/OTGVisualsInterface.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
@@ -352,10 +353,34 @@ void FOTGCourseTurf::BuildGrass()
 	Own() = otg::FGrass::LoadKinds(Course->Data->ExportDir);
 	// (and the course's grass biomes: the tall grass as its biome has it, areas with their own)
 	Biomes = MakeShared<FOTGCourseBiomes>(FOTGCourseBiomes::Load(Course->Data->ExportDir));
+	IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider();
+	const FOTGVisualsCourseContext VisualsCtx{ Course->GetWorld(), Course, Course->Data ? Course->Data->CourseName : FString(), Course->Data ? Course->Data->ExportDir : FString(), otg::prefs::Cartoon(), Course->LandCm };
+	if (VisualsProvider && VisualsProvider->OverrideBuildGrass(VisualsCtx))
+	{
+		VisualsProvider->OnGrassBuilt(VisualsCtx);
+		return;
+	}
 	// (the Simple (cartoon) quality: no blades at all - the ground's flat colours are the grass. The
 	// grass is still there to ask, growing nothing)
-	const TArray<otg::FGrassKind> Kinds = otg::prefs::Cartoon() ? TArray<otg::FGrassKind>() : Grown();
+	TArray<otg::FGrassKind> Kinds = otg::prefs::Cartoon() ? TArray<otg::FGrassKind>() : Grown();
 	if (otg::prefs::Cartoon()) UE_LOG(LogTemp, Display, TEXT("Grass: none (Simple (cartoon) quality)"));
+	if (!otg::prefs::Cartoon() && VisualsProvider)
+	{
+		TArray<FOTGVisualsGrassRule> VisualsRules;
+		VisualsRules.Reserve(Kinds.Num());
+		for (const otg::FGrassKind& GK : Kinds)
+			VisualsRules.Add({ GK.Name, GK.Masks, GK.bOn, GK.bMown, GK.Density, GK.DrawFrom, GK.DrawTo, GK.ScaleLo, GK.ScaleHi, GK.BladeWidth, GK.Hue, GK.Sat, GK.Bright });
+		VisualsProvider->CustomizeGrassRules(VisualsCtx.CourseName, VisualsRules);
+		const int32 RuleCount = FMath::Min(Kinds.Num(), VisualsRules.Num());
+		for (int32 Ri = 0; Ri < RuleCount; ++Ri)
+		{
+			otg::FGrassKind& GK = Kinds[Ri];
+			const FOTGVisualsGrassRule& GR = VisualsRules[Ri];
+			GK.bOn = GR.bOn; GK.Density = GR.Density; GK.DrawFrom = GR.DrawFrom; GK.DrawTo = GR.DrawTo;
+			GK.ScaleLo = GR.ScaleLo; GK.ScaleHi = GR.ScaleHi; GK.BladeWidth = GR.BladeWidth;
+			GK.Hue = GR.Hue; GK.Sat = GR.Sat; GK.Bright = GR.Bright;
+		}
+	}
 	const TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> Have = GrassMeshes(Kinds);
 	Grass = MakeShared<otg::FGrass>();
 	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Kinds, Have);
@@ -379,6 +404,7 @@ void FOTGCourseTurf::BuildGrass()
 	for (const otg::FGrassKind& K : Kinds) On += K.bOn ? 1 : 0;
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Grass: %d kinds (%d growing)%s"), Kinds.Num(), On,
 		FPaths::FileExists(FPaths::Combine(Course->Data->ExportDir, TEXT("grass.json"))) ? TEXT(", as the course's grass designer left them") : TEXT(""));
+	if (VisualsProvider) VisualsProvider->OnGrassBuilt(VisualsCtx);
 }
 
 // The grass designer's changes from the console (testing, screenshots): OTG.Grass.List,
