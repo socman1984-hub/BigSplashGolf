@@ -10,8 +10,7 @@
 #include "Misc/Paths.h"
 #include "Round/OTGCartDamage.h"
 #include "Round/OTGCartTracks.h"
-#include "World/OTGTrafficFlow.h"
-#include "World/OTGVehicleBatch.h"
+#include "World/OTGTraffic.h"
 #include "World/OTGRoadRoutes.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -404,6 +403,60 @@ bool FOTGVehicleMotionTest::RunTest(const FString&)
 	Batch.Set(0,Moved);
 	Batch.Submit();
 	TestTrue(TEXT("Stopping clears motion"),Mesh->GetInstancePrevTransform(0,Pose,true) && Pose.Equals(Moved));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGRoadWheelTest,"OpenTeeGolf.Round.RoadWheels",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOTGRoadWheelTest::RunTest(const FString&)
+{
+	FOTGTraffic::FModel Model;
+	Model.Front=142.;
+	Model.Rear=-140.;
+	Model.HalfTrack=79.;
+	Model.Radius=33.8;
+	for (int32 I=0;I<6;++I)
+	{
+		auto* Mesh=NewObject<UInstancedStaticMeshComponent>();
+		Mesh->SetCanEverAffectNavigation(false);
+		Model.Parts.Emplace(Mesh);
+	}
+	FOTGTraffic::FInstance Car;
+	otg::traffic::FLane Lane;
+	const double Quarter=Model.Radius*UE_DOUBLE_HALF_PI;
+	for (int32 I=0;I<10;++I) Lane.Keys.Emplace(FVector(0.,Quarter*I,0.));
+	Model.Pose(Car,Lane,0.);
+	Model.Pose(Car,Lane,1.);
+	const auto& Wheels=Model.Parts[1];
+	for (int32 I=0;I<4;++I)
+	{
+		const auto& Wheel=Wheels.Current[I];
+		const FVector Centre(I%2 ? -79.:79.,Quarter+(I<2 ? 142.:-140.),33.8);
+		TestTrue(TEXT("Wheel stays on the axle"),Wheel.GetLocation().Equals(Centre));
+		TestTrue(TEXT("Top of both left and right tires rolls forward"),
+			Wheel.GetUnitAxis(EAxis::Z).Equals(FVector::RightVector,1.e-5));
+		TestTrue(TEXT("Brake does not roll"),Model.Parts[2+I].Current[0].GetRotation().IsIdentity());
+	}
+	Model.Pose(Car,Lane,1.);
+	TestTrue(TEXT("Stopped wheel holds its phase"),Wheels.Previous[0].Equals(Wheels.Current[0]));
+	Model.Pose(Car,Lane,0.);
+	TestTrue(TEXT("Loop resets wheel motion history"),Wheels.Previous[0].Equals(Wheels.Current[0]));
+	TestTrue(TEXT("Teleport adds no spin"),FMath::IsNearlyEqual(Car.Roll[0],UE_DOUBLE_HALF_PI,1.e-5));
+
+	for (int32 I=0;I<Lane.Keys.Num();++I)
+	{
+		const double A=.05*I;
+		Lane.Keys[I]=FTransform(FQuat(FVector::UpVector,A),FVector(2000.*(FMath::Cos(A)-1.),2000.*FMath::Sin(A),0.));
+	}
+	FOTGTraffic::FInstance Turning;
+	Model.Pose(Turning,Lane,3.);
+	Model.Pose(Turning,Lane,4.);
+	TestTrue(TEXT("Outside wheels cover more ground"),Turning.Roll[0]>Turning.Roll[1]);
+	const auto& Body=Model.Parts[0].Current[1];
+	TestTrue(TEXT("Steer front wheels only"),!Model.Parts[2].Current[1].RotationEquals(Body) &&
+		Model.Parts[4].Current[1].RotationEquals(Body));
+	TestTrue(TEXT("Each car retains four wheels"),Wheels.Current.Num()==8 && Wheels.Current[0].Equals(Wheels.Previous[0]));
 	return true;
 }
 

@@ -8,6 +8,55 @@
 static TAutoConsoleVariable<int32> CVarTraffic(TEXT("OTG.Traffic"),1,TEXT("Show ambient road traffic"));
 static TAutoConsoleVariable<int32> CVarLeftTraffic(TEXT("OTG.Traffic.Left"),0,TEXT("Drive on the left (set before loading the course)"));
 
+// The split assets use local +Y forward, +X left, with each wheel and
+// brake pivot at its own axle centre. All offsets and radii here are cm.
+void FOTGTraffic::FModel::Pose(FInstance& Car,const otg::traffic::FLane& Lane,double At)
+{
+	const FTransform Body=Lane.At(At);
+	const bool Spawn=Car.Index==INDEX_NONE;
+	const bool Wrapped=At<Car.Distance;
+	if (Spawn) Car.Index=Parts[0].Add(Body);
+	else Parts[0].Set(Car.Index,Body,Wrapped);
+
+	// Estimate road curvature over several samples to avoid twitching on
+	// rasterised roads. The inner front tire turns through a larger angle.
+	const FVector Before=Lane.At(At-4.).GetLocation(),After=Lane.At(At+4.).GetLocation();
+	const FVector In=Body.GetLocation()-Before,Out=After-Body.GetLocation();
+	const double Span=FVector::Dist2D(Before,After);
+	const double Curvature=Span>1. ? 2.*(In.X*Out.Y-In.Y*Out.X)/
+		(FMath::Max(1.,In.Size2D()*Out.Size2D())*Span):0.;
+	for (int32 I=0;I<4;++I)
+	{
+		const double X=I%2 ? -HalfTrack:HalfTrack;
+		const FVector Centre=Body.TransformPosition(FVector(X,I<2 ? Front:Rear,Radius));
+		const double Steer=I<2 ? FMath::Clamp(FMath::Atan2((Front-Rear)*Curvature,1.+X*Curvature),-.48,.48):0.;
+		const FQuat Facing=Body.GetRotation()*FQuat(FVector::UpVector,Steer);
+		const int32 WheelIndex=Car.Index*4+I;
+		auto& Tires=Parts[1];
+		if (!Spawn && !Wrapped)
+		{
+			// Use actual displacement, not requested speed or lane sample
+			// count. A stopped car holds its phase and a wrap is a teleport.
+			const double Travel=FVector::Dist(Centre,Tires.Current[WheelIndex].GetLocation());
+			Car.Roll[I]=FMath::Fmod(Car.Roll[I]+Travel/Radius,UE_DOUBLE_TWO_PI);
+		}
+		const FQuat Roll(FVector::ForwardVector,-Car.Roll[I]);
+		const FQuat Side(FVector::UpVector,I%2 ? UE_DOUBLE_PI:0.);
+		const FTransform Tire(Facing*Roll*Side,Centre),Brake(Facing,Centre);
+		if (Spawn)
+		{
+			Tires.Add(Tire);
+			Parts[2+I].Add(Brake);
+		}
+		else
+		{
+			Tires.Set(WheelIndex,Tire,Wrapped);
+			Parts[2+I].Set(Car.Index,Brake,Wrapped);
+		}
+	}
+	Car.Distance=At;
+}
+
 void FOTGTraffic::CollectParking(AActor& Course)
 {
 	TInlineComponentArray<UHierarchicalInstancedStaticMeshComponent*> Lots(&Course);
@@ -256,22 +305,48 @@ void AOTGRuntimeCourse::BuildTraffic()
 	Flush();
 	UE_LOG(LogTemp,Display,TEXT("Traffic: %d junctions, %d stop lines"),T.Junctions.Num(),Lines);
 	T.CollectParking(*this);
-	if (T.Lanes.Num()) for (const TCHAR* Model : {TEXT("Sedan"),TEXT("SUV"),TEXT("Hatchback"),TEXT("Pickup"),TEXT("Coupe")})
+	// Axles, tire radius and outer edge from design/car-sedan/bodies.py.
+	// Parked traffic keeps the cheaper single-mesh version.
+	struct FSpec { const TCHAR* Name; double Front,Rear,Radius,Outer; };
+	const FSpec Models[]={
+		{TEXT("Sedan"),142.,-140.,33.8,90.2},
+		{TEXT("SUV"),142.,-142.,36.8,92.5},
+		{TEXT("Hatchback"),130.,-130.,32.8,88.},
+		{TEXT("Pickup"),172.,-156.,38.8,94.},
+		{TEXT("Coupe"),136.,-132.,34.5,92.2}
+	};
+	if (T.Lanes.Num()) for (const auto& Spec : Models)
 	{
-		UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/BigSplashCars/Meshes/SM_BS_%s.SM_BS_%s"),Model,Model),nullptr,LOAD_NoWarn|LOAD_Quiet);
-		if (!Mesh) continue;
-		auto* Group=NewObject<UInstancedStaticMeshComponent>(this);
-		Group->SetMobility(EComponentMobility::Movable);
-		Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Group->SetCanEverAffectNavigation(false);
-		Group->SetReceivesDecals(false);
-		Group->SetStaticMesh(Mesh);
-		Group->NumCustomDataFloats=5;
-		Group->SetCullDistances(34000,41000);
-		Group->RegisterComponent();
-		Parts.Add(Group);
-		T.Components.Add(Group);
-		T.Groups.Emplace(Group);
+		TArray<UStaticMesh*,TInlineAllocator<6>> Meshes;
+		for (const TCHAR* Part : {TEXT("Body"),TEXT("Wheel"),TEXT("HubFL"),TEXT("HubFR"),TEXT("HubRL"),TEXT("HubRR")})
+		{
+			const FString Asset=FString::Printf(TEXT("SM_BS_%s%s"),Spec.Name,Part);
+			auto* Mesh=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/BigSplashCars/Drive/%s.%s"),*Asset,*Asset));
+			if (!Mesh) break;
+			Meshes.Add(Mesh);
+		}
+		if (Meshes.Num()!=6) continue;
+		// The tire's half width is scaled with the radius by build_car.py.
+		auto& Model=T.Groups.AddDefaulted_GetRef();
+		Model.Front=Spec.Front;
+		Model.Rear=Spec.Rear;
+		Model.Radius=Spec.Radius;
+		Model.HalfTrack=Spec.Outer-11.25*Spec.Radius/33.8;
+		for (auto* Mesh : Meshes)
+		{
+			auto* Group=NewObject<UInstancedStaticMeshComponent>(this);
+			Group->SetMobility(EComponentMobility::Movable);
+			Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Group->SetCanEverAffectNavigation(false);
+			Group->SetReceivesDecals(false);
+			Group->SetStaticMesh(Mesh);
+			Group->NumCustomDataFloats=5;
+			Group->SetCullDistances(34000,41000);
+			Group->RegisterComponent();
+			Parts.Add(Group);
+			T.Components.Add(Group);
+			Model.Parts.Emplace(Group);
+		}
 	}
 	FRandomStream Random(3719);
 	for (int32 I=0; I<T.Lanes.Num() && T.Groups.Num(); ++I)
@@ -282,16 +357,22 @@ void AOTGRuntimeCourse::BuildTraffic()
 		for (int32 J=0; J<Count && T.Cars.Num()<72; ++J)
 		{
 			const int32 Model=Random.RandRange(0,T.Groups.Num()-1);
-			auto& Batch=T.Groups[Model];
-			auto* Group=Batch.Mesh;
+			auto& Vehicle=T.Groups[Model];
 			const double S=(J+Start)*Lane.Length()/Count;
-			const auto Ext=Group->GetStaticMesh()->GetBoundingBox().GetExtent()*.01;
+			const auto Ext=Vehicle.Parts[0].Mesh->GetStaticMesh()->GetBoundingBox().GetExtent()*.01;
 			if (!T.AddCar(I,S,Ext.Y+.08,Ext.X)) continue;
-			const int32 Index=Batch.Add(Lane.At(T.Cars.Last().Distance));
+			auto& Instance=T.Instances.AddDefaulted_GetRef();
+			Instance.Group=Model;
+			Vehicle.Pose(Instance,Lane,T.Cars.Last().Distance);
 			const FColor Colours[]={{231,234,233},{39,55,75},{166,37,26},{91,94,96},{191,195,198},{34,34,35},{26,75,108}};
 			const FLinearColor PaintColour(Colours[Random.RandRange(0,UE_ARRAY_COUNT(Colours)-1)]);
-			Group->SetCustomData(Index,{PaintColour.R,PaintColour.G,PaintColour.B,.56f,.14f},true);
-			T.Instances.Add({Model,Index,T.Cars.Last().Distance});
+			for (int32 Part=0;Part<Vehicle.Parts.Num();++Part)
+			{
+				const int32 CountForCar=Part==1 ? 4:1;
+				for (int32 K=0;K<CountForCar;++K)
+					Vehicle.Parts[Part].Mesh->SetCustomData(Instance.Index*CountForCar+K,
+						{PaintColour.R,PaintColour.G,PaintColour.B,.56f,.14f},false);
+			}
 		}
 	}
 	UE_LOG(LogTemp,Display,TEXT("Roads: %d ways (%s), %d m marked, %d lanes, %d moving cars"),Ways.Num(),Data->RoadNetwork ? TEXT("mapped") : TEXT("mask"),Marked,T.Lanes.Num(),T.Cars.Num());
@@ -317,7 +398,7 @@ void AOTGRuntimeCourse::MoveTraffic(float Dt)
 		// Don't materialise a paused car on top of the player.
 		if (Show && T.Cart)
 			for (const auto& Car : T.Cars) if (Car.Body.Touches(*T.Cart,.3)) return;
-		for (auto& Batch : T.Groups) Batch.Mesh->SetVisibility(Show);
+		for (auto& Model : T.Groups) for (auto& Batch : Model.Parts) Batch.Mesh->SetVisibility(Show);
 		T.Visible=Show;
 	}
 	if (!T.Visible) return;
@@ -326,10 +407,7 @@ void AOTGRuntimeCourse::MoveTraffic(float Dt)
 	{
 		const auto& Car=T.Cars[I];
 		auto& Mesh=T.Instances[I];
-		// Reset history at the lane seam instead of projecting velocity
-		// across the entire street when a car loops back to its start.
-		T.Groups[Mesh.Group].Set(Mesh.Index,T.Lanes[Car.Lane].At(Car.Distance),Car.Distance<Mesh.Distance);
-		Mesh.Distance=Car.Distance;
+		T.Groups[Mesh.Group].Pose(Mesh,T.Lanes[Car.Lane],Car.Distance);
 	}
-	for (auto& Batch : T.Groups) Batch.Submit();
+	for (auto& Model : T.Groups) for (auto& Batch : Model.Parts) Batch.Submit();
 }

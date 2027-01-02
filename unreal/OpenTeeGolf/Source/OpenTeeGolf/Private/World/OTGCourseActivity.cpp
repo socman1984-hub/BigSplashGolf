@@ -391,6 +391,20 @@ void FOTGScenery::Inspect(UWorld* World,const FString& Feature)
 		auto* Site=It->Scenery.Get();
 		if (!Site || !Site->Round.IsValid()) continue;
 		auto* Player=Site->Round.Get();
+		if (Feature.StartsWith(TEXT("traffic")) && It->Traffic)
+		{
+			const auto& Flow=*It->Traffic;
+			const int32 Id=FCString::Atoi(*Feature.Mid(7));
+			if (!Flow.Instances.IsValidIndex(Id)) return;
+			const auto& Car=Flow.Instances[Id];
+			const auto& Model=Flow.Groups[Car.Group];
+			const FTransform& Body=Model.Parts[0].Current[Car.Index];
+			const FVector Focus=Body.TransformPosition(FVector(0.,0.,Model.Radius+26.));
+			UE_LOG(LogTemp,Display,TEXT("Inspect traffic %d %s at %s, %.2f m/s, wheel %.3f rad"),Id,
+				*Model.Parts[0].Mesh->GetStaticMesh()->GetName(),*Focus.ToString(),Flow.Cars[Id].Speed,Car.Roll[0]);
+			Player->FreeLookAt(Focus,675.,84.,Body.Rotator().Yaw+174.);
+			return;
+		}
 		for (const auto& Run : Site->Circuits)
 		{
 			const TCHAR* Kind=Run.Job==EJob::Marshal ? TEXT("marshal"):Run.Job==EJob::Golf ? TEXT("golfcart"):
@@ -427,7 +441,7 @@ void FOTGScenery::Inspect(UWorld* World,const FString& Feature)
 
 #if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorldAndArgs InspectActivity(TEXT("OTG.Scenery.Inspect"),
-	TEXT("Inspect strike, landing, pond, mower, marshal, golfcart, maintenance, fairway or group"),
+	TEXT("Inspect strike, landing, pond, mower, marshal, golfcart, maintenance, fairway, group or traffic<index>"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* World)
 	{
 		if (Args.Num()) FOTGScenery::Inspect(World,Args[0]);
