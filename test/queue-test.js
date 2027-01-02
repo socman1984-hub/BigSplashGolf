@@ -64,5 +64,20 @@ addToQueue({ kind: 'build', name: 'D', args: { osmId: 8 }, survey: 'yes' });
 for (let i = 0; i < 200 && queueState().items.some((x) => x.state === 'waiting' || x.state === 'run'); i++) await wait(5);
 assert.deepEqual(queueState().items.slice(-2).map((x) => [x.name, x.state, x.survey]), [['C', 'done', true], ['D', 'done', undefined]]);
 ok('a build remembers that Claude was wanted');
+
+// each course once among the finished ones, as it last ended; other courses, and what Claude was wanted for, kept
+const settled = async () => { for (let i = 0; i < 200 && queueState().items.some((x) => x.state === 'waiting' || x.state === 'run'); i++) await wait(5); };
+const again = addToQueue({ kind: 'export', name: 'C', courseId: 'built7' }).item.id;
+assert.equal(queueState().items.filter((x) => x.courseId === 'built7').length, 2, 'the one before stays while the new one is going');
+await settled();
+assert.deepEqual(queueState().items.filter((x) => x.courseId === 'built7').map((x) => [x.id, x.state, x.survey]), [[again, 'done', true]]);
+assert.deepEqual(queueState().items.map((x) => x.courseId).sort(), ['a', 'b', 'built7', 'built8']);
+// (a list kept from before, with the same one in it twice; builds that failed, of two courses at one club)
+const old = (id, o) => ({ id, kind: 'export', name: 'S', courseId: 's', stage: 'export', state: 'done', msg: '', frac: 1, log: [], added: 1, started: 1, ended: 2, ...o });
+const club = (id, group, ended) => old(id, { kind: 'build', stage: 'build', state: 'failed', name: 'Club', courseId: null, args: { osmId: 9, group }, ended });
+fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify({ items: [old('s1', { ended: 9 }), old('s2', { ended: 5 }), club('n1', 'North', 3), club('s3', 'South', 3), club('n2', 'North', 4)] }));
+initQueue(path.join(dir, 'old.json'), { exportBusy: () => false, cancelExport() {} });
+assert.deepEqual(queueState().items.map((x) => x.id), ['s1', 's3', 'n2']);
+ok('a finished course is listed once');
 await wait(600);   // (its file is written half a second later)
 fs.rmSync(dir, { recursive: true, force: true });
