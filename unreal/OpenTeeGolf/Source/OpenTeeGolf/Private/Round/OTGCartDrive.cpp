@@ -405,8 +405,13 @@ struct FOTGCartDrive
 		{
 			const auto Body=Footprint(At);
 			otg::traffic::FBody Other;
-			if (Flow->Blocked(Body,INDEX_NONE,&Other))
+			auto Contact=[&](const auto& Site){ return Body.Touches(Site,.18); };
+			// Stop short of people. Vehicle impacts still use the cart's damage model.
+			if (Flow->Pedestrians.ContainsByPredicate(Contact)) return false;
+			const auto* Occupant=Flow->OnCourse.FindByPredicate(Contact);
+			if (Occupant || Flow->Blocked(Body,INDEX_NONE,&Other))
 			{
+				if (Occupant) Other=*Occupant;
 				Vehicle=true;
 				// Closest point on the other vehicle, projected into our frame.
 				const auto D=Body.P-Other.P, N=otg::traffic::Side(Other.Axis);

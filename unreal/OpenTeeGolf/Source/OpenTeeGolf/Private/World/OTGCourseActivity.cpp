@@ -1,8 +1,9 @@
 // Small moving details, in metres when modelling, centimetres when placed.
 #include "World/OTGScenery.h"
 #include "World/OTGCourseShared.h"
-#include "World/OTGSceneryMesh.h"
+#include "World/OTGCoursePeople.h"
 #include "Round/OTGRound.h"
+#include "World/OTGTraffic.h"
 #include "Camera/PlayerCameraManager.h"
 
 namespace otg::scenery
@@ -80,28 +81,6 @@ namespace otg::scenery
 		return M;
 	}
 
-	// A groundskeeper checking the mower route from the end of its work lane.
-	static FModel Keeper()
-	{
-		FModel M;
-		const C Vest(.63f,.34f,.013f),Boot(.025f,.019f,.013f),Skin(.31f,.14f,.068f);
-		for (double S : {-1.,1.})
-		{
-			M.Oval({.035,S*.151,.063},{.15,.068,.067},Boot);
-			M.Rod({0,S*.151,.08},{0,S*.085,.94},.066,.099,Pine);
-			M.Rod({.04,S*.176,1.415},{.031,S*.212,1.104},.069,.058,Pine);
-			M.Rod({.031,S*.212,1.104},{.37,S*.112,1.18},.051,.037,Pine);
-			M.Oval({.371,S*.11,1.18},{.048,.047,.045},Skin);
-		}
-		M.Rod({0,0,.9},{.04,0,1.47},.168,.189,Vest);
-		for (double H : {1.04,1.165}) M.Rod({.02,0,H},{.02,0,H+.041},.189,.19,Cream);
-		M.Oval({.093,0,1.587},{.112,.102,.147},Skin);
-		M.Oval({.103,0,1.69},{.13,.115,.075},Pine);
-		M.Box({.206,0,1.655},{.175,.175,.014},Pine);
-		M.Box({.37,0,1.21},{.147,.242,.037},Iron);
-		return M;
-	}
-
 	static FModel Fragment(bool Sand)
 	{
 		// Build in cm, then export in metres. In metres the squared cross
@@ -170,6 +149,7 @@ void FOTGScenery::Activity()
 	using namespace otg::scenery;
 	Autumn.Initialize(Seed^73691);
 	BuildGroups();
+	BuildCircuits();
 	// Build shared fragments at load time so a shot never builds a mesh.
 	for (int32 I=0;I<30;++I)
 	{
@@ -244,7 +224,7 @@ void FOTGScenery::Activity()
 				auto* Bird=Model(Mallard(J==0));
 				if (!Bird) continue;
 				Bird->SetCullDistance(12500);
-				Ducks.Add({Bird,J ? nullptr:Model(FlightFeathers(-1)),J ? nullptr:Model(FlightFeathers(1)),Pond,Phase+.34*J});
+				Ducks.Add({Bird,Model(FlightFeathers(-1)),Model(FlightFeathers(1)),Pond,Phase+.34*J});
 			}
 			break;
 		}
@@ -275,7 +255,7 @@ void FOTGScenery::Activity()
 			const V2 Stop=A+Side*2.7;
 			if (Free(Stop,.7))
 			{
-				if (auto* Person=Model(Keeper()))
+				if (auto* Person=Model(otg::scenery::Person(TEXT("Keeper"))))
 				{
 					Person->SetCullDistance(18000);
 					Person->AttachToComponent(Unit,FAttachmentTransformRules::KeepWorldTransform);
@@ -296,13 +276,19 @@ void FOTGScenery::AnimateActivity(float Dt)
 	const V Eye=PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation():Course.Data->LevelOrigin;
 	UpdateMarks(Eye);
 	const V2 Viewer=V2(Eye-Course.Data->LevelOrigin)*.01;
-	for (const auto& Bird : Ducks)
+	const auto Cart=Driver();
+	for (auto& Bird : Ducks)
 	{
 		auto* Body=Bird.Body.Get();
 		if (!Body) continue;
 		// Depart tangentially, climb into a wide circuit and flare back
 		// down to the pond. Never put an airborne shadow on the player.
-		const double T=FMath::Fmod(Elapsed+Bird.Phase*24.,186.);
+		double T=FMath::Fmod(Elapsed+Bird.Phase*24.+Bird.FlightOffset,186.);
+		if (Cart && T<148. && (V2(Bird.Centre-Course.Data->LevelOrigin)*.01-Cart.GetValue()).Size()<16.)
+		{
+			Bird.FlightOffset+=148.-T;
+			T=148.;
+		}
 		const double Up=Bird.Left.IsValid() ? FMath::SmoothStep(148.,156.,T)*(1.-FMath::SmoothStep(173.,181.,T)):0.;
 		const double A=Bird.Phase+.071*Elapsed+
 			(Bird.Left.IsValid() ? 2.*UE_DOUBLE_PI*FMath::SmoothStep(148.,181.,T):0.);
@@ -326,7 +312,14 @@ void FOTGScenery::AnimateActivity(float Dt)
 				Attitude.Quaternion()*FRotator(0,0,S*Stroke).Quaternion());
 		}
 	}
-	MoveGroups(Viewer);
+	if (Course.Traffic)
+	{
+		Course.Traffic->OnCourse.Reset();
+		Course.Traffic->Pedestrians.Reset();
+	}
+	MoveGroups(Viewer,Dt);
+	MoveFleet(Dt);
+	ScatterHares();
 	const bool Work=Round.IsValid() && (Round->SunHour<0 || (Round->SunHour>=5. && Round->SunHour<11.)) && Round->Weather.RainMm<2.;
 	for (auto& Unit : Mowers)
 		if (auto* Body=Unit.Body.Get())
@@ -334,6 +327,17 @@ void FOTGScenery::AnimateActivity(float Dt)
 			if (Body->IsVisible()!=Work) Body->SetVisibility(Work,true);
 			if (!Work) continue;
 			// Alternate passes with long stops. Park if play comes close.
+			if (Course.Traffic)
+			{
+				const V Location=Body->GetComponentLocation()*.01;
+				const V2 Axis=(Unit.B-Unit.A).GetSafeNormal();
+				Course.Traffic->OnCourse.Add({V2(Location),Axis,Location.Z,.9,.91});
+				for (const auto& Keeper : Body->GetAttachChildren()) if (Keeper && Keeper->IsVisible())
+				{
+					const V At=Keeper->GetComponentLocation()*.01;
+					Course.Traffic->Pedestrians.Add({V2(At),Axis,At.Z,.52,.52});
+				}
+			}
 			if (Elapsed>0. && (Viewer-(Unit.A+Unit.B)*.5).Size()<57.) continue;
 			Unit.Phase=FMath::Fmod(Unit.Phase+Dt,134.);
 			const double T=Unit.Phase;
@@ -387,6 +391,25 @@ void FOTGScenery::Inspect(UWorld* World,const FString& Feature)
 		auto* Site=It->Scenery.Get();
 		if (!Site || !Site->Round.IsValid()) continue;
 		auto* Player=Site->Round.Get();
+		for (const auto& Run : Site->Circuits)
+		{
+			const TCHAR* Kind=Run.Job==EJob::Marshal ? TEXT("marshal"):Run.Job==EJob::Golf ? TEXT("golfcart"):
+				Run.Job==EJob::Service ? TEXT("maintenance"):TEXT("fairway");
+			if (Feature!=Kind || !Run.Crew.IsValid() || !Run.Crew->IsVisible()) continue;
+			const auto* Unit=Run.Crew.Get();
+			const auto P=Unit->GetComponentLocation();
+			UE_LOG(LogTemp,Display,TEXT("Inspect %s at %s, %.1f m/s"),Kind,*P.ToString(),Run.Speed);
+			Player->FreeLookAt(P+FVector(0,0,94),815,107,Unit->GetComponentRotation().Yaw+(Run.Job==EJob::Service ? 56.:128.));
+			return;
+		}
+		if (Feature==TEXT("group"))
+		{
+			for (const auto& G : Site->Groups) if (G.Hole!=Player->HoleIndex)
+			{
+				Player->FreeLookAt(Site->Ground((G.A+G.B)*.5)+FVector(0,0,81),835,101,FVector(G.A-G.B,0).Rotation().Yaw-94.);
+				return;
+			}
+		}
 		if (Feature==TEXT("pond") && Site->Ducks.Num() && Site->Ducks[0].Body.IsValid())
 			Player->FreeLookAt(Site->Ducks[0].Body->GetComponentLocation(),580,158,43);
 		else if (Feature==TEXT("mower") && Site->Mowers.Num() && Site->Mowers[0].Body.IsValid())
@@ -404,7 +427,7 @@ void FOTGScenery::Inspect(UWorld* World,const FString& Feature)
 
 #if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorldAndArgs InspectActivity(TEXT("OTG.Scenery.Inspect"),
-	TEXT("Inspect the last strike, landing, pond or mower"),
+	TEXT("Inspect strike, landing, pond, mower, marshal, golfcart, maintenance, fairway or group"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* World)
 	{
 		if (Args.Num()) FOTGScenery::Inspect(World,Args[0]);
@@ -413,34 +436,14 @@ static FAutoConsoleCommandWithWorldAndArgs InspectActivity(TEXT("OTG.Scenery.Ins
 
 namespace otg::scenery
 {
-	// A pair waiting on a distant fairway. Bags, caps and angled clubs give
-	// a readable silhouette without spawning actors or animation blueprints.
-	static FModel Golfer(C Shirt, bool Address)
+	static FModel GolfBag(C Shirt)
 	{
 		FModel M;
-		const C Skin(.39f,.19f,.106f), Pants(.047f,.055f,.069f);
-		const double Bend=Address ? .22:.035;
-		const V Neck(Bend,0,Address ? 1.39:1.51), Head=Neck+V(.055,0,.139);
-		M.Rod({0,0,.86},Neck,.152,.178,Shirt);
-		M.Oval(Head,{.102,.099,.138},Skin);
-		M.Oval(Head+Z*.087,{.119,.109,.072},Cream);
-		M.Box(Head+V(.106,0,.066),{.16,.185,.012},Cream);
-		const V Grip(Bend+.23,0,.84);
-		for (double S : {-1.,1.})
-		{
-			const V Boot(0,.193*S,.063),Knee(.06,.15*S,.51);
-			M.Oval(Boot+X*.053,{.147,.062,.052},Cream);
-			M.Rod(Boot,Knee,.054,.078,Pants);
-			M.Rod(Knee,{0,.084*S,.93},.078,.093,Pants);
-			const V Shoulder=Neck+V(-.02,.179*S,-.065),Elbow=Shoulder+V(.065,-.031*S,-.26);
-			M.Rod(Shoulder,Elbow,.076,.053,Shirt);
-			M.Rod(Elbow,Grip,.048,.033,Skin);
-		}
-		const V Blade=Grip+V(Address ? .41:.08,0,-.808);
-		M.Rod(Grip,Blade,.012,.009,Iron);
-		M.Box(Blade,{.045,.11,.042},Iron);
-		const V Base(-.74,.72,.04),Rim=Base+V(.22,0,.89);
+		const V Base(0,0,.01),Rim=Base+V(.22,0,.89);
 		M.Rod(Base,Rim,.096,.131,Shirt*.6f);
+		M.Rod(Rim-Z*.09,Rim,.131,.134,Iron);
+		M.Rod(Rim-Z*.148,Rim-Z*.11,.143,.142,Cream);
+		for (double S : {-1.,1.}) M.Rod(Rim-Z*.18,Base+V(.45,.18*S,0),.014,.009,Iron);
 		for (int32 I=0;I<5;++I)
 		{
 			const V End=Rim+V(.035*I,(I-2)*.046,.21+.14*(I%2));
@@ -470,31 +473,84 @@ void FOTGScenery::BuildGroups()
 					&& Course.Ground.GroundDrawnAt(Q.X*100.,Q.Y*100.);
 			};
 			if (!Clear(P) || !Clear(B) || Groups.ContainsByPredicate([&](const FPair& G){ return (P-G.A).Size()<245.; })) continue;
-			auto* A1=Model(Golfer(C(.055f,.167f,.29f),true));
-			auto* A2=Model(Golfer(C(.43f,.071f,.036f),false));
+			auto* A1=Model(Person(TEXT("Address")));
+			auto* A2=Model(Person(TEXT("Partner")));
 			const FRotator Look=V(Axis,0).Rotation();
-			if (A1) { A1->SetWorldLocationAndRotation(Ground(P),Look); A1->SetVisibility(false); }
-			if (A2) { A2->SetWorldLocationAndRotation(Ground(B),Look); A2->SetVisibility(false); }
-			Groups.Add({I,P,B,A1,A2});
+			// Plant the feet and club on the local grade. The lead's stance
+			// runs parallel to the shot, with the ball out to the side.
+			auto PlacePlayer=[&](UStaticMeshComponent* Player,V2 At,bool Lead)->UStaticMeshComponent*
+			{
+				if (!Player) return nullptr;
+				const V2 Right(-Axis.Y,Axis.X);
+				const V2 Slope=Axis*(Height(At+Axis*.5)-Height(At-Axis*.5))
+					+Right*(Height(At+Right*.5)-Height(At-Right*.5));
+				const FQuat Pose=FRotationMatrix::MakeFromZX(V(-Slope,1.),V(Lead ? Right:Axis,0.)).ToQuat();
+				Player->SetWorldLocationAndRotation(Ground(At),Pose);
+				auto* Head=Model(Person(Lead ? TEXT("AddressHead"):TEXT("PartnerHead")));
+				if (Head)
+				{
+					Head->AttachToComponent(Player,FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+					// Local neck pivots in cm from design/course-people/build.py.
+					Head->SetRelativeLocation(Lead ? V(17.0092,0,141.9953):V(1,0,153));
+				}
+				Player->SetVisibility(false,true);
+				return Head;
+			};
+			auto PlaceBag=[&](UStaticMeshComponent* Player,V2 At,C Colour)
+			{
+				if (Player) if (auto* Bag=Model(GolfBag(Colour)))
+				{
+					Bag->AttachToComponent(Player,FAttachmentTransformRules::KeepWorldTransform);
+					Bag->SetAbsolute(true,true,true);
+					Bag->SetWorldLocationAndRotation(Ground(At-Axis*.74+V2(-Axis.Y,Axis.X)*.72),Look);
+				}
+			};
+			PlaceBag(A1,P,C(.055f,.167f,.29f));
+			PlaceBag(A2,B,C(.43f,.071f,.036f));
+			auto* LeadHead=PlacePlayer(A1,P,true);
+			auto* PartnerHead=PlacePlayer(A2,B,false);
+			Groups.Add({I,P,B,A1,A2,LeadHead,PartnerHead});
 			break;
 		}
 	}
 }
 
-void FOTGScenery::MoveGroups(V2 Viewer)
+void FOTGScenery::MoveGroups(V2 Viewer,float Dt)
 {
 	if (!Round.IsValid()) return;
+	const auto Cart=Driver();
 	for (auto& G : Groups)
 	{
 		const double Dist=(G.A-Viewer).Size();
-		const bool Visible=G.Hole!=Round->HoleIndex && Dist>72. && Dist<295. && Round->Weather.RainMm<4.
+		const bool Space=!Cart || (G.Lead.IsValid() && G.Lead->IsVisible()) ||
+			((Cart.GetValue()-G.A).Size()>3. && (Cart.GetValue()-G.B).Size()>3.);
+		const bool Visible=Space && (Round->IsDriving() || G.Hole!=Round->HoleIndex) && Dist<320. && Round->Weather.RainMm<4.
 			&& (Round->SunHour<0 || (Round->SunHour>5. && Round->SunHour<20.));
 		for (auto* Body : {G.Lead.Get(),G.Partner.Get()})
-			if (Body && Body->IsVisible()!=Visible) Body->SetVisibility(Visible);
-		if (Visible && G.Partner.IsValid())
+			if (Body && Body->IsVisible()!=Visible) Body->SetVisibility(Visible,true);
+		if (!Visible) continue;
+		const bool Alert=Cart && (G.A-Cart.GetValue()).Size()<21.;
+		for (auto* Body : {G.Lead.Get(),G.Partner.Get()})
 		{
-			const auto Facing=FVector(G.A-G.B,0).Rotation();
-			G.Partner->SetWorldRotation(Facing+FRotator(0,16.*FMath::Sin(.36*Elapsed+G.Hole),0));
+			if (!Body) continue;
+			const bool Lead=Body==G.Lead.Get();
+			const auto Location=Body->GetComponentLocation()*.01;
+			const V2 Axis=(G.A-G.B).GetSafeNormal();
+			if (auto* Head=Lead ? G.LeadHead.Get():G.PartnerHead.Get())
+			{
+				// Keep the club, feet and ball still. The lead looks up from
+				// address, while the other player follows the passing cart.
+				double Yaw=Lead ? 0.:14.*FMath::Sin(.36*Elapsed+G.Hole);
+				if (Alert)
+				{
+					const FVector ToCart(Cart.GetValue()-(Lead ? G.A:G.B),0);
+					Yaw=Body->GetComponentQuat().UnrotateVector(ToCart).Rotation().Yaw;
+					Yaw=FMath::Clamp(Yaw,-67.,67.);
+				}
+				const FRotator Look(Alert && Lead ? 35.:0.,Yaw,0.);
+				Head->SetRelativeRotation(FMath::RInterpTo(Head->GetRelativeRotation(),Look,Dt,4.8f));
+			}
+			if (Course.Traffic) Course.Traffic->Pedestrians.Add({V2(Location),Axis,Location.Z,.65,.65});
 		}
 	}
 }

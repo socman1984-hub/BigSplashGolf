@@ -82,6 +82,8 @@ private:
 	struct FHare
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Body,Head;
+		V2 From{},To{};
+		double Dash=-100.;
 	};
 	TArray<FHare> Hares;
 	TArray<V2> Habitats;
@@ -130,6 +132,7 @@ private:
 		TWeakObjectPtr<UStaticMeshComponent> Body,Left,Right;
 		FVector Centre;
 		double Phase;
+		double FlightOffset=0.;
 	};
 	TArray<FDuck> Ducks;
 	TArray<FDrifter> Leaves;
@@ -144,11 +147,31 @@ private:
 	{
 		int32 Hole;
 		V2 A,B;
-		TWeakObjectPtr<UStaticMeshComponent> Lead,Partner;
+		TWeakObjectPtr<UStaticMeshComponent> Lead,Partner,LeadHead,PartnerHead;
 	};
 	TArray<FPair> Groups;
 	void BuildGroups();
-	void MoveGroups(V2 Viewer);
+	void MoveGroups(V2 Viewer,float Dt);
+	enum class EJob { Golf, Marshal, Service, Mow };
+	struct FCircuit
+	{
+		EJob Job;
+		int32 Hole;
+		TArray<V2> Points;
+		TArray<double> Distance;
+		V2 At(double S) const;
+		double Travel=0.,Speed=0.,Roll=0.,Wait=0.,Stop=0.;
+		int32 Instance=INDEX_NONE;
+		TWeakObjectPtr<UStaticMeshComponent> Crew;
+	};
+	TArray<FCircuit> Circuits;
+	TArray<TSharedPtr<struct FOTGVehicleBatch>> Fleet;
+	void BuildCircuits();
+	void MoveFleet(float Dt);
+	bool ClearLane(V2 P) const;
+	TArray<V2> CartPath(V2 Tee,V2 Goal) const;
+	TOptional<V2> Driver() const;
+	void ScatterHares();
 	double NextFall=0.;
 	int32 NextLeaf=0;
 	FRandomStream Autumn;

@@ -143,7 +143,7 @@ void FOTGScenery::Tick(float Dt)
 		if (auto* Head=Hares[I].Head.Get())
 		{
 			// Lower the head to feed, pausing to look around.
-			const double Graze=FMath::SmoothStep(-.28,.43,FMath::Cos(.57*Elapsed+I*1.63));
+			const double Graze=Elapsed-Hares[I].Dash<4. ? 0.:FMath::SmoothStep(-.28,.43,FMath::Cos(.57*Elapsed+I*1.63));
 			Head->SetRelativeRotation(FRotator(-49.*Graze,18.*(1.-Graze)*FMath::Sin(Elapsed*.9+I),0.));
 		}
 	for (const auto& B : Birds)

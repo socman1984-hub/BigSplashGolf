@@ -7,6 +7,7 @@ public class OpenTeeGolf : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		RuntimeDependencies.Add("$(ProjectDir)/MenuArt/...", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(ProjectDir)/CoursePeople/...", StagedFileType.UFS);
 		// (the ball's recorded sounds: OTGBallRecordings.cpp)
 		RuntimeDependencies.Add("$(ProjectDir)/BallSounds/...", StagedFileType.UFS);
 		// (every header by its folder - "Round/OTGRound.h", "UI/SOTGHud.h" - public or private; see README.md)
