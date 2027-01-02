@@ -44,6 +44,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Visuals/OTGVisualsInterface.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
@@ -224,9 +225,14 @@ void FOTGRoundScene::ApplyLook()
 	P.bOverride_ColorGainShadows = true;
 	P.ColorGainShadows = FVector4(Sh, Sh, Sh, 1);
 	// (the Meridian sky: the sun, sky, fog and clouds are its - OTGSky.cpp)
+	auto NotifyVisualsProvider = [&]() {
+		if (IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider())
+			VisualsProvider->OnApplyLook({ Round->GetWorld(), LookVolume, otg::prefs::Cartoon(), float(Elev), float(Round->Weather.Cloud), Round->Weather.RainMm > 0.05 });
+	};
 	if (EnsureSky())
 	{
 		ApplySky();
+		NotifyVisualsProvider();
 		return;
 	}
 	for (TActorIterator<ADirectionalLight> It(Round->GetWorld()); It; ++It)
@@ -292,6 +298,7 @@ void FOTGRoundScene::ApplyLook()
 	}
 	// (the weather works from these now)
 	BaseSun = BaseFogDensity = BaseRayleigh = BaseMie = BaseSkyLight = -1;
+	NotifyVisualsProvider();
 }
 
 // ------------------------------------------------------------------ the weather

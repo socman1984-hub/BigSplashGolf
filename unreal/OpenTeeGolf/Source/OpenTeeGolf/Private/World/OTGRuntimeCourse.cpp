@@ -44,6 +44,7 @@
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
 #include "HAL/IConsoleManager.h"
+#include "Visuals/OTGVisualsInterface.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
@@ -70,6 +71,8 @@ void AOTGRuntimeCourse::QualityChanged()
 {
 	otg::vram::Apply(true);
 	if (bNanitePlaying) CourseNaniteDetail(true);
+	if (IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider())
+		VisualsProvider->OnCourseQualityChanged();
 }
 
 AOTGRuntimeCourse::AOTGRuntimeCourse()
@@ -160,6 +163,7 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	const int32 Batch = Quads > 64 ? 2 : 8;
 	for (int32 From = 0; From < Total; From += Batch)
 		Steps.Add({ GroundStep, [this, From, Batch, Total]() { Ground.BuildGroundTiles(From, FMath::Min(From + Batch, Total)); } });
+	Steps.Add({ GroundStep, [this]() { Ground.FinishGround(); } });
 	Steps.Add({ TEXT("Trees"), [this]() { Trees.BuildTrees(); } });
 	Steps.Add({ TEXT("Rocks and water"), [this]() { Trees.BuildBoulders(); Water.BuildWater(); Water.BuildSea(); } });
 	Steps.Add({ TEXT("The land round it"), [this]() { FarLand.BuildFarLand(); } });

@@ -39,6 +39,7 @@
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
 #include "HAL/IConsoleManager.h"
+#include "Visuals/OTGVisualsInterface.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
@@ -51,24 +52,43 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 void FOTGCourseGround::BuildGround(TFunction<void(float, const FString&)> Progress)
 {
 	PrepareGround();
-	const int32 Total = TileCount * TileCount;
-	for (int32 From = 0; From < Total; From += 32)
+	if (!bGroundTilesOverridden)
 	{
-		BuildGroundTiles(From, FMath::Min(From + 32, Total));
-		if (Progress) Progress(0.05f + 0.5f * FMath::Min(From + 32, Total) / float(Total), TEXT("The ground"));
+		const int32 Total = TileCount * TileCount;
+		for (int32 From = 0; From < Total; From += 32)
+		{
+			BuildGroundTiles(From, FMath::Min(From + 32, Total));
+			if (Progress) Progress(0.05f + 0.5f * FMath::Min(From + 32, Total) / float(Total), TEXT("The ground"));
+		}
+		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: %d tiles of %d samples, %d levels of detail"), Tiles.Num(), TileQuads, Lods);
 	}
-	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: %d tiles of %d samples, %d levels of detail"), Tiles.Num(), TileQuads, Lods);
+	FinishGround();
+}
+
+void FOTGCourseGround::FinishGround()
+{
+	if (!Course->GroundMat && !bGroundTilesOverridden) return;
+	if (IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider())
+	{
+		const FOTGVisualsCourseContext VisualsCtx{ Course->GetWorld(), Course, Course->Data ? Course->Data->CourseName : FString(), Course->Data ? Course->Data->ExportDir : FString(), otg::prefs::Cartoon(), Course->LandCm };
+		VisualsProvider->OnGroundBuilt(VisualsCtx);
+	}
 }
 
 void FOTGCourseGround::PrepareGround()
 {
+	bGroundTilesOverridden = false;
 	// (the Simple (cartoon) quality: the flat colours by the masks, build_course.py build_toon_ground)
 	UMaterialInterface* Base = otg::prefs::Cartoon() ? Load<UMaterialInterface>(TEXT("M_CourseGround_Toon")) : nullptr;
 	if (otg::prefs::Cartoon()) UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: Simple (cartoon) quality%s"), Base ? TEXT("") : TEXT(" - no M_CourseGround_Toon in the game's content, the usual ground"));
+	IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider();
+	const FOTGVisualsCourseContext VisualsCtx{ Course->GetWorld(), Course, Course->Data ? Course->Data->CourseName : FString(), Course->Data ? Course->Data->ExportDir : FString(), otg::prefs::Cartoon(), Course->LandCm };
+	if (!Base && !VisualsCtx.bCartoon && VisualsProvider) Base = VisualsProvider->OverrideGroundBaseMaterial(VisualsCtx);
 	if (!Base) Base = Load<UMaterialInterface>(TEXT("M_CourseGround_Runtime"));
 	if (!Base) { UE_LOG(LogOTGRuntimeCourse, Error, TEXT("No M_CourseGround_Runtime in the game's content (unreal/make_assets.ps1)")); return; }
 	Course->GroundMat = UMaterialInstanceDynamic::Create(Base, Course);
 	Course->SetPictures(Course->GroundMat);
+	if (VisualsProvider) VisualsProvider->ConfigureGroundMaterial(VisualsCtx, Course->GroundMat);
 	if (const auto* Site=FOTGScenery::For(Course))
 	{
 		Course->GroundMat->SetVectorParameterValue(TEXT("RegionalSoil"),Site->Profile().Soil);
@@ -109,6 +129,8 @@ void FOTGCourseGround::PrepareGround()
 	TileQuads = N > 2049 ? 128 : 64;   // (a tile's samples a side: bigger tiles on a big course)
 	TileCount = FMath::DivideAndRoundUp(N - 1, TileQuads);
 	PlanGroundTiles();
+	if (VisualsProvider && VisualsProvider->OverrideBuildGroundTiles(VisualsCtx))
+		bGroundTilesOverridden = true;
 }
 
 // Which of the ground's tiles to draw. The ground is a square round the course, and past the course
@@ -746,6 +768,7 @@ void FOTGCourseGround::ApplyWalls(bool bRedraw)
 
 void FOTGCourseGround::RedrawTiles(const TSet<int32>& Which)
 {
+	if (bGroundTilesOverridden) return;
 	for (const int32 Idx : Which)
 	{
 		if (TObjectPtr<UStaticMeshComponent>* C = TileAt.Find(Idx))
@@ -930,7 +953,7 @@ void FOTGCourseGround::SettleWater()
 // Tiles From..To-1 of the ground (row by row)
 void FOTGCourseGround::BuildGroundTiles(int32 From, int32 To)
 {
-	if (!Course->GroundMat) return;
+	if (bGroundTilesOverridden || !Course->GroundMat) return;
 
 	const int32 N = Course->Data->HeightSamples;
 	const double Step = Course->Data->MetresPerSample * 100.0;
