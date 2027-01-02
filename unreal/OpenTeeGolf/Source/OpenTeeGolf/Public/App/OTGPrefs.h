@@ -324,12 +324,17 @@ namespace otg::prefs
 
 	// The ground (course conditions): "weather" as the weather has left it - soft after rain, firm after
 	// a dry spell, from the days before where the weather's live (FOTGWeather::Ground) - or always
-	// "soft", "normal" or "firm" (FOTGWeather::PlayWet)
+	// "soft", "normal", "firm" or "veryfirm" (FOTGWeather::PlayWet)
+	inline TArray<FString> GroundKeys() { return { TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm"), TEXT("veryfirm") }; }
+	inline FString GroundLabel(const FString& V)
+	{
+		return V == TEXT("soft") ? TEXT("Soft") : V == TEXT("normal") ? TEXT("Normal") : V == TEXT("firm") ? TEXT("Firm") : V == TEXT("veryfirm") ? TEXT("Very firm") : TEXT("As the weather left it");
+	}
 	inline FString Ground()
 	{
 		FString S;
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Ground"), S, GGameUserSettingsIni);
-		return S == TEXT("soft") || S == TEXT("normal") || S == TEXT("firm") ? S : FString(TEXT("weather"));
+		return GroundKeys().Contains(S) ? S : FString(TEXT("weather"));
 	}
 	inline void SetGround(const FString& S)
 	{

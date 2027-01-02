@@ -41,6 +41,7 @@ namespace otg
 			double kineticFriction = 0, rollingFriction = 0, grassViscosity = 0, criticalAngle = 0, spinbackResponseScale = 0;
 			double spinbackThetaBoostMax = 0, spinbackSpinStartRpm = 0, spinbackSpinEndRpm = 0, spinbackSpeedStartMps = 0, spinbackSpeedEndMps = 0;
 			double rollingSpinScale = 1, slidingSpinScale = 1, restitutionScale = 1, impactRetentionScale = 1, landingKeepScale = 1, impactPlowRatio = 0;
+			double firmness = 0;              // (the game's own, a green: 1 very firm, 0 normal, -1 soaked - how much of a landing it lets through)
 			// (turf: the landing loss read from the impact - exp(-landingAngleLoss vn/vt), and backspin's grip -
 			// the speed-squared grass drag along the ground, and the drag shares of a shot struck along the ground)
 			double landingAngleLoss = 0, landingSpinLoss = 0, grassFormDrag = 0, struckViscosityScale = 1, struckFormDragScale = 1;

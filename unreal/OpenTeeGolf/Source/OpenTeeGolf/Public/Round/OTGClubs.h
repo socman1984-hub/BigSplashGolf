@@ -34,6 +34,19 @@ namespace otg::clubs
 	OPENTEEGOLF_API bool Kept(const FString& Player, FString& Codes);
 	OPENTEEGOLF_API void SetBag(const FString& Player, const TArray<FString>& Codes);
 	OPENTEEGOLF_API void ClearBag(const FString& Player);      // (back to everyone's; "": back to the standard one)
+	// The back spin a part swing keeps (Share: of the full swing's ball speed). Spin comes from the speed the
+	// face has through the ball, so a chip has a fraction of a full wedge's
+	OPENTEEGOLF_API double PartSpin(double FullSpin, double Share);
+	// Where the ball is in the stance, for a swing made without a launch monitor (which would have measured what
+	// it did): -2 well back to 2 well forward, 0 the club's own place. Back takes loft off: lower, with a little
+	// more speed and less spin. Forward adds it: higher and softer, and shorter
+	constexpr int32 BallPosMost = 2;
+	OPENTEEGOLF_API void AtBallPos(int32 Pos, double& Mph, double& Vla, double& Spin);
+	OPENTEEGOLF_API const TCHAR* BallPosName(int32 Pos);       // ("back in your stance"; "" for 0)
+	// The power (the swing meter's: 1 a full swing, ball speed as its square root) that finishes a shot Yards away
+	// on a level green like this one, its roll counted; 1 when it doesn't get there. Least: the meter's least
+	constexpr double LeastPower = 0.02;
+	OPENTEEGOLF_API double PowerFor(const FClub& C, int32 Pos, double Yards, double Boost, double Wet, double Stimp);
 	// The club in a bag whose typical carry is nearest (never the putter)
 	OPENTEEGOLF_API FString Nearest(const TArray<FString>& Codes, double Yards);
 }

@@ -69,6 +69,7 @@ double FOTGWeather::PlayWet() const
 	if (Pick == TEXT("soft")) return FMath::Max(Rain, 0.6);
 	if (Pick == TEXT("normal")) return Rain;
 	if (Pick == TEXT("firm")) return Rain > 0 ? Rain : -0.5;
+	if (Pick == TEXT("veryfirm")) return Rain > 0 ? Rain : -1.0;
 	return Rain > 0 ? FMath::Max(Rain, Ground) : FMath::Clamp(Ground, -0.5, 1.0);
 }
 
@@ -76,7 +77,7 @@ FString FOTGWeather::GroundText() const
 {
 	const double W = PlayWet();
 	if (Wetness() > 0 && W <= Wetness()) return TEXT("wet ground");
-	return W >= 0.15 ? TEXT("soft ground") : W <= -0.15 ? TEXT("firm ground") : TEXT("");
+	return W >= 0.15 ? TEXT("soft ground") : W <= -0.75 ? TEXT("very firm ground") : W <= -0.15 ? TEXT("firm ground") : TEXT("");
 }
 
 double FOTGWeather::GroundFrom(const TArray<double>& RainMm, const TArray<double>& DryingMm)

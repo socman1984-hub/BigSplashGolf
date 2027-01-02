@@ -71,7 +71,12 @@ public:
 	struct FSwingMeter { int32 Stage = 0; double Marker = 0, Power = -1, Target = -1; bool bRising = true; };
 	FSwingMeter Swing;
 	bool MaySwing(bool bSay);          // (the player's own turn, with nothing else on the screen; bSay: a toast says why not)
-	double SwingTarget() const;        // (the power the shot needs, on the bar)
+	double SwingTarget() const;        // (the power the shot needs, on the bar - a part swing's to finish there, its roll counted)
+	// The ball's place in the stance (otg::clubs::AtBallPos), for the swing meter, the stick and the test shot:
+	// Step -1 farther back, 1 farther forward, round from one end to the other. Back in its usual place after
+	// each shot on a course; the range keeps it
+	void StepBallPos(int32 Step);
+	int32 BallPos = 0;
 	// (the bar's share of its full speed: slower for a short shot, whose tick it would pass before anyone
 	// could react - at least 0.7 s up to it - and back to full speed once well past the tick)
 	static double SwingPace(double Target, double Marker)

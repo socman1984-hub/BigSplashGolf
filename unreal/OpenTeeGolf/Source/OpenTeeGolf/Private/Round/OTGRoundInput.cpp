@@ -7,6 +7,7 @@
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
+#include "Round/OTGClubs.h"
 
 #include "Camera/CameraActor.h"
 #include "Components/DirectionalLightComponent.h"
@@ -113,7 +114,6 @@ void AOTGRound::TestShot()
 	}
 	const FClub& C = Clubs[ClubIndex(Club)];
 	FOTGBallData B;
-	const double D = bRange ? AimDist : DistToPin();
 	if (Club == TEXT("PT"))
 	{
 		const double Mps = PuttMps(0);
@@ -125,12 +125,13 @@ void AOTGRound::TestShot()
 	}
 	else
 	{
-		const double Yd = D * M_TO_YD;
-		const double Scale = C.CarryYd > Yd && C.CarryYd > 0 && ClubIndex(Club) >= ClubIndex(TEXT("PW")) ? FMath::Sqrt(FMath::Max(0.15, Yd / C.CarryYd)) : 1.0;
-		B.Speed = C.Mph * Scale * FMath::FRandRange(0.98, 1.02);
-		B.VLA = C.Vla * FMath::FRandRange(0.95, 1.05);
+		const double Scale = ClubIndex(Club) >= ClubIndex(TEXT("PW")) ? FMath::Sqrt(SwingTarget()) : 1.0;
+		double Mph = C.Mph * Scale, Vla = C.Vla, Spin = otg::clubs::PartSpin(C.Spin, Scale);
+		otg::clubs::AtBallPos(BallPos, Mph, Vla, Spin);
+		B.Speed = Mph * FMath::FRandRange(0.98, 1.02);
+		B.VLA = Vla * FMath::FRandRange(0.95, 1.05);
 		B.HLA = FMath::FRandRange(-2.5, 2.5);
-		B.TotalSpin = C.Spin * FMath::FRandRange(0.9, 1.1);
+		B.TotalSpin = Spin * FMath::FRandRange(0.9, 1.1);
 		B.SpinAxis = FMath::FRandRange(-8.0, 8.0);
 	}
 	OnShot(OTGToShot(B, TEXT("test"), TEXT("test shot")));
@@ -161,8 +162,29 @@ double AOTGRound::SwingTarget() const
 {
 	if (Club == TEXT("PT")) return SwingPuttFull;
 	const FClub& C = Clubs[ClubIndex(Club)];
-	const double Need = bRange && !RangeMode.Game ? 1.0 : C.CarryYd > 0 ? (bRange ? AimDist : DistToPin()) * M_TO_YD / C.CarryYd : 1.0;
-	return Need < 0.98 ? FMath::Max(0.05, Need) : 1.0;
+	if ((bRange && !RangeMode.Game) || C.CarryYd <= 0) return 1.0;
+	// (worked out again only when something it's from changes: the meter asks every frame)
+	const double Yd = (bRange ? AimDist : DistToPin()) * M_TO_YD, Wet = Weather.PlayWet(), Green = Stimp(), Boost = BoostFactor();
+	static FString Was;
+	static double Need = 1;
+	if (const FString Now = FString::Printf(TEXT("%s %d %.1f %.2f %.1f %.3f"), *Club, BallPos, Yd, Wet, Green, Boost); Now != Was)
+	{
+		Was = Now;
+		Need = otg::clubs::PowerFor(C, BallPos, Yd, Boost, Wet, Green);
+	}
+	return Need < 0.98 ? Need : 1.0;
+}
+
+void AOTGRound::StepBallPos(int32 Step)
+{
+	if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
+	if (Phase != EPhase::Ready || IsDriving() || Replay.bWatch || IsMovingOnTee() || Stick.bOn || Swing.Stage == 1 || Swing.Stage == 2) return;
+	if (Club == TEXT("PT")) { HudView.Toast(TEXT("Ball in your stance: not for putts"), 1.5f); return; }
+	constexpr int32 Most = otg::clubs::BallPosMost, Places = 2 * Most + 1;
+	BallPos = (BallPos + Step + Most + Places) % Places - Most;
+	HudView.UpdateHudInfo();
+	HudView.Toast(BallPos == 0 ? FString(TEXT("Ball in its usual place")) : FString::Printf(TEXT("Ball %s: %s"), otg::clubs::BallPosName(BallPos),
+		BallPos < 0 ? TEXT("lower, with more run") : TEXT("higher and softer, and shorter")), 2.f);
 }
 
 void AOTGRound::SwingKey()
@@ -211,11 +233,13 @@ void AOTGRound::StrikeSwing(double P, double Miss, double Kept, const TCHAR* Sou
 	else
 	{
 		const FClub& C = Clubs[ClubIndex(Club)];
-		const double Scale = P > 1 ? 1 + (P - 1) * 0.4 : FMath::Sqrt(FMath::Max(0.05, P));
-		B.Speed = C.Mph * Scale * Kept * FMath::FRandRange(0.99, 1.01);
-		B.VLA = C.Vla * FMath::FRandRange(0.97, 1.03);
+		const double Scale = P > 1 ? 1 + (P - 1) * 0.4 : FMath::Sqrt(FMath::Max(otg::clubs::LeastPower, P));
+		double Mph = C.Mph * Scale, Vla = C.Vla, Spin = otg::clubs::PartSpin(C.Spin, Scale);
+		otg::clubs::AtBallPos(BallPos, Mph, Vla, Spin);
+		B.Speed = Mph * Kept * FMath::FRandRange(0.99, 1.01);
+		B.VLA = Vla * FMath::FRandRange(0.97, 1.03);
 		B.HLA = Miss * 5.0 + FMath::FRandRange(-0.6, 0.6);
-		B.TotalSpin = C.Spin * FMath::Lerp(0.75, 1.0, FMath::Min(P, 1.0)) * FMath::FRandRange(0.95, 1.05);
+		B.TotalSpin = Spin * FMath::FRandRange(0.95, 1.05);
 		B.SpinAxis = Miss * 12.0 + FMath::FRandRange(-1.5, 1.5);
 	}
 	UE_LOG(LogOTGRound, Display, TEXT("%s: power %.2f, off the line %.2f - %.1f mph, launch %.1f, start %.1f, axis %.1f"), Source, P, Miss, B.Speed.Get(0), B.VLA.Get(0), B.HLA.Get(0), B.SpinAxis.Get(0));

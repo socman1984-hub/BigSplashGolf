@@ -293,9 +293,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					},
 					[this](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Rebuild(); }, 14)));
 			// the ground: as the weather left it, or always soft, normal or firm (otg::prefs::Ground)
-			C.Add(TEXT("Course conditions"), TEXT("How the ground plays. \"As the weather left it\": with live weather, rain in the last couple of days leaves it soft (the ball stops sooner) and a dry week leaves it firm (more bounce and run, quicker greens); with any other weather only rain softens it. Or play it soft, normal or firm every time."),
-				SetDrop(Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
-					[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
+			C.Add(TEXT("Course conditions"), TEXT("How the ground plays. \"As the weather left it\": with live weather, rain in the last couple of days leaves it soft (the ball stops sooner) and a dry week leaves it firm (more bounce and run, quicker greens); with any other weather only rain softens it. Or play it the same every time, from soft to very firm. The firmer it is, the more chips and approach shots run on after they land."),
+				SetDrop(Dropdown(otg::prefs::GroundKeys(), otg::prefs::Ground(),
+					[](const FString& V) { return otg::prefs::GroundLabel(V); },
 					[this](const FString& V) { otg::prefs::SetGround(V); Rebuild(); }, 14)));
 			// sloped lies: the slope the ball sits on changes the shot (otg::prefs::SlopedLies)
 			C.Add(TEXT("Sloped lies"), TEXT("A ball on a slope plays as if you stood on it. Uphill launches higher and downhill lower; with the ball above your feet it goes left and hooks, below them it goes right and fades (the other way round left-handed). The more loft, the more it turns. The line under your lie says what it'll do. Putts aren't changed. Off: every shot plays as from flat ground. Always on in online games."),

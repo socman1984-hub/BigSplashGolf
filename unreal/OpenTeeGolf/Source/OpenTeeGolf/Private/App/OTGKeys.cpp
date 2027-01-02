@@ -20,6 +20,8 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("aim_fast"), TEXT("Aim faster (hold with aiming)"), { EKeys::LeftShift, EKeys::RightShift }, true },
 		{ TEXT("test_shot"), TEXT("Quick test shot"), { EKeys::SpaceBar } },
 		{ TEXT("swing"), TEXT("Swing meter (no launch monitor)"), { EKeys::X } },
+		{ TEXT("ball_back"), TEXT("Ball back in your stance (lower; no launch monitor)"), { EKeys::Comma } },
+		{ TEXT("ball_forward"), TEXT("Ball forward in your stance (higher; no launch monitor)"), { EKeys::Period } },
 		{ TEXT("continue"), TEXT("Skip / continue"), { EKeys::Enter } },
 		{ TEXT("cart"), TEXT("Drive golf cart / return to ball"), { EKeys::E } },
 		{ TEXT("ghost"), TEXT("Show or hide ghost"), { EKeys::J } },
@@ -57,7 +59,7 @@ namespace
 			{ TEXT("aim_fast"), EKeys::Gamepad_LeftShoulder }, { TEXT("slope_grid"), EKeys::Gamepad_RightShoulder },
 			{ TEXT("continue"), EKeys::Gamepad_FaceButton_Bottom }, { TEXT("replay"), EKeys::Gamepad_FaceButton_Right },
 			{ TEXT("swing"), EKeys::Gamepad_FaceButton_Left }, { TEXT("scorecard"), EKeys::Gamepad_FaceButton_Top },
-			{ TEXT("caddie_talk"), EKeys::Gamepad_LeftTrigger }, { TEXT("free_view"), EKeys::Gamepad_LeftThumbstick },
+			{ TEXT("ball_back"), EKeys::Gamepad_RightTrigger }, { TEXT("caddie_talk"), EKeys::Gamepad_LeftTrigger }, { TEXT("free_view"), EKeys::Gamepad_LeftThumbstick },
 			{ TEXT("flyover"), EKeys::Gamepad_Special_Left }, { TEXT("menu"), EKeys::Gamepad_Special_Right },
 		};
 		return M;
@@ -159,6 +161,8 @@ FString otg::keys::KeyName(const FKey& Key)
 	if (Key == EKeys::Escape) return TEXT("Esc");
 	if (Key == EKeys::LeftShift) return TEXT("Left Shift");
 	if (Key == EKeys::RightShift) return TEXT("Right Shift");
+	if (Key == EKeys::Comma) return TEXT("Comma");
+	if (Key == EKeys::Period) return TEXT("Period");
 	if (const FString* N = PadNames().Find(Key)) return *N;
 	return Key.GetDisplayName(false).ToString();
 }
@@ -215,7 +219,7 @@ namespace
 
 FString otg::keys::HudLine()
 {
-	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("continue"), TEXT("skip / continue") },
+	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("ball_back"), TEXT("ball back in your stance") }, { TEXT("ball_forward"), TEXT("ball forward") }, { TEXT("continue"), TEXT("skip / continue") },
 		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("tee_move"), TEXT("move on the tee") }, { TEXT("clear_view"), TEXT("clear view") }, { TEXT("flyover"), TEXT("flyover") }, { TEXT("cart"), TEXT("drive cart") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") }, { TEXT("slope_grid"), TEXT("green slopes") },
 		{ TEXT("weather"), TEXT("weather") }, { TEXT("designer"), TEXT("designer") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } },
 		TEXT("Click the ground or the map to aim     ") + StickHelp() + AimAndClubs(TEXT("fine aim")));
@@ -225,7 +229,7 @@ FString otg::keys::RangeLine()
 {
 	TArray<FString> NewBall;
 	for (const TCHAR* Id : { TEXT("continue"), TEXT("mulligan") }) if (Get(Id).Num()) NewBall.Add(Names(Id));
-	FString S = Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") } }, TEXT("Click the ground to aim     ") + StickHelp() + AimAndClubs(TEXT("aim")));
+	FString S = Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("ball_back"), TEXT("ball back in your stance") }, { TEXT("ball_forward"), TEXT("ball forward") } }, TEXT("Click the ground to aim     ") + StickHelp() + AimAndClubs(TEXT("aim")));
 	if (NewBall.Num()) S += TEXT("     ") + FString::Join(NewBall, TEXT(" / ")) + TEXT(": new ball");
 	return S + TEXT("     ") + Line({ { TEXT("scorecard"), TEXT("hide the numbers") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") },
 		{ TEXT("weather"), TEXT("weather and time of day") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } }, FString());
@@ -264,6 +268,7 @@ FString otg::keys::PadLine(EPlace Where)
 		Pair(TEXT("club_up"), TEXT("club_down"), TEXT("club"));
 		Add(TEXT("aim_fast"), TEXT("faster fine aim (hold)"));
 		Add(TEXT("swing"), TEXT("swing meter"));
+		Pair(TEXT("ball_back"), TEXT("ball_forward"), TEXT("ball in your stance"));
 		Add(TEXT("test_shot"), TEXT("quick test shot"));
 		Add(TEXT("shot_panel"), TEXT("test shot panel"));
 	}

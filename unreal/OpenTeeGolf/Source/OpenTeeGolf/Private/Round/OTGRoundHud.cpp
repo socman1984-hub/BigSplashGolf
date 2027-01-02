@@ -523,6 +523,8 @@ void FOTGRoundHud::UpdateHudInfo()
 	}
 	const FClub& C = Clubs[ClubIndex(Round->Club)];
 	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aiming at %s"), C.Name, *Round->Len(Round->AimDist));
+	// (the ball moved in the stance: StepBallPos)
+	if (Round->BallPos != 0 && Round->Phase == AOTGRound::EPhase::Ready && Round->Club != TEXT("PT")) L3 += FString(TEXT("\nBall ")) + otg::clubs::BallPosName(Round->BallPos);
 	// (putting: how far the aim's off the hole, at the hole - the marker's stick - "at the hole" inside 2 cm)
 	if (Round->OnGreen() && !Round->bMini && Round->AimTurn < 0)
 	{

@@ -219,8 +219,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 		if (otg::addons::On(TEXT("gamepad")))
 			Row(TEXT("Stick swing"), Dropdown({ TEXT("easy"), TEXT("normal"), TEXT("hard") }, otg::prefs::StickForgive(), [](const FString& V) { return otg::prefs::StickForgiveLabel(V); },
 				[Again](const FString& V) { otg::prefs::SetStickForgive(V); Again(); }, 14));
-		Row(TEXT("Course conditions"), Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
-			[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
+		Row(TEXT("Course conditions"), Dropdown(otg::prefs::GroundKeys(), otg::prefs::Ground(),
+			[](const FString& V) { return otg::prefs::GroundLabel(V); },
 			[Again](const FString& V) { otg::prefs::SetGround(V); Again(); }, 14));
 		// (the look's applied again as soon as it's changed: FOTGRoundScene::LookStampNow)
 		Row(TEXT("Picture brightness"), Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },

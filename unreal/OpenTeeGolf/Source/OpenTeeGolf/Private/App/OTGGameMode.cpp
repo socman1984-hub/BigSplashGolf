@@ -298,6 +298,8 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("club_down"), [](AOTGRound* R) { R->ChangeClub(-1); });
 	Action(TEXT("test_shot"), [](AOTGRound* R) { R->TestShot(); });
 	Action(TEXT("swing"), [](AOTGRound* R) { R->SwingKey(); });
+	Action(TEXT("ball_back"), [](AOTGRound* R) { R->StepBallPos(-1); });
+	Action(TEXT("ball_forward"), [](AOTGRound* R) { R->StepBallPos(1); });
 	Action(TEXT("continue"), [](AOTGRound* R) { R->Continue(); });
 	Action(TEXT("scorecard"), [](AOTGRound* R) { R->ToggleScorecard(); });
 	Action(TEXT("ghost"), [](AOTGRound* R) { R->ToggleGhost(); });

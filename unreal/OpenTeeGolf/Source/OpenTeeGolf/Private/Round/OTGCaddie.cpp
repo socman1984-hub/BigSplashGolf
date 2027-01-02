@@ -102,8 +102,8 @@ otg::Shot otg::caddie::Strike(const FClub& C, const FForm& F, double Power)
 	S.speedMph = C.Mph * F.Speed * Power;
 	S.vla = C.Vla;
 	S.hla = C.Hla + F.Hla;
-	S.backSpin = C.BackSpin;
-	S.sideSpin = C.SideSpin + F.SideSpin;
+	S.backSpin = otg::clubs::PartSpin(C.BackSpin, Power);
+	S.sideSpin = otg::clubs::PartSpin(C.SideSpin + F.SideSpin, Power);
 	return S;
 }
 

@@ -421,6 +421,18 @@ namespace otg
 				const double w = landingWeight(vn);
 				return w >= 1 ? landing : lerp(1, landing, w);
 			}
+			// (the game's own, a green: what flightRetention leaves a full shot is far too little for a chip or a
+			// pitch, which comes in slowly and releases - it stopped them within a foot or two of their mark. A ball
+			// landing slower than CHIP_FULL_MPS keeps CHIP_KEEP, easing into the full shot's share by FULL_SHOT_MPS.
+			// A firm green lets more of either through, a soft one less)
+			const double CHIP_KEEP = 0.68, CHIP_SPIN_DIVISOR = 20000, CHIP_FULL_MPS = 14, FULL_SHOT_MPS = 23;
+			const double FIRM_CHIP = 0.25, FIRM_FULL = 0.6, FIRM_BITE = 0.35;
+			double greenRetention(double vn, double speed, double rpm, double firmness)
+			{
+				const double full = flightRetention(vn, rpm) * (1 + FIRM_FULL * firmness);
+				const double chip = CHIP_KEEP * std::max(0.5, 1 - rpm / CHIP_SPIN_DIVISOR) * (1 + FIRM_CHIP * firmness);
+				return clamp(lerp(std::max(full, lerp(1, chip, landingWeight(vn))), full, rampUp(speed, CHIP_FULL_MPS, FULL_SHOT_MPS)), 0, 1);
+			}
 			bool usesTurfLanding(const SurfaceParams& s) { return s.landingAngleLoss > 0 || s.landingSpinLoss > 0; }
 			// (a turf impact keeps exp(-k vn/vt) of its tangential speed, and loses backspin's grip on it - bounded
 			// by the contact's Coulomb limit)
@@ -468,7 +480,7 @@ namespace otg
 				const double backspin = dot(w0, cross(dir, n));
 				const double angle = std::atan2(-dot(v0, n), inTL);
 				const double bite = resp.spinBiteScale * surf.spinbackResponseScale * (2.0 / 7) * RADIUS * backspin *
-					clamp((angle - surf.criticalAngle) / 0.1, 0, 1) * rampUp(len(v0), resp.speedRampStartMps, resp.speedRampEndMps);
+					clamp((angle - surf.criticalAngle) / 0.1, 0, 1) * rampUp(len(v0), resp.speedRampStartMps, resp.speedRampEndMps) * (1 - FIRM_BITE * surf.firmness);
 				if (bite <= 0) return;
 				const double fwd = dot(tangent(v, n), dir);
 				if (surf.spinbackResponseScale > 1 && fwd > 0)
@@ -531,7 +543,7 @@ namespace otg
 			const double speed = len(v);
 			const bool turf = usesTurfLanding(surf);
 			double keep = turf ? turfRetention(v, spin, n, incoming, maxJt / MASS, surf)
-				: firstImpact ? flightRetention(incoming, rpm)
+				: firstImpact ? (surf.spinbackResponseScale > 1 ? greenRetention(incoming, speed, rpm, surf.firmness) : flightRetention(incoming, rpm))
 				: speed > 0.1 && B::rolloutSpinRatioThreshold > 0
 				? lerp(B::rolloutLowSpinRetention, B::rolloutHighSpinRetention, std::min((is.ratioRad * RADIUS) / speed / B::rolloutSpinRatioThreshold, 1.0))
 				: B::rolloutHighSpinRetention;
@@ -1087,7 +1099,7 @@ namespace otg
 			auto it = settings.find(surf);
 			if (it != settings.end()) return it->second;
 			of::SurfaceParams sp = SurfaceFor(surf);
-			if (surf == Surface::Green) sp.rollingFriction = greenRolling;
+			if (surf == Surface::Green) { sp.rollingFriction = greenRolling; sp.firmness = -wet; }
 			// (a fairway or tee reads its stimp with the grass it settles into)
 			if (surf == Surface::Fairway || surf == Surface::Tee) sp.rollingFriction = of::FairwayRollingFriction(opts.fairwayStimp, sp);
 			if (wet != 0)

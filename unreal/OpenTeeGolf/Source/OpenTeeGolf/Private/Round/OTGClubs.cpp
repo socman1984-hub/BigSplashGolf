@@ -1,6 +1,7 @@
 // See OTGClubs.h.
 
 #include "Round/OTGClubs.h"
+#include "Physics/OTGBallPhysics.h"
 #include "App/OTGOnlineBackup.h"
 #include "Misc/ConfigCacheIni.h"
 
@@ -169,6 +170,65 @@ FString otg::clubs::Nearest(const TArray<FString>& Codes, double Yards)
 	return Best ? FString(Best->Code) : FString(TEXT("I7"));
 }
 
+double otg::clubs::PartSpin(double FullSpin, double Share)
+{
+	return FullSpin * FMath::Pow(FMath::Clamp(Share, 0.0, 1.0), 0.9);
+}
+
+namespace
+{
+	struct FBallPos { const TCHAR* Name; double Mph, Vla, Spin; };
+	const FBallPos BallPoses[] = {
+		{ TEXT("well back in your stance"), 1.02, 0.66, 0.88 }, { TEXT("back in your stance"), 1.01, 0.83, 0.94 },
+		{ TEXT(""), 1, 1, 1 },
+		{ TEXT("forward in your stance"), 0.97, 1.16, 1.03 }, { TEXT("well forward in your stance"), 0.93, 1.34, 1.05 },
+	};
+	const FBallPos& BallPosAt(int32 Pos) { return BallPoses[FMath::Clamp(Pos, -otg::clubs::BallPosMost, otg::clubs::BallPosMost) + otg::clubs::BallPosMost]; }
+
+	// (a level green all the way)
+	struct FLevelGreen : otg::Course
+	{
+		virtual double HeightAt(double, double) const override { return 0; }
+		virtual otg::V3 NormalAt(double, double) const override { return otg::V3{ 0, 1, 0 }; }
+		virtual otg::Surface SurfaceAt(double, double) const override { return otg::Surface::Green; }
+	};
+}
+
+void otg::clubs::AtBallPos(int32 Pos, double& Mph, double& Vla, double& Spin)
+{
+	const FBallPos& P = BallPosAt(Pos);
+	Mph *= P.Mph;
+	Vla *= P.Vla;
+	Spin *= P.Spin;
+}
+
+const TCHAR* otg::clubs::BallPosName(int32 Pos) { return BallPosAt(Pos).Name; }
+
+double otg::clubs::PowerFor(const FClub& C, int32 Pos, double Yards, double Boost, double Wet, double Stimp)
+{
+	static const FLevelGreen Green;
+	otg::ShotOptions O;
+	O.wet = Wet;
+	O.stimp = Stimp;
+	auto Finish = [&](double Power) {
+		const double Share = FMath::Sqrt(Power);
+		otg::Shot S;
+		S.speedMph = C.Mph * Share * Boost;
+		S.vla = C.Vla;
+		S.backSpin = PartSpin(C.Spin, Share);
+		AtBallPos(Pos, S.speedMph, S.vla, S.backSpin);
+		return otg::SimulateShot(Green, otg::V3{ 0, 0, 0 }, S, O).total * 1.09361;
+	};
+	if (Finish(1) <= Yards) return 1;
+	double Lo = LeastPower, Hi = 1;
+	for (int32 k = 0; k < 12; k++)
+	{
+		const double Mid = (Lo + Hi) / 2;
+		(Finish(Mid) < Yards ? Lo : Hi) = Mid;
+	}
+	return (Lo + Hi) / 2;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Round/OTGCaddie.h"
@@ -191,6 +251,37 @@ bool FOTGClubsTest::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("%s listed shorter than the last"), C.Name), C.CarryYd < LastYd);
 		TestTrue(FString::Printf(TEXT("%s flies shorter than the last"), C.Name), Carry < LastM);
 		LastYd = C.CarryYd; LastM = Carry;
+	}
+	// the ball back in the stance flies lower and runs more, forward higher and less, on full shots and chips
+	struct FLevel : otg::Course
+	{
+		virtual double HeightAt(double, double) const override { return 0; }
+		virtual otg::V3 NormalAt(double, double) const override { return otg::V3{ 0, 1, 0 }; }
+		virtual otg::Surface SurfaceAt(double, double) const override { return otg::Surface::Green; }
+	} Level;
+	for (const TCHAR* Code : { TEXT("I7"), TEXT("SW"), TEXT("LW") })
+		for (const double Power : { 1.0, 0.1 })
+		{
+			double LastApex = -1, LastRun = 1e9;
+			for (int32 Pos = -BallPosMost; Pos <= BallPosMost; Pos++)
+			{
+				const FClub& C = *Find(Code);
+				otg::Shot S;
+				S.speedMph = C.Mph * FMath::Sqrt(Power); S.vla = C.Vla; S.backSpin = PartSpin(C.Spin, FMath::Sqrt(Power));
+				AtBallPos(Pos, S.speedMph, S.vla, S.backSpin);
+				const otg::ShotResult R = otg::SimulateShot(Level, otg::V3{ 0, 0, 0 }, S, otg::ShotOptions());
+				AddInfo(FString::Printf(TEXT("%s at %.0f%%, ball %+d: carry %.1f yd, run %.1f ft, apex %.1f ft"), C.Name, Power * 100, Pos, R.carry * 1.09361, (R.total - R.carry) * 3.28084, R.apex * 3.28084));
+				TestTrue(FString::Printf(TEXT("%s ball %+d: higher than farther back"), C.Name, Pos), R.apex > LastApex);
+				TestTrue(FString::Printf(TEXT("%s ball %+d: runs less than farther back"), C.Name, Pos), R.total - R.carry < LastRun);
+				LastApex = R.apex; LastRun = R.total - R.carry;
+			}
+		}
+	// the power a shot needs: more for a longer one and less on firmer ground, and full when it's out of reach
+	{
+		const FClub& C = *Find(TEXT("SW"));
+		TestTrue(TEXT("More power for longer"), PowerFor(C, 0, 10, 1, 0, 10) < PowerFor(C, 0, 30, 1, 0, 10));
+		TestTrue(TEXT("Less on firm ground"), PowerFor(C, 0, 20, 1, -1, 10) < PowerFor(C, 0, 20, 1, 0, 10));
+		TestEqual(TEXT("Out of reach: a full swing"), PowerFor(C, 0, 200, 1, 0, 10), 1.0);
 	}
 	// a player's own bag, kept in order with the putter, and gone again
 	const FString Me = TEXT("test-otg-clubs");

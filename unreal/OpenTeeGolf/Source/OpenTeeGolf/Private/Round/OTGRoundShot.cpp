@@ -120,6 +120,7 @@ void AOTGRound::OnShot(const FOTGShot& Read)
 		return;
 	}
 	bMovingOnTee = bClearView = false;
+	if (!bRange) BallPos = 0;   // (in its usual place for the next one)
 	// (hit with a foam ball: what a real one would have done, from here on)
 	LastBall = BallAdjust(Read);
 	const FOTGShot Shot = otg::practiceball::AsReal(Read, LastBall);
