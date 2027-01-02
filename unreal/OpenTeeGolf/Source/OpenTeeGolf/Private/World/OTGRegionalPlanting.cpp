@@ -5,6 +5,7 @@
 #include "World/OTGSceneryMesh.h"
 #include "Physics/OTGBallPhysics.h"
 #include "Misc/PackageName.h"
+#include "Scalability.h"
 
 namespace otg::scenery
 {
@@ -147,6 +148,11 @@ void FOTGScenery::RegionalPlanting()
 			const double K=(IsPacific() ? 1260.:51.)/FMath::Max(1.,Mesh->GetBoundingBox().GetSize().Z);
 			for (auto& F : Group) F.SetScale3D(F.GetScale3D()*K);
 			Plant(Mesh,Group,IsPacific() ? 385:78,IsPacific());
+			// The pine's far models have a quarter of its needles. Keep the fuller
+			// one till they're no longer drawn: at 1.5, as the course's own trees
+			// have (CoursePlantDetail), they were bare again 310 m off.
+			if (IsPacific() && Scalability::GetQualityLevels().FoliageQuality>=3)
+				if (auto* PineComp=Cast<UHierarchicalInstancedStaticMeshComponent>(Plants.Last().Get())) PineComp->SetLODDistanceScale(2.5f);
 		}
 		else
 		{

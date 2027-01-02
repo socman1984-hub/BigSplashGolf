@@ -270,7 +270,10 @@ Everything the golf needs runs inside the game, in C++.
   field, big weathered, volcanic - `rocks.model`; a picked rock can have its own, `rockEdits[].model`).
   A KiteDemo model or look loads only when a course uses it; without the pack, a tree drawn as one
   is drawn as its species and a rock as the game's stones. `make_game_assets.py` (`kite_usage`)
-  marks the pack's materials for instancing (else Unreal draws its grey default). `trees.json` (drawn) and
+  marks the pack's materials for instancing (else Unreal draws its grey default).
+  `kite_trees_still` takes SpeedTree's wind out of its trees: it isn't the game's, and heaved the needles
+  off their branches in a light breeze.
+  `kite_needles_far` keeps their leaf pictures' coverage in the small mips, or they're bare branches far off. `trees.json` (drawn) and
   `play.json`'s trees (the ball's) are the same trees in the same order, so both go through
   `UOTGCourseData::ForEachDesignedTree`: the ball meets the trees as drawn
   (`AOTGRound::RefreshTrees` after each change). "Show me" flies the free view to the nearest tree

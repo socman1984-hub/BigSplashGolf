@@ -369,6 +369,61 @@ def kite_usage():
     log("KiteDemo: %d materials checked" % len(done))
 
 
+def kite_trees_still():
+    """KiteDemo's trees stand still. Their materials bend them with SpeedTree's own wind, not the game's
+    (MPC_Wind, kept very slight for trees): in a 2 mph breeze the needles heaved up and down about once a
+    second and came away from their branches (Pebble Beach 1st, the shore pines). Only the wind is taken
+    out of the SpeedTree node - it also turns away the far pictures that don't face the camera, so it stays."""
+    n = 0
+    for d in KITE_DIRS:
+        folder = "/Game/KiteDemo/Environments/" + d
+        if not d.startswith("Trees/") or not eal.does_directory_exist(folder):
+            continue
+        for path in eal.list_assets(folder, recursive=True, include_folder=False):
+            if eal.find_asset_data(path).asset_class_path.asset_name != "Material":
+                continue
+            m = eal.load_asset(path)
+            nodes = [e for e in mel.get_material_expressions(m) if isinstance(e, unreal.MaterialExpressionSpeedTree)
+                     and e.get_editor_property("wind_type") != unreal.SpeedTreeWindType.STW_NONE]
+            if not nodes:
+                continue
+            for e in nodes:
+                e.set_editor_property("wind_type", unreal.SpeedTreeWindType.STW_NONE)
+            mel.recompile_material(m)
+            eal.save_loaded_asset(m)
+            n += 1
+            log("KiteDemo tree material %s: its wind taken out" % m.get_name())
+    log("KiteDemo trees: still (%d materials changed)" % n)
+
+
+def kite_needles_far():
+    """KiteDemo's trees keep their needles far away. Their leaf pictures (each material's mask) thinned out in
+    the smaller mips, and a shore pine 240 m off was pale, bare branches: each mip's alpha is scaled to cover
+    as much as the full picture does, at the value the leaves' material cuts at."""
+    n = 0
+    for d in KITE_DIRS:
+        folder = "/Game/KiteDemo/Environments/" + d
+        if not d.startswith("Trees/") or not eal.does_directory_exist(folder):
+            continue
+        for path in eal.list_assets(folder, recursive=True, include_folder=False):
+            if "_Leaves_Mat" not in path or eal.find_asset_data(path).asset_class_path.asset_name != "Material":
+                continue
+            m = eal.load_asset(path)
+            clip = m.get_editor_property("opacity_mask_clip_value")
+            for e in mel.get_material_expressions(m):
+                t = e.get_editor_property("texture") if isinstance(e, unreal.MaterialExpressionTextureSample) else None
+                if not t or not t.get_name().endswith("_Atlas_Tex"):
+                    continue
+                if t.get_editor_property("do_scale_mips_for_alpha_coverage") and abs(t.get_editor_property("alpha_coverage_thresholds").w - clip) < .001:
+                    continue
+                t.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0, 0, 0, clip))
+                t.set_editor_property("do_scale_mips_for_alpha_coverage", True)
+                eal.save_loaded_asset(t)
+                n += 1
+                log("KiteDemo leaf picture %s: its coverage kept far away (cut at %.2f)" % (t.get_name(), clip))
+    log("KiteDemo leaf pictures: %d changed" % n)
+
+
 # The Megascans plants' colours (OTGGrass.cpp's kinds), multiplied in by their material's own tint
 # ("Tint Base Color" on, "Base Color Tint": 0.5 grey leaves a colour as it is). As they come, each
 # plant is its own colour, so each kind's plants get one tint, pulling them to one colour (the rough's
@@ -616,6 +671,8 @@ gv_tints()
 fab_surfaces()
 golf_turf_surfaces()
 kite_usage()
+kite_trees_still()
+kite_needles_far()
 rain()
 green_heat()
 # the clouds: make_sky.py
