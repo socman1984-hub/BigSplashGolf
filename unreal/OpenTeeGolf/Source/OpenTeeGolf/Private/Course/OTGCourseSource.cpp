@@ -285,6 +285,7 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 				}
 				else S.Src.Empty();
 				F->TryGetBoolField(TEXT("sea"), S.bSea);
+				if (bool bAligned = false; F->TryGetBoolField(TEXT("aligned"), bAligned) && bAligned) S.AlignPts = S.Pts;
 				// (one reshaped before this was kept: how sure the tracing was still says so)
 				bool bPhoto = false;
 				S.bPhoto = (F->TryGetBoolField(TEXT("photo"), bPhoto) && bPhoto) || S.Src == TEXT("photo") || (S.Src == TEXT("user") && S.Conf > 0);
@@ -722,7 +723,7 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 				if (S.bPhoto && From == TEXT("user")) F->SetBoolField(TEXT("photo"), true);
 			}
 			if (K == TEXT("water") && S.bSea) F->SetBoolField(TEXT("sea"), true);
-			if (K == TEXT("water") && S.bFlow) { F->SetBoolField(TEXT("flow"), true); if (S.bBanks) F->SetBoolField(TEXT("banks"), true); }
+			if (K == TEXT("water") && S.bFlow) { F->SetBoolField(TEXT("flow"), true); if (S.bBanks) F->SetBoolField(TEXT("banks"), true); if (S.AlignPts.Num() && S.AlignPts == S.Pts) F->SetBoolField(TEXT("aligned"), true); }
 			if (K == TEXT("bunker"))
 			{
 				// (a bunker moved in the editor is the player's: the game never moves it again; the

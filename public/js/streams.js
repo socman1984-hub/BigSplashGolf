@@ -110,6 +110,12 @@ function chaikin(ring, passes) {
   return p;
 }
 
+// Water the player drew or changed by hand in the course editor, as they left it: not an outline the photo gave it
+// since (found where they clicked, or lined up with the photo and not touched after). It's never fitted to the photo
+// again, and a shared course goes with it (lib/photoshapes.js, and the game's CourseFileByHand)
+export const byHand = (f) => f?.photo !== true && !(f?.conf > 0) && f?.aligned !== true
+  && (f?.src === 'user' || (Array.isArray(f?.orig) && f.orig.length >= 3 && (f.orig.length !== f.pts?.length || f.orig.some((p, i) => dist(p, f.pts[i]) > 0.05))));
+
 // The streams in a list of water features, joined up and smoothed: chains of { pts (every 2 m),
 // hw (half widths), s (distance along), nrm (unit normals to the left), pieces (the features they
 // came from), banks (all fitted to the photo) }; rest: everything else, as it was

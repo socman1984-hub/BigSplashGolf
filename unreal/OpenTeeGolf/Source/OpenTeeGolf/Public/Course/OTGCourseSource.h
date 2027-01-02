@@ -60,6 +60,8 @@ struct OPENTEEGOLF_API FOTGSourceShape
 	// Its outline came from the aerial photo, though it's the player's by now: traced and then reshaped, or found where
 	// they clicked. Saved as "photo"; a course shared with everyone goes without these (lib/photoshapes.js)
 	bool bPhoto = false;
+	// (a stream lined up with the photo by Auto-align, and how it left it: saved as "aligned" until it's changed by hand)
+	TArray<FVector2D> AlignPts;
 	bool bSea = false;                            // water: the sea, found by the builder (lib/seawater.js; kept)
 	TArray<FVector2D> SrcPts;                     // (as it was opened: changed since, it's the player's)
 	FString Source() const { return (Src == TEXT("photo") || Src == TEXT("gen")) && SrcPts.Num() && SrcPts != Pts ? FString(TEXT("user")) : Src; }

@@ -29,11 +29,12 @@ namespace otg::coursefile
 	FString MapSource(const TSharedPtr<FJsonObject>& Course, FString* OutId = nullptr);
 
 	// The file's contents, from a course's folder in the sources and its folder in the game. Null: it can't be read.
-	// (Name and the rest are the design's own where they're left empty. bOwnHeights: with the heights when they're
-	// the player's own, or came with the course from a friend whose own they were)
-	TSharedPtr<FJsonObject> Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name = FString(), const FString& Location = FString(), int32 Holes = 0, bool bOwnHeights = false);
+	// (Name and the rest are the design's own where they're left empty. bForOthers: with the heights when they're the
+	// player's own, or came with the course from a friend whose own they were; which aerial photo it was made with; and
+	// which tree edits are of trees found there. Not for the online backup, which would take them for changes)
+	TSharedPtr<FJsonObject> Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name = FString(), const FString& Location = FString(), int32 Holes = 0, bool bForOthers = false);
 	// A course for everyone goes without the shapes an aerial photo gave it: greens, fairways, tees and bunkers traced where
-	// the map has none, the sea, streams' banks. Each is noted by its kind and one point on it (real.leftOut), and the PC
+	// the map has none, the sea, streams' banks (not a stream the player changed by hand). Each is noted by its kind and one point on it (real.leftOut), and the PC
 	// that gets it finds it again in its own photos (lib/photoshapes.js: the same rules). Returns how many were left out;
 	// Own: of those, how many the player had reshaped, or found by clicking
 	int32 LeaveOutPhotoShapes(const TSharedRef<FJsonObject>& File, int32* Own = nullptr);

@@ -309,4 +309,42 @@ bool FOTGCourseCheckTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+// What goes with a shared course (test/photoshapes-test.js has the same of the helper's rules): a creek changed by hand,
+// not one the photo gave it; which photo it was made with; which tree edits are of the course's own trees
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCourseSharedOwn, "OpenTeeGolf.Course.SharedOwn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCourseSharedOwn::RunTest(const FString&)
+{
+	const FString Root = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("SharedOwnTest")), Src = Root / TEXT("Src/T"), Game = Root / TEXT("Game/T");
+	IFileManager::Get().DeleteDirectory(*Root, false, true);
+	auto Put = [](const FString& File, const TCHAR* Text) { FFileHelper::SaveStringToFile(FString(Text), *File); };
+	Put(Src / TEXT("T.course.json"), TEXT(R"({"CourseName":"T","Holes":[],"Hazards":[]})"));
+	Put(Src / TEXT("T.real.json"), TEXT(R"({"features":{"water":[
+		{"pts":[[0,0],[9,0],[9,3],[0,3]],"flow":true,"banks":true},
+		{"pts":[[20,0],[29,0],[29,3],[20,3]],"orig":[[20,0],[29,0],[29,3],[20,3]],"flow":true,"banks":true},
+		{"pts":[[40,5],[49,5],[49,8],[40,8]],"orig":[[40,0],[49,0],[49,3],[40,3]],"flow":true,"banks":true},
+		{"pts":[[60,5],[69,5],[69,8],[60,8]],"orig":[[60,0],[69,0],[69,3],[60,3]],"flow":true,"banks":true,"aligned":true},
+		{"pts":[[80,5],[89,5],[89,8],[80,8]],"src":"user","flow":true,"banks":true},
+		{"pts":[[99,5],[108,5],[108,8],[99,8]],"src":"user","photo":true,"flow":true,"banks":true}]}})"));
+	Put(Src / TEXT("T.sat/manifest.json"), TEXT(R"({"provider":"naip"})"));
+	Put(Game / TEXT("play.json"), TEXT(R"({"trees":[[10.99,-5,8,0.2,"oak"],[30,30,8,0.2,"oak"]]})"));
+	Put(Game / TEXT("trees_design.json"), TEXT(R"({"trees":[{"x":11.01,"z":-5.02,"removed":true},{"x":33,"z":30,"removed":true},{"x":30,"z":30,"added":true,"kind":"oak"}]})"));
+	const FCheckObject Mine = otg::coursefile::Make(Src, Game, TEXT("T")), File = otg::coursefile::Make(Src, Game, TEXT("T"), FString(), FString(), 0, true);
+	if (!TestTrue(TEXT("Both made"), Mine.IsValid() && File.IsValid())) return false;
+	auto Edits = [](const FCheckObject& F) { return F->GetObjectField(TEXT("files"))->GetObjectField(TEXT("trees_design.json"))->GetArrayField(TEXT("trees")); };
+	auto Found = [&](const FCheckObject& F, int32 i) { return Edits(F)[i]->AsObject()->HasField(TEXT("found")); };
+	TestTrue(TEXT("The edit of a tree that stands there says so, and no other"), Found(File, 0) && !Found(File, 1) && !Found(File, 2));
+	TestFalse(TEXT("The backup's is as it was"), Found(Mine, 0) || Mine->GetObjectField(TEXT("real"))->HasField(TEXT("photoFrom")));
+	TestEqual(TEXT("The photo"), File->GetObjectField(TEXT("real"))->GetStringField(TEXT("photoFrom")), FString(TEXT("naip")));
+	int32 Own = 0;
+	TestEqual(TEXT("Left out: never touched, put back, lined up with the photo, found by a click"), otg::coursefile::LeaveOutPhotoShapes(File.ToSharedRef(), &Own), 4);
+	const TArray<FCheckValue>& Water = File->GetObjectField(TEXT("real"))->GetObjectField(TEXT("features"))->GetArrayField(TEXT("water"));
+	if (TestEqual(TEXT("Two creeks go"), Water.Num(), 2))
+	{
+		TestEqual(TEXT("The one moved"), Water[0]->AsObject()->GetArrayField(TEXT("pts"))[0]->AsArray()[0]->AsNumber(), 40.0);
+		TestEqual(TEXT("The one drawn"), Water[1]->AsObject()->GetArrayField(TEXT("pts"))[0]->AsArray()[0]->AsNumber(), 80.0);
+	}
+	IFileManager::Get().DeleteDirectory(*Root, false, true);
+	return true;
+}
 #endif

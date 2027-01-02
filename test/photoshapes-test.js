@@ -12,7 +12,9 @@ const hole = (n, x, z) => ({ HoleNumber: n, Tees: [{ TeeType: 'GreenCenterPoint'
 for (const [kind, s, is] of [
   ['green', {}, false], ['green', { src: 'gen', conf: 0 }, false], ['green', { src: 'photo', conf: 0.8 }, true], ['green', { src: 'user' }, false],
   ['green', { src: 'user', conf: 0.7, forHole: 3 }, true], ['green', { src: 'user', conf: 0, forHole: 3 }, false], ['tee', { src: 'user', photo: true }, true],
-  ['bunker', { fit: 2, osm: [] }, false], ['water', { flow: true }, false], ['water', { flow: true, banks: true }, true], ['water', { sea: true }, true], ['parking', { auto: true }, true], ['parking', {}, false],
+  ['bunker', { fit: 2, osm: [] }, false], ['water', { flow: true }, false], ['water', { flow: true, banks: true }, true], ['water', { sea: true }, true],
+  ['water', { flow: true, banks: true, pts: [[0, 5], [9, 5], [9, 8]], orig: [[0, 0], [9, 0], [9, 3]] }, false], ['water', { flow: true, banks: true, pts: [[0, 0], [9, 0], [9, 3]], orig: [[0, 0], [9, 0], [9, 3]] }, true],
+  ['water', { flow: true, banks: true, aligned: true, pts: [[0, 5], [9, 5], [9, 8]], orig: [[0, 0], [9, 0], [9, 3]] }, true], ['water', { flow: true, banks: true, src: 'user' }, false], ['water', { flow: true, banks: true, src: 'user', photo: true }, true], ['parking', { auto: true }, true], ['parking', {}, false],
 ]) assert.equal(fromPhoto(kind, s), is, `${kind} ${JSON.stringify(s)}`);
 
 // ---- the sharer's course
@@ -81,4 +83,15 @@ let why = null; try { readShared(JSON.stringify(file)); } catch (e) { why = e.me
 let without = null; try { readShared(JSON.stringify({ ...file, real: { features: {} } })); } catch (e) { without = e.message; }
 assert.equal(why, without, 'the check takes notes');
 assert.throws(() => readShared(JSON.stringify({ ...file, real: { features: {}, leftOut: 'x' } })));
+// ---- a creek moved by hand goes as it is, and the map's own of it isn't put back, not even for its neighbour's note
+{
+  const at = (x) => stream(-200, 3).map(([a, z]) => [a + x, z]);
+  const file = { course: {}, real: { features: { water: [{ pts: at(0), flow: true, banks: true }, { pts: at(190).map(([x, z]) => [x, z + 15]), orig: at(190), flow: true, banks: true }] } } };
+  const went = structuredClone(file.real.features.water[1].pts);
+  assert.equal(leaveOut(file), 1);
+  const here = { course: {}, real: { features: { water: [{ pts: at(190), flow: true }, { pts: at(0), flow: true }] } } }, got = structuredClone(file);
+  assert.deepEqual(findAgain(here, got, [...file.real.leftOut, { kind: 'water', at: [285, -200], flow: true }]), { found: 1, lost: 1 });
+  assert.deepEqual(got.real.features.water.map((s) => s.pts), [went, at(0)]);
+}
+
 console.log('photo shapes: ok');

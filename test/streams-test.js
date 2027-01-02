@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { riverRibbon } from '../lib/builder.js';
 import { convertFeatures } from '../lib/realdata.js';
-import { fitRiverBanks } from '../public/js/riverbanks.js';
+import { fitRiverBanks, needsBanks } from '../public/js/riverbanks.js';
 import { prepareStreams, streamChains, MIN_HW } from '../public/js/streams.js';
 
 // (the banks are kept off other water drawn on a canvas: there's none here)
@@ -48,5 +48,12 @@ assert.ok(range(fitted(12, 25))[0] > 45, `${range(fitted(12, 25))}`);
 const drawn = prepareStreams(riverRibbon([[0, 0], [0, 200]], 2))[0].pts;
 const across = Math.hypot(drawn[0][0] - drawn.at(-1)[0], drawn[0][1] - drawn.at(-1)[1]);
 assert.ok(Math.abs(across - 2 * MIN_HW) < 0.01 && across === 2.5, `${across}`);
+
+// ---- a stream changed by hand is never fitted to the photo again, beside one that is
+const [mapped] = riverRibbon([[0, 0], [0, 100]], 12), own = { ...mapped, pts: mapped.pts.map(([x, z]) => [x + 9, z + 100]), orig: mapped.pts.map(([x, z]) => [x, z + 100]), banks: true };
+const both = fitRiverBanks([mapped, own], photo(25));
+assert.deepEqual(both.filter((f) => f.orig), [own]);
+assert.ok(both.some((f) => !f.orig && f.banks));
+assert.equal(needsBanks([own, { ...own, banks: undefined }]), false);
 
 console.log('streams: ok');

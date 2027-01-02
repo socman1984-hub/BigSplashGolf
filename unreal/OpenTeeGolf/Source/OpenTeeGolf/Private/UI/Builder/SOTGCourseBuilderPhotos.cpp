@@ -146,7 +146,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PhotoPicker(const FString& CourseId, bool
 	const bool bMany = Photos.Num() > 1;
 	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400).Text(FText::FromString(
 		bMany ? FString::Printf(TEXT("Each source's photo of the course, scored for clarity (haze, cloud), sharpness and natural color. %s Click another to use it."),
-			PhotoPick == TEXT("user") ? TEXT("You picked the one in use.") : TEXT("The best-scoring one is in use."))
+			PhotoPick == TEXT("user") ? TEXT("You picked the one in use.") : PhotoPick == TEXT("shared") ? TEXT("The one this shared course was made with is in use.") : TEXT("The best-scoring one is in use."))
 		: FString(TEXT("Only one source has aerial photos here.")))) ];
 	// (the photos side by side, as a thumbnail list: the one in use lit)
 	const float W = bMany ? FMath::Min(120.f, (370.f - 8.f * (Photos.Num() - 1)) / Photos.Num()) : 200.f;

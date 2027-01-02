@@ -13,7 +13,7 @@
 // other water (a pond beside the river, another river), and a stream ends where it runs into one,
 // so no two water surfaces overlap.
 
-import { streamChains, lineNormals } from './streams.js';
+import { streamChains, lineNormals, byHand } from './streams.js';
 import { gridHeights } from './bunkerfit.js';
 
 const STEP = 2;            // metres between cross-sections down the river
@@ -42,7 +42,7 @@ export function markOldRivers(water) {
 }
 
 // Streams in a water list still to be fitted
-export const needsBanks = (water) => (water || []).some((f) => f.flow && !f.hole && !f.banks);
+export const needsBanks = (water) => (water || []).some((f) => f.flow && !f.hole && !f.banks && !byHand(f));
 
 // photo: { data (RGBA), w, h, res, minX, maxZ }. water: the course's water features. Returns the
 // list with every stream ribbon looked at (marked banks: true, refitted where the photo shows the
@@ -50,7 +50,9 @@ export const needsBanks = (water) => (water || []).some((f) => f.flow && !f.hole
 // ground: the terrain grid (real.grid) where it's from lidar (coarser heights don't show a channel);
 // turf: the mapped greens, tees and bunkers ({ pts }).
 export function fitRiverBanks(water, photo, { ground = null, turf = [] } = {}) {
-  const { chains, rest } = streamChains(water);
+  // (the player's own, drawn or changed by hand: left as they are)
+  const { chains, rest } = streamChains(water.filter((f) => !byHand(f)));
+  rest.push(...water.filter(byHand));
   if (!chains.length) return null;
   const { data, w, h, res, minX, maxZ } = photo;
   const heightAt = ground ? gridHeights(ground) : null;

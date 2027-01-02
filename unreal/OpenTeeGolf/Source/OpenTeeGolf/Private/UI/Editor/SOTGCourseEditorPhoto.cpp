@@ -458,6 +458,8 @@ void SOTGCourseEditor::AutoAlign()
 				const TArray<FVector2D> Was = S.Shapes[I].Pts;
 				FOTGSourceShape& Sh = S.Shapes[I];
 				if (!Sh.Orig.Num()) Sh.Orig = Was;
+				// (one changed by hand before stays the player's)
+				if (Sh.bBanks && (!Sh.Orig.Num() || Sh.Orig == Was || Sh.AlignPts == Was)) Sh.AlignPts = Now;
 				Sh.Pts = Now;
 				Sh.bEdited = true;
 				// (its cut-outs go with it: one the same outline - a fairway's round its green - or one inside it;

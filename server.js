@@ -28,6 +28,8 @@ import { mapKey, openMap, mapState, prepareMap, swapHoles, dropMap, layoutOf, ma
 import { blockedName, renameText, suggestNames } from './lib/blockednames.js';
 import { isOwnTerrain, unpackHeights, gridTerrain } from './lib/sharedheights.js';
 import { findAgain } from './lib/photoshapes.js';
+import { handWater } from './lib/keptwater.js';
+import { followTrees } from './lib/coursetrees.js';
 import { readShared } from './lib/coursecheck.js';
 import { listTerrainFiles, saveTerrainFile, addTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
@@ -700,7 +702,7 @@ async function updateCourse(id, log) {
   // (trees added in the editor are the player's own: they carry over)
   let keep = {};
   // (and the shapes traced from the photo or generated that the player accepted or reshaped: kept
-  // unless the map now has its own there - the rest are traced again)
+  // unless the map now has its own there - the rest are traced again; water changed by hand, in place of the map's)
   let keepShapes = null;
   // (and the ground it was shared with, when that was its sharer's own terrain)
   let heights = null;
@@ -708,6 +710,7 @@ async function updateCourse(id, log) {
     const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
     keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, rocks: old.rocks, beds: old.beds, cartpath: old.features?.cartpath, parking: old.features?.parking };
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
+    keepShapes.water = handWater(old.features?.water);
     heights = keptHeights(old, cd);
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
@@ -785,7 +788,7 @@ async function runShared(id, b, cd, shared, sharedFile, log) {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, area: b.area || null, farKm: b.farKm || null, frame: b.frame || null, heights }, log);
     const rf = realFile(r.dataFile), built = JSON.parse(fs.readFileSync(rf, 'utf8'));
     // (the heights, as downloaded here unless they came with it, and said to be from there; everything else theirs)
-    const { grid: _g, geo: _geo, generated: _gen, version: _v, heights: _h, leftOut, source, ...keep } = theirs;
+    const { grid: _g, geo: _geo, generated: _gen, version: _v, heights: _h, leftOut, photoFrom, source, ...keep } = theirs;
     const { sharedHeights: _s, ...from } = { ...built.source, ...source };
     // (what a photo gave its sharer isn't in it, only where it was: this PC's own photo has just given it here)
     const now = readCourseData(r.dataFile), laid = { course: shared.course && typeof shared.course === 'object' ? shared.course : now, real: { ...keep, features: keep.features || structuredClone(built.features) } };
@@ -805,7 +808,7 @@ async function runShared(id, b, cd, shared, sharedFile, log) {
     const nd = readCourseData(r.dataFile), geo = geoFor(nd, real), sat = satDir(r.dataFile);
     ensurePhoto(path.dirname(r.dataFile), photoInfo(r.dataFile), { log: (m) => console.log(`[photo] ${m}`) });
     if (geo) {
-      try { log('', { step: 'imagery' }); await ensureSatellite(sat, geo, real.grid, log); } catch (err) { log(`Aerial photos skipped for now (${err.message})`); }
+      try { log('', { step: 'imagery' }); await ensureSatellite(sat, geo, real.grid, log, typeof photoFrom === 'string' ? photoFrom : null); } catch (err) { log(`Aerial photos skipped for now (${err.message})`); }
       const oob = (nd.pOOB?.coords || []).map((c) => [c.x, c.z]);
       try {
         log('', { step: 'paths' }); await ensurePaths(sat, geo, real.grid, oob, log);
@@ -888,6 +891,9 @@ async function runBuild(b, log) {
   } catch (err) { log(`Aerial photos skipped for now (${err.message})`); }
   return { courseId: id, needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview };
 }
+
+// The trees of a course in the game ([[x, z, ...]]; none: it isn't there yet)
+const treesIn = (game) => { try { return JSON.parse(fs.readFileSync(path.join(game, 'play.json'), 'utf8')).trees || []; } catch { return []; } };
 
 // Each course's earlier versions, one kept with every save (lib/history.js)
 const courseHistory = createHistory({ coursesDir: BUILT_DIR, gameDir: GAME_COURSES, log: (m) => console.log(`[history] ${m}`) });
@@ -1152,7 +1158,14 @@ const httpServer = http.createServer(async (req, res) => {
       if (dir) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, m[2]), body); }
       const game = path.join(GAME_COURSES, m[1]);
       fs.mkdirSync(game, { recursive: true });
+      const treesWere = m[2] === 'play.json' ? treesIn(game) : null;
       fs.writeFileSync(path.join(game, m[2]), body);
+      // (the trees may stand a little elsewhere now: what the player changed of them goes with them)
+      if (treesWere) try {
+        const own = JSON.parse(fs.readFileSync(realFile(courseFile(m[1])), 'utf8')).userTrees || [];
+        const n = followTrees(game, treesWere, treesIn(game), own.map((t) => [t.x, t.z]));
+        if (n) console.log(`[helper] ${m[1]}: ${n} changed trees found again where they stand now`);
+      } catch (err) { console.log(`[helper] ${m[1]}: its changed trees weren't looked for (${err.message})`); }
       // (a full export's paths and car parks are the course's as it stands: the quick update's own copies of them go)
       if (m[2] === 'props.json') for (const n of ['paths_edit.json', 'parking_edit.json', 'heightmap_original.png']) fs.rmSync(path.join(game, n), { force: true });
       // (the export's last file: the course's picture from the web beside it, and tree models it
@@ -1194,7 +1207,11 @@ const httpServer = http.createServer(async (req, res) => {
       const b = await readBody(req, 20e6).catch(() => null);
       const fin = Number.isFinite, r2 = (v) => Math.round(v * 100) / 100;
       const water = Array.isArray(b?.water) && b.water.length < 20000 && b.water.every((w) => Array.isArray(w?.pts) && w.pts.length >= 3 && w.pts.every((q) => fin(q?.[0]) && fin(q?.[1])))
-        ? b.water.map((w) => ({ hole: !!w.hole, pts: w.pts.map((q) => [r2(q[0]), r2(q[1])]), ...(w.flow ? { flow: true } : {}), ...(w.banks ? { banks: true } : {}), ...(w.sea ? { sea: true } : {}) })) : null;
+        ? b.water.map((w) => ({ hole: !!w.hole, pts: w.pts.map((q) => [r2(q[0]), r2(q[1])]), ...(w.flow ? { flow: true } : {}), ...(w.banks ? { banks: true } : {}), ...(w.sea ? { sea: true } : {}),
+          // (what the player did with it: without these it would pass for the photo's)
+          ...(Array.isArray(w.orig) && w.orig.length < 5000 && w.orig.every((q) => fin(q?.[0]) && fin(q?.[1])) ? { orig: w.orig.map((q) => [r2(q[0]), r2(q[1])]) } : {}),
+          ...(['photo', 'gen', 'user'].includes(w.src) ? { src: w.src, ...(fin(w.conf) ? { conf: w.conf } : {}), ...(fin(w.forHole) ? { forHole: w.forHole } : {}), ...(w.ok ? { ok: true } : {}) } : {}),
+          ...(w.photo === true ? { photo: true } : {}), ...(w.aligned === true ? { aligned: true } : {}) })) : null;
       if (!water) return json(res, { error: 'Bad water list' }, 400);
       const real = JSON.parse(fs.readFileSync(rf, 'utf8'));
       real.features = { ...(real.features || {}), water };

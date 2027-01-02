@@ -84,11 +84,12 @@ namespace
 
 	// ---- shapes from a photo (lib/photoshapes.js)
 	using FCourseFileList = TArray<TSharedPtr<FJsonValue>>;
-	TArray<FVector2D> CourseFileOutline(const FJsonObject& O, bool bPenalty)
+	TArray<FVector2D> CourseFileOutline(const FJsonObject& O, const TCHAR* Field)
 	{
 		TArray<FVector2D> Out;
+		const bool bPenalty = FCString::Strcmp(Field, TEXT("coords")) == 0;
 		const FCourseFileList* L = nullptr;
-		if (O.TryGetArrayField(bPenalty ? TEXT("coords") : TEXT("pts"), L))
+		if (O.TryGetArrayField(Field, L))
 			for (const TSharedPtr<FJsonValue>& V : *L)
 			{
 				const FCourseFileList* P = nullptr;
@@ -100,13 +101,26 @@ namespace
 		return Out;
 	}
 	bool CourseFileHas(const FJsonObject& S, const TCHAR* K) { bool b = false; return S.TryGetBoolField(K, b) && b; }
+	// Drawn or changed by hand in the course editor (public/js/streams.js byHand)
+	bool CourseFileByHand(const FJsonObject& S)
+	{
+		double Conf = 0;
+		if (CourseFileHas(S, TEXT("photo")) || CourseFileHas(S, TEXT("aligned")) || (S.TryGetNumberField(TEXT("conf"), Conf) && Conf > 0)) return false;
+		FString Src;
+		if (S.TryGetStringField(TEXT("src"), Src) && Src == TEXT("user")) return true;
+		const TArray<FVector2D> Now = CourseFileOutline(S, TEXT("pts")), Was = CourseFileOutline(S, TEXT("orig"));
+		if (Was.Num() < 3) return false;
+		if (Was.Num() != Now.Num()) return true;
+		for (int32 i = 0; i < Now.Num(); ++i) if (FVector2D::Distance(Now[i], Was[i]) > 0.05) return true;
+		return false;
+	}
 	bool CourseFileFromPhoto(const FString& Kind, const FJsonObject& S)
 	{
 		FString Src;
 		double Conf = 0;
 		S.TryGetStringField(TEXT("src"), Src);
 		return Src == TEXT("photo") || CourseFileHas(S, TEXT("photo")) || (Src == TEXT("user") && S.TryGetNumberField(TEXT("conf"), Conf) && Conf > 0)
-			|| (Kind == TEXT("water") && (CourseFileHas(S, TEXT("sea")) || CourseFileHas(S, TEXT("banks")))) || (Kind == TEXT("parking") && CourseFileHas(S, TEXT("auto")));
+			|| (Kind == TEXT("water") && (CourseFileHas(S, TEXT("sea")) || (CourseFileHas(S, TEXT("banks")) && !CourseFileByHand(S)))) || (Kind == TEXT("parking") && CourseFileHas(S, TEXT("auto")));
 	}
 	// The same outline (a cut-out round it, its penalty area): most of its points are the other's
 	bool CourseFileSame(const TArray<FVector2D>& Pts, const TArray<FVector2D>& Of)
@@ -115,6 +129,48 @@ namespace
 		int32 N = 0;
 		for (const FVector2D& P : Pts) N += Of.ContainsByPredicate([&](const FVector2D& Q) { return FVector2D::DistSquared(P, Q) <= 0.36; }) ? 1 : 0;
 		return N >= Pts.Num() * 0.8;
+	}
+
+	// ---- its trees where it's going: found in the aerial photo, they stand elsewhere in another one
+	// The photo it was made with (its source: lib/imagery.js PROVIDERS), so the same one is used there
+	FString CourseFilePhoto(const FString& Src, const FString& Id)
+	{
+		FString From;
+		const TSharedPtr<FJsonObject> J = otg::coursefile::Read(FPaths::Combine(Src, Id + TEXT(".sat"), TEXT("manifest.json")));
+		return J.IsValid() && J->TryGetStringField(TEXT("provider"), From) && (From == TEXT("naip") || From == TEXT("esri") || From == TEXT("usgs")) ? From : FString();
+	}
+	// Each tree edit of one of the course's own trees says so ("found"): moved a little there, it's looked for
+	// (lib/coursetrees.js followTrees). An edit of a tree grown round another has none of its own to look for
+	void CourseFileMarkTrees(const FJsonObject& Design, const FString& Game)
+	{
+		const FCourseFileList* Edits = nullptr;
+		if (!Design.TryGetArrayField(TEXT("trees"), Edits)) return;
+		auto At = [](const TSharedPtr<FJsonValue>& V, FVector2D& P) {
+			const TSharedPtr<FJsonObject>* E = nullptr;
+			return V.IsValid() && V->TryGetObject(E) && !CourseFileHas(**E, TEXT("added")) && (*E)->TryGetNumberField(TEXT("x"), P.X) && (*E)->TryGetNumberField(TEXT("z"), P.Y);
+		};
+		FVector2D P;
+		if (!Edits->ContainsByPredicate([&](const TSharedPtr<FJsonValue>& V) { return At(V, P); })) return;
+		const TSharedPtr<FJsonObject> Play = otg::coursefile::Read(FPaths::Combine(Game, TEXT("play.json")));
+		const FCourseFileList* Trees = nullptr;
+		if (!Play.IsValid() || !Play->TryGetArrayField(TEXT("trees"), Trees)) return;
+		TMultiMap<FIntPoint, FVector2D> Stand;
+		for (const TSharedPtr<FJsonValue>& V : *Trees)
+		{
+			const FCourseFileList* T = nullptr;
+			FVector2D Q;
+			if (V.IsValid() && V->TryGetArray(T) && T->Num() >= 2 && (*T)[0]->TryGetNumber(Q.X) && (*T)[1]->TryGetNumber(Q.Y)) Stand.Add(FIntPoint(FMath::FloorToInt32(Q.X), FMath::FloorToInt32(Q.Y)), Q);
+		}
+		for (const TSharedPtr<FJsonValue>& V : *Edits)
+		{
+			if (!At(V, P)) continue;
+			bool bIs = false;
+			for (int32 i = -1; i <= 1 && !bIs; ++i)
+				for (int32 j = -1; j <= 1 && !bIs; ++j)
+					for (auto It = Stand.CreateConstKeyIterator(FIntPoint(FMath::FloorToInt32(P.X) + i, FMath::FloorToInt32(P.Y) + j)); It && !bIs; ++It)
+						bIs = FMath::Abs(It.Value().X - P.X) < 0.15 && FMath::Abs(It.Value().Y - P.Y) < 0.15;
+			if (bIs) V->AsObject()->SetBoolField(TEXT("found"), true);
+		}
 	}
 }
 
@@ -139,7 +195,7 @@ int32 otg::coursefile::LeaveOutPhotoShapes(const TSharedRef<FJsonObject>& File, 
 		{
 			const TSharedPtr<FJsonObject>* S = nullptr;
 			if (!V.IsValid() || !V->TryGetObject(S) || !CourseFileFromPhoto(Kind, **S)) { Stay.Add(V); continue; }
-			const TArray<FVector2D> Pts = CourseFileOutline(**S, false);
+			const TArray<FVector2D> Pts = CourseFileOutline(**S, TEXT("pts"));
 			if (Pts.Num() < 3) continue;
 			FGone& G = Gone.AddDefaulted_GetRef();
 			G.Pts = Pts;
@@ -167,7 +223,7 @@ int32 otg::coursefile::LeaveOutPhotoShapes(const TSharedRef<FJsonObject>& File, 
 	auto Round = [&](const TSharedPtr<FJsonValue>& V, bool bPenalty) {
 		const TSharedPtr<FJsonObject>* S = nullptr;
 		if (!V.IsValid() || !V->TryGetObject(S) || (!bPenalty && !CourseFileHas(**S, TEXT("hole")))) return false;
-		const TArray<FVector2D> Pts = CourseFileOutline(**S, bPenalty);
+		const TArray<FVector2D> Pts = CourseFileOutline(**S, bPenalty ? TEXT("coords") : TEXT("pts"));
 		const FGone* G = Gone.FindByPredicate([&](const FGone& X) { return CourseFileSame(Pts, X.Pts); });
 		if (G && bPenalty && G->Note.IsValid()) G->Note->SetBoolField(TEXT("penalty"), true);   // (put back with it, where it's found)
 		return G != nullptr;
@@ -223,7 +279,7 @@ bool otg::coursefile::CanTravel(const FString& Key)
 	return (Key.StartsWith(TEXT("way/")) || Key.StartsWith(TEXT("relation/"))) && Key.Len() < 60;
 }
 
-TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name, const FString& Location, int32 Holes, bool bOwnHeights)
+TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString& Game, const FString& Id, const FString& Name, const FString& Location, int32 Holes, bool bForOthers)
 {
 	const TSharedPtr<FJsonObject> Course = Read(FPaths::Combine(Src, Id + TEXT(".course.json")));
 	if (!Course.IsValid()) return nullptr;
@@ -244,13 +300,14 @@ TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString&
 	const FString RealFile = FPaths::Combine(Src, Id + TEXT(".real.json"));
 	if (const TSharedPtr<FJsonObject> Real = Read(RealFile))
 	{
-		if (bOwnHeights && CourseFileOwnTerrain(*Real))
+		if (bForOthers && CourseFileOwnTerrain(*Real))
 		{
 			const TSharedPtr<FJsonObject> Heights = CourseFileHeights(*Real);
 			if (!Heights.IsValid()) return nullptr;
 			Real->SetObjectField(TEXT("heights"), Heights);
 		}
 		for (const TCHAR* K : { TEXT("grid"), TEXT("generated") }) Real->RemoveField(K);
+		if (const FString From = bForOthers ? CourseFilePhoto(Src, Id) : FString(); !From.IsEmpty()) Real->SetStringField(TEXT("photoFrom"), From);
 		Out->SetObjectField(TEXT("real"), Real);
 	}
 	else if (FPaths::FileExists(RealFile)) return nullptr;   // (being written)
@@ -260,7 +317,10 @@ TSharedPtr<FJsonObject> otg::coursefile::Make(const FString& Src, const FString&
 		{
 			const FString Path = FPaths::Combine(Game, F);
 			if (!FPaths::FileExists(Path)) continue;
-			if (const TSharedPtr<FJsonObject> J = Read(Path)) Files->SetObjectField(F, J);
+			const TSharedPtr<FJsonObject> J = Read(Path);
+			if (!J.IsValid()) continue;
+			if (bForOthers && FCString::Strcmp(F, TEXT("trees_design.json")) == 0) CourseFileMarkTrees(*J, Game);
+			Files->SetObjectField(F, J);
 		}
 	Out->SetObjectField(TEXT("files"), Files);
 	return Out;
