@@ -1,0 +1,91 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Course builder: proposed steps</title>
+<style>
+:root{--bg:#081310;--card:#14241e;--card2:#1c3028;--ink:#f3f7f4;--soft:#a9bbb1;--lime:#d2fa72;--gold:#f6d36b;--line:#2c443a}
+*{box-sizing:border-box}body{margin:0;background:#050c0a;color:var(--ink);font:16px/1.45 Roboto,"Segoe UI",sans-serif}
+.pick{display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px;align-items:center}
+.pick b{margin-right:6px}.pick button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+.pick button[aria-pressed=true]{background:var(--lime);color:#091713;border-color:var(--lime);font-weight:700}
+#fit{overflow:hidden;position:relative;margin:0 auto}
+#stage{width:1920px;height:1080px;background:var(--bg);transform-origin:0 0;position:relative;font-size:18px}
+#nav{position:absolute;left:180px;top:10px;width:1560px;height:82px;background:url(@@NAV@@)}
+.rule{position:absolute;left:40px;right:40px;top:92px;height:1px;background:#1e332a}
+#steps{position:absolute;left:40px;right:40px;top:108px;height:62px;display:flex;gap:8px;align-items:stretch}
+.st{flex:1;display:flex;align-items:center;gap:12px;border-radius:10px;background:var(--card);padding:0 18px;color:var(--soft);font-weight:700;font-size:20px;border:1px solid transparent}
+.st i{font-style:normal;width:32px;height:32px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-size:17px;flex:none}
+.st.on{border-color:var(--lime);color:var(--lime);background:#1b2f22}.st.on i{background:var(--lime);color:#091713;border-color:var(--lime)}
+.st.ok{color:var(--ink)}.st.ok i{background:#4db366;border-color:#4db366;color:#fff}
+.side{display:flex;gap:8px;margin-left:12px}
+.b{display:inline-flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid #4a6257;background:#101f19;color:var(--ink);font-weight:700;padding:10px 18px;font-size:17px;white-space:nowrap}
+.b.p{background:var(--lime);color:#091713;border-color:var(--lime)}.b.s{font-size:15px;padding:7px 13px}.b.w{flex:1}
+#map{position:absolute;left:40px;top:184px;width:1330px;height:852px;background-size:cover;background-position:center;border-radius:4px;overflow:hidden}
+#panel{position:absolute;left:1386px;right:40px;top:184px;height:852px;display:flex;flex-direction:column;background:var(--card);border-radius:12px;overflow:hidden}
+.hd{padding:20px 24px 0}.hd h1{font:400 34px/1.15 Georgia,serif;color:var(--lime);margin:0 0 4px}.hd p{margin:0;color:var(--soft)}
+.bd{flex:1;padding:16px 24px;overflow:hidden;display:flex;flex-direction:column;gap:12px}
+.ft{padding:16px 24px 18px;background:#0e1b16;border-top:1px solid var(--line)}.ft .n{margin:0 0 12px;font-size:16px;color:var(--ink)}.ft .n b{color:var(--gold)}
+.row{display:flex;gap:10px;align-items:center}.grow{flex:1}
+.in{background:#070d0b;border:1px solid #2b3d35;border-radius:8px;padding:10px 14px;flex:1}.in.h{color:#74857c}
+.dd::after{content:"";float:right;width:8px;height:8px;border:solid #a9bbb1;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:5px}
+.c{background:var(--card2);border-radius:10px;padding:14px 16px}.c.sel{outline:2px solid var(--lime)}.c h3{margin:0 0 3px;font-size:19px}.c p{margin:0;color:var(--soft);font-size:16px}
+.s2{font-size:15px;color:var(--soft);margin:0}.g{color:#86e29b}.go{color:var(--gold)}
+.tag{font-size:13px;font-weight:700;border-radius:6px;padding:2px 9px;background:#33483f;color:var(--ink)}.tag.cl{background:#e9b08f;color:#3b1a0a}
+.bar{height:8px;border-radius:4px;background:#2c4037;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:#4db366}
+.job{display:flex;align-items:center;gap:12px;background:#0e1b16;border-top:1px solid var(--line);padding:10px 24px;font-size:15px}.job .bar{flex:1;margin:0}
+.lg{position:absolute;left:10px;bottom:10px;background:rgba(5,10,8,.82);border-radius:6px;padding:8px 14px;font-size:16px}
+.lay{position:absolute;left:10px;top:10px;display:flex;gap:6px}
+.dot{position:absolute;left:666px;top:426px}.nm{background:#111c;padding:3px 8px;font-weight:700}
+.box{position:absolute;left:510px;top:190px;width:420px;height:420px;border:3px solid var(--gold);box-shadow:0 0 0 2000px rgba(0,0,0,.45)}
+.box span{position:absolute;width:14px;height:14px;background:var(--gold)}
+.hl{display:grid;grid-template-columns:70px 1fr;gap:5px 12px;align-items:center;font-size:16px}.hl .in{padding:3px 10px}
+.foot{position:absolute;left:40px;top:1046px;font-size:13px;color:#71827a}
+#where{max-width:1100px;margin:28px auto 60px;padding:0 16px}#where h2{font:400 26px Georgia,serif;color:var(--lime)}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--soft)}
+</style></head><body>
+<div class="pick" id="pick"><b>See:</b></div>
+<div id="fit"><div id="stage"><div id="nav"></div><div class="rule"></div><div id="steps"></div><div id="map"></div><div id="panel"></div>
+<div class="foot">Mockup. The course, counts and times are examples.</div></div></div>
+<div id="where"><h2>Where everything goes</h2><table><tr><th>On today's page</th><th>In the new layout</th></tr>
+<tr><td>Search, map, aerial photos, the map's Show switches</td><td>Step 1. The map stays on the left the whole time.</td></tr>
+<tr><td>See what's mapped there, Check again</td><td>Step 2. It looks by itself when you get there.</td></tr>
+<tr><td>Build without looking, Build anyway</td><td>Step 2: Skip this, while it looks or if the look fails</td></tr>
+<tr><td>Shared versions, nearby ones, Get, Report</td><td>Step 2, above building your own</td></tr>
+<tr><td>Map it with Claude, swap holes, Start over</td><td>Step 2. Its finished map fills the left side, with the holes beside it.</td></tr>
+<tr><td>Which holes, name, name suggestions, gold box, distant land</td><td>Step 3, filled in already</td></tr>
+<tr><td>Build, queue, Stop, Try again, Remove, Clear finished</td><td>Step 3, and a thin line at the bottom of every step while something is building</td></tr>
+<tr><td>Look over its holes, Review traced shapes</td><td>Step 4, first on the list when there is something to check</td></tr>
+<tr><td>Have Claude compare it with photos (tick box)</td><td>Step 4 always offers it, so there is no box to remember beforehand</td></tr>
+<tr><td>Build from photos</td><td>Step 4</td></tr><tr><td>Choosing the aerial photo</td><td>Step 4</td></tr>
+<tr><td>To change it, go to the Play page</td><td>Step 4 opens the course editor directly</td></tr>
+<tr><td>Play it</td><td>Step 5, and for any finished build</td></tr>
+<tr><td>Grass biomes, Forests, Add terrain file, Recreate a lost course, How to build one</td><td>More tools, top right</td></tr>
+<tr><td>Today's page</td><td>Classic view, top right, and in Settings beside Menu style. The game remembers it.</td></tr></table></div>
+<script>
+const P={MAP:"@@MAP@@",OHIO:"@@OHIO@@",BIG:"@@BIG@@"};
+const C=(h,p,x="",cls="")=>`<div class="c ${cls}"><h3>${h}</h3><p>${p}</p>${x}</div>`;
+const key=`<div class="lay"><span class="b s">Map</span><span class="b s">Aerial photos</span></div><div class="lg">Show: &nbsp;<span class="g">●</span> Built &nbsp; <span style="color:#6cb4f0">●</span> Not built yet &nbsp; <span style="color:#ffa63a">●</span> Search results</div>`;
+const title=`<div><div style="font-size:23px;font-weight:700">California Golf Course</div><p class="s2">Cincinnati, Ohio, United States</p></div>`;
+const claude=`<p class="s2"><span class="tag cl">Claude</span> Needs the Claude app and your own Claude plan. It suggests, and nothing changes until you say yes.</p>`;
+const search=v=>`<div class="row"><span class="in ${v?"":"h"}">${v||"Course name or town"}</span><span class="b">Search</span></div>`;
+const S=[
+["Start",1,[],"OHIO",key,"Find a course","Search for it, or click its dot on the map.",search("")+`<p class="s2">40,010 golf courses on the map</p>`+C("How it works","1. Find the course.<br>2. Check what the map has for it.<br>3. Build it. About 5 to 20 minutes.<br>4. Make it look more like the real one, if you want.<br>5. Play it."),"Type a name or a town, then press Search.","",""],
+["Search results",1,[],"MAP",key+`<div class="dot nm">California Golf Course</div>`,"Find a course","2 found. Pick yours.",search("California Golf Course")+C("California Golf Course","Cincinnati, Ohio, United States","","sel")+C("California Golf Club","South San Francisco, California <span class='g'>(built)</span>"),"California Golf Course is picked. Check what the map has for it.",`<span class="b p w">Next: check this course</span>`,""],
+["Mapped course",2,[1],"MAP",key+`<div class="dot nm">California Golf Course</div>`,"Check what's there","What the map has for this course.",title+C("<span class='g'>Ready to build</span>","18 holes, 18 greens, 16 fairways, 41 tees, 22 bunkers, 3 ponds, 21 trees")+C("The game fills in the rest","2 fairways are missing. They're traced from the aerial photo, and you can check them afterwards.")+`<div class="c"><div class="row"><h3 class="grow">Shared versions</h3><span class="tag">1</span></div><p>Another player has already worked on this course.</p><div class="row" style="margin-top:10px"><span class="grow">GreenkeeperJo, 12 Dec</span><span class="b s">Get this one</span></div></div>`,"Everything needed is there. Build your own, or get the shared one.",`<span class="b">Back</span><span class="b p w">Next: build your own</span>`,""],
+["No holes on the map",2,[1],"MAP",key+`<div class="dot nm">California Golf Course</div>`,"Check what's there","What the map has for this course.",title+C("<span class='go'>No holes on the map</span>","The map only has the outline, 3 ponds and 21 trees. The holes have to be added first.")+C("Claude can map it","It marks the greens, tees, fairways and bunkers on the aerial photo, and finds the scorecard to work out the order. You check the map before anything is built.")+claude,"Press Map it with Claude. The game opens Claude with the request typed in.",`<span class="b">Back</span><span class="b p w">Map it with Claude</span>`,""],
+["Claude is mapping",2,[1],"MAP",key+`<div class="dot nm">California Golf Course</div>`,"Claude is mapping it","It can take half an hour or more. You can play meanwhile.",title+C("Marked so far","","<p style='color:var(--ink);font-size:18px;line-height:1.8'>12 greens<br>31 tees<br>9 fairways<br>6 bunkers<br><span class='g'>The scorecard is in</span></p>")+C("In Claude","Press Send to start. Allow the game's tools when it asks. If it stops, what it has marked is kept.")+`<div class="row"><span class="b s">Open it again</span><span class="b s">Copy the request</span><span class="b s">Start over</span></div>`,"Wait for Claude. The finished map comes here for you to check.",`<span class="b">Back</span><span class="b w">Go on with Claude</span>`,""],
+["Check Claude's map",2,[1],"BIG",`<div class="lg"><span style="color:#f0e02c">●</span> Greens &nbsp; <span style="color:#45c3e8">●</span> Tees &nbsp; <span style="color:#ee5fd0">●</span> Fairways &nbsp; <span style="color:#ff9a3a">●</span> Bunkers</div>`,"Check Claude's map","Is every number on the right hole? To swap two, pick the other number.",`<div class="hl">`+[[1,4,382,367],[2,5,475,480],[3,4,382,393],[4,4,305,307],[5,3,115,122],[6,4,363,361],[7,3,180,205],[8,4,358,353],[9,4,401,412],[10,4,423,427],[11,4,404,413]].map(h=>`<span class="in dd">${h[0]}</span><span>Par ${h[1]}, ${h[2]} yards <span class="s2">(card ${h[3]})</span></span>`).join("")+`<span class="in dd">16</span><span class="go">Check this one: 252 yards, card 382</span></div><div class="row"><span class="b s">Ask Claude to change it</span><span class="b s">Start over</span></div>`,"Look at hole 16. If the map is right, go on.",`<span class="b">Back</span><span class="b p w">Next: build from this map</span>`,""],
+["Build options",3,[1,2],"MAP",`<div class="box"><span style="left:-8px;top:-8px"></span><span style="right:-8px;top:-8px"></span><span style="left:-8px;bottom:-8px"></span><span style="right:-8px;bottom:-8px"></span></div>`,"Build it","These are filled in for you. Change them only if you want to.",`<div><p class="s2">Name in the game</p><div class="row"><span class="in">California Golf Course</span></div></div><div><p class="s2">Which holes</p><div class="row"><span class="in dd">All 18 holes, par 70</span></div></div><div><p class="s2">Distant land</p><div class="row"><span class="in dd">40 km round it (the most)</span></div></div>`+C("What gets built","Everything in the gold box: 1.6 x 1.6 km. Drag its edges to take in more or less."),"Press Build. It takes about 5 to 20 minutes, and you can play meanwhile.",`<span class="b">Back</span><span class="b p w">Build this course</span>`,""],
+["Building",3,[1,2],"MAP",key+`<div class="dot nm">California Golf Course</div>`,"Building your course","You can leave this page or go and play. The game tells you when it's ready.",`<div class="c"><div class="row"><h3 class="grow">California Golf Course</h3><span>4:12</span></div><div class="bar"><i style="width:42%"></i></div><p style="color:var(--ink)">Downloading the aerial photos</p><p>Heights done<br>Map data done</p><div style="margin-top:10px"><span class="b s">Stop after this step</span></div></div><div class="c"><div class="row"><h3 class="grow">Stonelick Hills</h3><span class="s2">Waiting</span></div><div style="margin-top:8px"><span class="b s">Remove</span></div></div>`,"Nothing to do until it's ready. You can build another course meanwhile.",`<span class="b w">Find another course</span>`,""],
+["Built",4,[1,2,3],"MAP",key+`<div class="dot nm">California Golf Course</div>`,"Make it better","It's in the game. All of this is optional.",`<div class="c"><div class="row"><div class="grow"><h3>Check 2 traced fairways</h3><p>The map didn't have them.</p></div><span class="b s">Check them</span></div></div><div class="c"><div class="row"><h3 class="grow">Compare it with real photos</h3><span class="tag cl">Claude</span></div><p>Finds photos of the real course and lists the trees, buildings and cliffs to change.</p><div style="margin-top:10px"><span class="b s">Start with Claude</span></div></div><div class="c"><div class="row"><h3 class="grow">Build the clubhouse</h3><span class="tag cl">Claude + Blender</span></div><p>Turns your photos of a real building into a 3D model.</p><div style="margin-top:10px"><span class="b s">Show me how</span></div></div><div class="c"><div class="row"><div class="grow"><h3>Change it yourself</h3><p>Trees, greens, bunkers, buildings.</p></div><span class="b s">Open the editor</span></div></div><div class="c"><div class="row"><div class="grow"><h3>Aerial photo</h3><p>The clearest one is in use.</p></div><span class="b s">Change</span></div></div>`+claude,"Play it now, or pick something above first.",`<span class="b p w">Play it</span>`,""],
+["Another one building",1,[],"OHIO",key,"Find a course","Search for it, or click its dot on the map.",search("")+`<p class="s2">40,010 golf courses on the map (24 built)</p>`+C("Pick up where you left off","Courses you've built open at step 4, ready to play or make better."),"Type a name or a town, then press Search.","",`<div class="job"><span>California Golf Course</span><div class="bar"><i style="width:42%"></i></div><b>42%</b><span class="b s">Show</span></div>`],
+["More tools",0,[],"OHIO",key,"More tools","You don't need these to build a course.",`<div class="c"><h3>Grass and trees</h3><p>Make your own kinds of rough and woods for the course editor.</p><div class="row" style="margin-top:10px"><span class="b s">Grass biomes</span><span class="b s">Forests</span></div></div><div class="c"><h3>Recreate a lost course</h3><p>Rebuild a course that's gone from an old aerial photo.</p><div style="margin-top:10px"><span class="b s">Open in the browser</span></div></div><div class="c"><h3>Your own lidar heights</h3><p>Ground heights from a GeoTIFF file (.tif), used for every course it covers.</p><div style="margin-top:10px"><span class="b s">Add terrain file</span></div></div><div class="c"><div class="row"><div class="grow"><h3>How to build a course</h3><p>A lesson, one step at a time.</p></div><span class="b s">Open</span></div></div>`,"",`<span class="b w">Back to the steps</span>`,""]];
+const N=["Find","Check","Build","Make it better","Play"];
+function show(i){const[s,st,ok,m,over,h,p,b,n,f,j]=S[i];
+steps.innerHTML=N.map((x,k)=>`<div class="st ${k+1==st?"on":ok.includes(k+1)?"ok":""}"><i>${ok.includes(k+1)?"✓":k+1}</i>${x}</div>`).join("")+`<div class="side"><span class="b ${st?"":"p"}">More tools</span><span class="b">Classic view</span></div>`;
+map.style.backgroundImage=`url(${P[m]})`;map.style.backgroundColor="#050b08";map.style.backgroundSize=m=="BIG"?"contain":m=="MAP"?"100% 100%":"cover";map.style.backgroundRepeat="no-repeat";map.innerHTML=m=="MAP"&&!over.includes("class=\"box")?"":over;
+panel.innerHTML=`<div class="hd"><h1>${h}</h1><p>${p}</p></div><div class="bd">${b}</div>${j}<div class="ft">${n?`<p class="n"><b>What to do now:</b> ${n}</p>`:""}<div class="row">${f}</div></div>`;
+[...pick.querySelectorAll("button")].forEach((e,k)=>e.setAttribute("aria-pressed",k==i));}
+const steps=document.getElementById("steps"),map=document.getElementById("map"),panel=document.getElementById("panel"),pick=document.getElementById("pick"),fit=document.getElementById("fit"),stage=document.getElementById("stage");
+S.forEach((s,i)=>{const e=document.createElement("button");e.textContent=s[0];e.onclick=()=>show(i);pick.append(e)});
+function size(){const k=Math.min(innerWidth/1920,1);stage.style.transform=`scale(${k})`;fit.style.width=1920*k+"px";fit.style.height=1080*k+"px"}
+addEventListener("resize",size);size();
+const q=new URLSearchParams(location.search).get("s");if(q!==null){pick.style.display="none";document.getElementById("where").style.display="none"}show(+(q||0));
+</script></body></html>
