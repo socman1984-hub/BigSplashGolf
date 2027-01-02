@@ -222,12 +222,16 @@ void FOTGCourseTrees::BuildTrees()
 	SeeThroughKey.Empty();
 	TreeCount = 0;
 	if (!TreeRecs.Num()) return;
+	auto NotifyTreesBuilt = [&]() {
+		if (IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider())
+			VisualsProvider->OnTreesBuilt({ Course->GetWorld(), Course, Course->Data ? Course->Data->CourseName : FString(), Course->Data ? Course->Data->ExportDir : FString(), TreeCount });
+	};
 	if (IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider())
 	{
 		const FOTGVisualsCourseContext VisualsCtx{ Course->GetWorld(), Course, Course->Data ? Course->Data->CourseName : FString(), Course->Data ? Course->Data->ExportDir : FString(), otg::prefs::Cartoon(), Course->LandCm };
 		if (VisualsProvider->OverrideBuildTrees(VisualsCtx))
 		{
-			VisualsProvider->OnTreesBuilt({ Course->GetWorld(), Course, VisualsCtx.CourseName, VisualsCtx.ExportDir, TreeCount });
+			NotifyTreesBuilt();
 			return;
 		}
 	}
@@ -251,6 +255,7 @@ void FOTGCourseTrees::BuildTrees()
 		DrawnTrees.Reset();
 		bTreesAsModels = false;
 		BuildToonTrees();
+		NotifyTreesBuilt();
 		return;
 	}
 	const FOTGTreeDesign& Design = Course->Data->TreeDesign;
@@ -379,7 +384,7 @@ void FOTGCourseTrees::BuildTrees()
 		DrawnTrees.Reset();   // (no designing them one at a time: they aren't the ball's trees)
 	}
 	// (the Simple (cartoon) quality: plain shapes from the ball's trees - OTGCourseToon.cpp)
-	if (otg::prefs::Cartoon()) { BuildToonTrees(); return; }
+	if (otg::prefs::Cartoon()) { BuildToonTrees(); NotifyTreesBuilt(); return; }
 	bTreesAsModels = DrawnTrees.Num() > 0;
 	int32 Standins = 0, Kept = 0;
 	TSet<UStaticMesh*> Colourable;
@@ -465,8 +470,7 @@ void FOTGCourseTrees::BuildTrees()
 		otg::vram::ReleaseUndrawn(Meshes, Drawn);
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Trees: %d from %d models (%d stand-in materials, %d models see-through)%s; %d models left as they were (%.0f ms)"), TreeCount, ByMesh.Num(), Standins, SeeThroughMeshes.Num(), Design.IsDefault() ? TEXT("") : TEXT(", as the course's tree designer has them"), Kept, (FPlatformTime::Seconds() - T0) * 1000);
-	if (IOTGVisualsProvider* VisualsProvider = GetOTGVisualsProvider())
-		VisualsProvider->OnTreesBuilt({ Course->GetWorld(), Course, Course->Data ? Course->Data->CourseName : FString(), Course->Data ? Course->Data->ExportDir : FString(), TreeCount });
+	NotifyTreesBuilt();
 }
 
 // Boulders (boulders.json: [x, y, z, size cm, yaw, flat, kind]): the game's six stones (as the

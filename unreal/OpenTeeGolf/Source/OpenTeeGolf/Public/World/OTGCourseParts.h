@@ -84,6 +84,8 @@ struct FOTGCourseGround
 	void BuildGround(TFunction<void(float, const FString&)> Progress);
 	void BuildGroundTiles(int32 From, int32 To);
 	void PrepareGround();
+	void FinishGround();
+	bool bGroundTilesOverridden = false;
 	void ExtendSeabed();
 	void LiftPondBanks();
 	void SettleWater();

@@ -371,14 +371,23 @@ void FOTGCourseTurf::BuildGrass()
 		for (const otg::FGrassKind& GK : Kinds)
 			VisualsRules.Add({ GK.Name, GK.Masks, GK.bOn, GK.bMown, GK.Density, GK.DrawFrom, GK.DrawTo, GK.ScaleLo, GK.ScaleHi, GK.BladeWidth, GK.Hue, GK.Sat, GK.Bright });
 		VisualsProvider->CustomizeGrassRules(VisualsCtx.CourseName, VisualsRules);
-		const int32 RuleCount = FMath::Min(Kinds.Num(), VisualsRules.Num());
-		for (int32 Ri = 0; Ri < RuleCount; ++Ri)
+		TMap<FString, const FOTGVisualsGrassRule*> VisualsByName;
+		VisualsByName.Reserve(VisualsRules.Num());
+		for (const FOTGVisualsGrassRule& GR : VisualsRules) VisualsByName.Add(GR.Name, &GR);
+		for (otg::FGrassKind& GK : Kinds)
 		{
-			otg::FGrassKind& GK = Kinds[Ri];
-			const FOTGVisualsGrassRule& GR = VisualsRules[Ri];
-			GK.bOn = GR.bOn; GK.Density = GR.Density; GK.DrawFrom = GR.DrawFrom; GK.DrawTo = GR.DrawTo;
-			GK.ScaleLo = GR.ScaleLo; GK.ScaleHi = GR.ScaleHi; GK.BladeWidth = GR.BladeWidth;
-			GK.Hue = GR.Hue; GK.Sat = GR.Sat; GK.Bright = GR.Bright;
+			if (const FOTGVisualsGrassRule* const* Found = VisualsByName.Find(GK.Name))
+			{
+				const FOTGVisualsGrassRule& GR = **Found;
+				GK.Masks = GR.Masks; GK.bOn = GR.bOn; GK.bMown = GR.bMown;
+				GK.Density = GR.Density; GK.DrawFrom = GR.DrawFrom; GK.DrawTo = GR.DrawTo;
+				GK.ScaleLo = GR.ScaleLo; GK.ScaleHi = GR.ScaleHi; GK.BladeWidth = GR.BladeWidth;
+				GK.Hue = GR.Hue; GK.Sat = GR.Sat; GK.Bright = GR.Bright;
+			}
+			else
+			{
+				GK.bOn = false;
+			}
 		}
 	}
 	const TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> Have = GrassMeshes(Kinds);
