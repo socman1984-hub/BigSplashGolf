@@ -584,7 +584,8 @@ Everything the golf needs runs inside the game, in C++.
   README and the game's notices (`release/README.txt`, `release/NOTICE.md`) and the licence (`LICENSE`, MPL 2.0),
   into `dist/BigSplashGolf-Unreal-<version>-win-x64.zip`. Unzip anywhere and run `Big Splash Golf.exe`
   (a PC without the Visual C++ runtime needs Microsoft's redistributable; the player README says
-  where). The Shipping game keeps its saves in `%LOCALAPPDATA%\OpenTeeGolf\Saved`. Before sharing
+  where). The Shipping game keeps its saves in `%LOCALAPPDATA%\Big Splash Golf\Saved`
+  (`%LOCALAPPDATA%\OpenTeeGolf` for anyone who has that from before: `otg::folders::LocalIn`). Before sharing
   it, read `release/NOTICE.md`:
   the Fab trees may only ship inside the game. (Exported courses outside the US carry Esri imagery,
   for personal, non-commercial use only: they stay on the player's own PC.)

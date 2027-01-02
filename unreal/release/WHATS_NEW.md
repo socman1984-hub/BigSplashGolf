@@ -51,6 +51,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Fixed] **No more bridge on top of a bridge.** When Claude puts a footbridge where there already is one, the new one takes its place. Undo brings the old one back.
 - [Fixed] **New 3D models show up right away.** A model Claude made while the game was open could look like a white box until you opened Add-ons > Mods. The game now finds new models whenever you open a course or the course editor.
 - [Improved] **Claude sees lone trees and tells you about fences.** It can now spot a single tree standing on a fairway and add it at the right height. If it can't work out where a fence runs, it says so and tells you how to draw it yourself, instead of leaving it out.
+- [Improved] **Settings folder under the new name.** For new players, settings, players and logs now go in %LOCALAPPDATA%\Big Splash Golf. If you've played before, yours stay in %LOCALAPPDATA%\OpenTeeGolf and nothing changes. Thanks to Mper.
 
 ## 0.47.1 - 31 December 2026
 - [New] **Connect Claude and Blender with one button.** To build things from your photos, you no longer have to edit Claude's settings or install Blender's add-on yourself. Go to How to > Build something from your photos, step 2, and press Set it up for me. It tells you what it will change and asks first.

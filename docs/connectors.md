@@ -150,4 +150,4 @@ the course was built from, so they're as good as those, but always agree with ea
 ## If something doesn't work
 
 `port921-log.txt` has every message both ways, for the last time the game ran. It's in
-`%LOCALAPPDATA%\OpenTeeGolf\Saved\Logs`.
+`%LOCALAPPDATA%\Big Splash Golf\Saved\Logs` (`%LOCALAPPDATA%\OpenTeeGolf` if you first played before version 0.47.2).

@@ -218,7 +218,8 @@ Someone is watching a shot again. There's nothing to undo: no `shot` or `result`
   connect. Pages from other websites and pages opened straight from a file are refused, so a website
   can't read the players' names and scores.
 - **Port already used:** the game tries again every few seconds. To change the port, close the game and
-  add this to `GameUserSettings.ini` in `%LOCALAPPDATA%\OpenTeeGolf\Saved\Config\Windows`:
+  add this to `GameUserSettings.ini` in `%LOCALAPPDATA%\Big Splash Golf\Saved\Config\Windows`
+  (`%LOCALAPPDATA%\OpenTeeGolf` if you first played before version 0.47.2):
 
   ```ini
   [OpenTeeGolf.LiveFeed]

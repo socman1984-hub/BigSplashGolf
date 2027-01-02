@@ -55,13 +55,13 @@ Garmin R10             Pair the R10 in Windows Bluetooth settings first. The gam
 Square Golf            Turn it on; the game runs its bridge program (bridges\allsquare-frp...).
                        Close any other program using it first: it talks to one at a time.
                        If the R10 or Square connects but no shots come, send us
-                       %LOCALAPPDATA%\OpenTeeGolf\Saved\Logs\bridge-log.txt (everything the
+                       %LOCALAPPDATA%\Big Splash Golf\Saved\Logs\bridge-log.txt (everything the
                        bridge and the device said, started afresh each time it connects).
 rela                   rela (docs.rela.golf) connects many launch monitors (SkyTrak, GC2, FlightScope,
                        Nova, Mevo+, R10, Square ...). In rela's Settings > Simulator Connection,
                        send to this PC (127.0.0.1) and port 921.
                        If rela (or FS Golf, the MLM2PRO Connector, VX Connector, the R50
-                       Connector) connects but no shots come, send us %LOCALAPPDATA%\OpenTeeGolf\Saved\Logs\port921-log.txt
+                       Connector) connects but no shots come, send us %LOCALAPPDATA%\Big Splash Golf\Saved\Logs\port921-log.txt
                        (everything it sent the game, started afresh each time the game starts).
 Rapsodo MLM2PRO        Through the free MLM2PRO Connector. Set it up as its own instructions say
                        (including the authorisation in the Rapsodo app, which expires: redo it
@@ -75,7 +75,7 @@ ProTee VX              Experimental. Through ProTee Link, which needs ProTee Lab
                        then choose ProTee VX (ProTee Link) in this game.
                        Big Splash Golf is not supported, approved or certified by ProTee United, and
                        a ProTee update can stop this working. For help, ask us, not ProTee: send
-                       %LOCALAPPDATA%\OpenTeeGolf\Saved\Logs\proteelink-log.txt.
+                       %LOCALAPPDATA%\Big Splash Golf\Saved\Logs\proteelink-log.txt.
 ProTee VX              Experimental, for older versions of ProTee Labs. Through VX Connector
 (VX Connector)         (github.com/zonkey-acoustic/vx-connector), an unofficial program, not supported
                        by ProTee, that a ProTee Labs update can stop working. Run it on this PC,
@@ -142,13 +142,14 @@ recent shots and averages for the club in hand (gold marks on the range show whe
 Up / Down change club (the aim moves to its carry), Left / Right or a click aim. A new ball comes
 a few seconds after the last one stops; Enter or Backspace for one at once. Tab hides the
 numbers; L the weather and time of day. The game makes the range itself the first time (in
-%LOCALAPPDATA%\OpenTeeGolf\Saved\Range). Start the game with -range to go straight there.
+%LOCALAPPDATA%\Big Splash Golf\Saved\Range). Start the game with -range to go straight there.
 
 The map at the top right shows the hole, your aim and the yardages; the box above it the wind
 against your aim (the arrow points the way it blows: up is helping).
 
-Your players, last setup and settings are saved in %LOCALAPPDATA%\OpenTeeGolf\Saved (type that
-in Explorer's address bar to open it); a new version of the game keeps them.
+Your players, last setup and settings are saved in %LOCALAPPDATA%\Big Splash Golf\Saved (type that
+in Explorer's address bar to open it); a new version of the game keeps them. If you first played
+before version 0.47.2, the folder is still %LOCALAPPDATA%\OpenTeeGolf, wherever this file names it.
 
 Courses
 -------

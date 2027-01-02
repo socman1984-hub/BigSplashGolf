@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
 
@@ -23,6 +24,17 @@ namespace otg::folders
 
 	// Its full path
 	inline FString Documents() { return FPaths::Combine(FPlatformProcess::UserDir(), Name()); }
+
+	// The released game's own folder in Local (AppData\Local): settings, players, rounds, logs. The same rule,
+	// told by the Saved folder in it. If both are there, the new one is in use: only this game makes it.
+	// (asked before the engine has started, by OpenTeeGolfModule.cpp: everything else uses FPaths::ProjectSavedDir)
+	inline FString LocalIn(const FString& Local)
+	{
+		IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();
+		const FString New = FPaths::Combine(Local, TEXT("Big Splash Golf")), Old = FPaths::Combine(Local, TEXT("OpenTeeGolf"));
+		if (Files.DirectoryExists(*FPaths::Combine(New, TEXT("Saved")))) return New;
+		return Files.DirectoryExists(*FPaths::Combine(Old, TEXT("Saved"))) ? Old : New;
+	}
 
 	// A folder in it as the player is told of it: Documents\Big Splash Golf\Shared
 	inline FString Shown(const TCHAR* Sub) { return FString::Printf(TEXT("Documents\\%s\\%s"), *Name(), Sub); }
