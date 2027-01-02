@@ -1485,10 +1485,10 @@ TSharedRef<SWidget> SOTGCourseEditor::PlantToolPanel()
 	auto Tool = [this](bool bBrush) { const bool bOn = Mode == EMode::Plant && bPlantBrush == bBrush; bPlantBrush = bBrush; Status.Reset(); SetMode(bOn ? EMode::None : EMode::Plant); };
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Plant one at a time"), [Tool]() { Tool(false); }, 12, Mode == EMode::Plant && !bPlantBrush)]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Plant with the brush"), [Tool]() { Tool(true); }, 12, Mode == EMode::Plant && bPlantBrush)]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Take out"), [this]() { SetMode(Mode == EMode::Unplant ? EMode::None : EMode::Unplant); }, 12, Mode == EMode::Unplant)]
+		SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 6))
+		+ SWrapBox::Slot()[Button(TEXT("Plant one at a time"), [Tool]() { Tool(false); }, 12, Mode == EMode::Plant && !bPlantBrush)]
+		+ SWrapBox::Slot()[Button(TEXT("Plant with the brush"), [Tool]() { Tool(true); }, 12, Mode == EMode::Plant && bPlantBrush)]
+		+ SWrapBox::Slot()[Button(TEXT("Take out"), [this]() { SetMode(Mode == EMode::Unplant ? EMode::None : EMode::Unplant); }, 12, Mode == EMode::Unplant)]
 	];
 	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d plants on the course. They show with the trees (Trees tab > Shown), and nothing is planted on mown grass, sand, water or paths."), Src.PlantCount()))];
 	return Section(TEXT("Plant shrubs and flowers"), V);
