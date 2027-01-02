@@ -64,7 +64,7 @@ stay where they were, in `Documents\OpenTeeGolf\Courses\`.)
 
 ### Explore by golf cart
 
-In the development build, press **E** when you're ready to hit in an offline round or
+Press **E** when you're ready to hit in an offline round or
 on-course practice. You can also choose **Drive golf cart** from the pause menu.
 **W/S** drive and reverse, **A/D** steer, and **Space** brakes. The arrow keys work too.
 Press **V** for the driver's seat or chase view, hold the right mouse button to look around,
@@ -107,7 +107,7 @@ mapped lane counts and one-way directions.
 
 ### Play against a ghost
 
-In the development build, set up solo stroke play and open **Ghost opponent**. Choose
+Set up solo stroke play and open **Ghost opponent**. Choose
 **Previous round**, **Personal best** or **Choose round**. You can also open a completed
 stroke play round in **History** and select **Play against this round**. Your player, course,
 tees, pins and set of holes need to match. Personal best uses gross strokes and leaves out

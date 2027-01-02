@@ -19,8 +19,8 @@ IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, OpenTeeGolf, "OpenTeeGolf"
 // (a -UserDir= the game was started with still counts)
 static FDelayedAutoRegisterHelper GOTGLocalFolder(EDelayedRegisterRunPhase::StartOfEnginePreInit, []()
 {
-	FString Given;
-	if (FCommandLine::IsInitialized() || FParse::Value(::GetCommandLineW(), TEXT("UserDir="), Given)) return;
+	// (looked for as plain text: FParse skips what's in quotes, and "-userdir=C:\Some folder" is all in them)
+	if (FCommandLine::IsInitialized() || FString(::GetCommandLineW()).Contains(TEXT("UserDir="))) return;
 	const FString Local = FPlatformProcess::UserSettingsDir();
 	// (the engine stops on a command line with a long dash in it: a Windows name with one keeps the engine's folder)
 	if (Local.IsEmpty() || Local.Contains(TEXT("\x2013"))) return;

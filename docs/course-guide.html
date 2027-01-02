@@ -67,57 +67,65 @@
         <ol class="walk">
           <li>
             <div>
-              <h3>Open the Course builder and find the course</h3>
-              <p>Click <span class="ui">Course builder</span> in the tabs at the top of the menu. The big map shows every golf course mapped in OpenStreetMap, around 40,000 of them. The first time, it takes the game a few minutes to load them all, but you can use the map while it does.</p>
+              <h3>Find the course</h3>
+              <p>Click <span class="ui">Course builder</span> in the tabs at the top of the menu. The page takes you through five steps: Find, Check, Build, Make it better and Play. <b>What to do now</b> always tells you what to press next.</p>
+              <p>The map shows every golf course mapped in OpenStreetMap, around 40,000 of them.</p>
               <ul>
-                <li><b>Search:</b> type the course's name or its town under <span class="ui">Find a course</span> and press <span class="ui">Search</span> (or Enter). The results are listed below and show in orange on the map.</li>
+                <li><b>Search:</b> type the course's name or its town and press <span class="ui">Search</span> (or Enter). The results are listed and show in orange on the map.</li>
                 <li><b>Or look around:</b> drag the map to move it, roll the mouse wheel to zoom, and click a dot. A circle with a number is several courses close together: click it to zoom in.</li>
+                <li><b>The dots:</b> green with a gold ring is a course you've built already, blue is one not built yet.</li>
                 <li><b>Not on the map?</b> You can still build it, from an aerial photo: see <a href="#lost">Rebuild a lost course</a>.</li>
-                <li><b>The dots:</b> green with a gold ring is a course you've built already, blue is one not built yet. The tick boxes at the bottom left hide or show each kind.</li>
-                <li><b>Map or photos:</b> the <span class="ui">Map</span> and <span class="ui">Aerial photos</span> buttons at the top left switch between a street map and aerial photos.</li>
               </ul>
+              <p>With your course picked, press <span class="ui">Next: check this course</span>.</p>
+              <p class="tip"><b>Looks different?</b> The steps came with version 0.47.2. If you'd rather have the old page, press <span class="ui">Classic view</span> at the top.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-builder-map.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The Course builder: a road map round Cincinnati covered in blue dots and numbered circles for golf courses, green dots for ones already built, the Show tick boxes at the bottom left, and on the right the Find a course box with a How to build one button">
-              <figcaption>Every dot is a golf course. Blue: not built yet. Green: built.</figcaption>
+              <img class="shot" src="img/guide-builder-map.jpg?v=0.47.2" width="1600" height="900" loading="lazy" alt="The Course builder's first step, Find: a street map with Glenview Golf Course in The Villages, Florida picked and blue dots for other courses, the five steps along the top, the search box on the right, and What to do now with a Next: check this course button">
+              <figcaption>Every dot is a golf course. Orange: what you searched for. Blue: not built yet.</figcaption>
             </figure>
           </li>
           <li>
             <div>
-              <h3>See what's mapped there</h3>
-              <p>With a course picked, its name and location appear on the right. Press <span class="ui">See what's mapped there</span>: the game asks OpenStreetMap what it has of the course, which usually takes 5 to 20 seconds (a little longer when its servers are busy).</p>
-              <p>You get a count of the holes, greens, fairways, tees, bunkers, water and trees, and a coloured note on how complete the map is: green means it should build well, gold that some of it will be guessed, red that a lot is missing.</p>
-              <p>If the club has more than one course, a <span class="ui">Which holes</span> choice appears: pick the set you want, such as the Fox Run nine in the picture.</p>
-              <p class="tip"><b>In a hurry?</b> <span class="ui">Build without looking</span> skips the check and builds straight away.</p>
+              <h3>Check what's there</h3>
+              <p>The game asks OpenStreetMap what it has of the course, which usually takes 5 to 20 seconds (a little longer when its servers are busy).</p>
+              <p>You get a count of the holes, greens, fairways, tees, bunkers, water and trees, and a note on how complete the map is. If other players have shared their version of the course, you can get one here instead.</p>
+              <p>If everything you need is there, press <span class="ui">Next: build it</span>.</p>
+              <p class="tip" id="map-it"><b>No holes on the map?</b> Claude can mark them from the aerial photo and use the scorecard to work out which hole is which. Press <span class="ui">Map it with Claude</span>. It can take half an hour or more, and you check its map before anything is built. You need the Claude app, and it uses your own Claude plan. It's new, so tell us how it goes.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-builder-picked.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="Glenview Golf Course in The Villages, Florida picked on the map: the search results listed on the right, then what's mapped there (27 holes, 27 greens, 28 fairways and more) with a note that it should build well, a dropdown to choose which holes, the name box, and a Build this course button">
-              <figcaption>What's mapped, which holes, its name, and Build this course.</figcaption>
+              <img class="shot" src="img/guide-builder-picked.jpg?v=0.47.2" width="1600" height="900" loading="lazy" alt="The second step, Check: Glenview Golf Course is ready to build, with 27 holes, 27 greens, 28 fairways, 136 bunkers and more on the map, and What to do now with a Next: build it button">
+              <figcaption>What the map has, and what to press next.</figcaption>
             </figure>
           </li>
           <li class="text-only">
             <div>
               <h3>Name it and build it</h3>
-              <p>The name under <span class="ui">Its name in the game</span> is filled in from the map. Change it if you like (it's what you'll see on the Play page), then press <span class="ui">Build this course</span>. If another course is already building, the button says <span class="ui">Add it to the queue</span> instead.</p>
-              <p>The game downloads the map data, the ground's heights and the aerial photos, builds the course, and then gets it ready for the game. That takes about 5 to 20 minutes, most of it spent on the last step.</p>
+              <p>The name is filled in from the map. Change it if you like (it's what you'll see on the Play page). If the club has more than one course, pick which holes to build. The gold box on the map is what gets built: drag its corners and edges to take in more or less.</p>
+              <p>Then press <span class="ui">Build this course</span>. If another course is already building, the button says <span class="ui">Add it to the queue</span> instead. It takes about 5 to 20 minutes:</p>
+              <ul>
+                <li>Go and play a round meanwhile: you're told on screen when it's ready.</li>
+                <li>Two courses can build at once. Getting a course ready for the game, the last part, does one at a time.</li>
+                <li>Close the game and the queue carries on next time.</li>
+                <li>If one fails (usually because OpenStreetMap was busy), press <span class="ui">Try again</span>.</li>
+              </ul>
             </div>
           </li>
-          <li class="text-only">
+          <li class="text-only" id="compare">
             <div>
-              <h3>Wait, or go and play</h3>
-              <p>The <span class="ui">Being built</span> card shows each course in the queue, the step it's on, its latest progress and how long it's been going. You don't have to watch it:</p>
+              <h3>Make it better, if you want to</h3>
+              <p>Everything in step 4 is optional. You can change the course yourself in the <a href="#editor">course editor</a>, or let Claude help:</p>
               <ul>
-                <li>Two courses can build at once. The last step, getting a course ready for the game, does one at a time.</li>
-                <li>Go and play a round meanwhile: you're told on screen when one is ready.</li>
-                <li>Close the game and the queue carries on next time.</li>
-                <li>If one fails (usually because OpenStreetMap was busy), press <span class="ui">Try again</span>. <span class="ui">Remove</span> takes a waiting one out of the queue, and <span class="ui">Clear finished</span> clears the finished ones from the list.</li>
+                <li><b>Compare it with real photos:</b> press <span class="ui">Start with Claude</span>. It looks for photos of the real course on the web, goes round every hole, and lists the trees, buildings, rock walls, flower beds and cliffs it would change.</li>
+                <li><b>Nothing changes until you say yes.</b> Look through the list on the course editor's <span class="ui">AI assistant</span> tab, press <span class="ui">Apply</span> on what you want, then <span class="ui">Save</span>.</li>
+                <li><b>Missing a building?</b> Say yes to it there and press <span class="ui">Build with Claude</span>. It makes a 3D model in Blender and shows you a picture before it goes on the course.</li>
               </ul>
+              <p class="tip">You need the Claude app, and it uses your own Claude plan, a lot of it for a whole course. Building models also needs Blender, which is free.</p>
             </div>
           </li>
           <li>
             <div>
               <h3>Play it</h3>
-              <p>When it's done, press <span class="ui">Play it</span>. You're taken to the Play page with the course picked: choose the tees, pins, weather, players and game, and press <span class="ui">Start the round</span>.</p>
+              <p>Press <span class="ui">Play it</span>. You're taken to the Play page with the course picked: choose the tees, pins, weather, players and game, and press <span class="ui">Start the round</span>.</p>
               <p>If parts of the map had to be guessed (a missing tee, a hole with no par), the button says <span class="ui">Look over its holes</span> instead and opens the course editor, so you can check it before you play. That's the next lesson.</p>
               <p class="tip"><b>Later on:</b> picking the course on the Play page shows <span class="ui">Edit this course</span> and <span class="ui">Update its map data</span> under its name. Updating fetches the latest map, heights and photos and builds it again, keeping your own trees, grass and looks.</p>
             </div>
