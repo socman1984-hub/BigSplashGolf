@@ -72,7 +72,8 @@ void AOTGRuntimeCourse::GroundShapeDone(const FBox2D& Box)
 	const double T0 = FPlatformTime::Seconds();
 	// the grass grown again on the new ground
 	if (Turf.Grass.IsValid()) Turf.Grass->SetDrawnHeights(Ground.GroundHeights, true);
-	// the player's buildings, fences, roads and tracks on it
+	// the player's bridges, buildings, fences, roads and tracks on it
+	if (Data->Bridges.Bridges.Num()) BuildBridges();
 	if (!Data->Structures.IsEmpty()) BuildStructures(true);
 	// the trees, rocks and bushes drawn again standing on it - only if one's in the shaped ground (they're
 	// all drawn again together)

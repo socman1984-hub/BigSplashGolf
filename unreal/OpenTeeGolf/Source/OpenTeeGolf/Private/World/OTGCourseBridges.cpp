@@ -75,10 +75,7 @@ void AOTGRuntimeCourse::BuildBridges()
 		if (C) { Parts.Remove(C); C->DestroyComponent(); }
 	BridgeMeshes.Reset();
 	BuildWaterWalls();   // (their look is the bridge design's too)
-	// (ends that stand on the ground: as it is now, shaped round the walls)
-	if (Data)
-		for (FOTGBridge& B : Data->Bridges.Bridges)
-			if (B.bOnGround) { B.AY = Data->GroundAt(B.AX, B.AZ) + 0.03; B.BY = Data->GroundAt(B.BX, B.BZ) + 0.03; }   // (as SOTGBridgeDesigner EndLiftM)
+	if (Data) Data->StandBridges();   // (on the ground as it is now, shaped round the walls)
 	// (the grass kept off them - their ends sit on the ground: OTGGrass.h)
 	if (Data && Turf.Grass.IsValid()) Turf.Grass->SetBridges(Data->Bridges);
 	if (!Data) return;
@@ -403,8 +400,7 @@ FOTGBridge AOTGRuntimeCourse::MapBridgeAsOwn(int32 I) const
 	if (!MapBridges.IsValidIndex(I) || !Data) return B;
 	const FMapBridge& M = MapBridges[I];
 	B.AX = M.A.X; B.AZ = M.A.Y; B.BX = M.B.X; B.BZ = M.B.Y;
-	B.AY = Data->GroundAt(B.AX, B.AZ) + 0.03;   // (as SOTGBridgeDesigner EndLiftM)
-	B.BY = Data->GroundAt(B.BX, B.BZ) + 0.03;
+	B.StandOn([this](double X, double Z) { return Data->GroundAt(X, Z); });
 	B.Width = FMath::Clamp(float(M.Width - 0.2), FOTGBridge::WidthLo, FOTGBridge::WidthHi);
 	B.Rise = FOTGBridge::RiseFor(B.Span());
 	return B;

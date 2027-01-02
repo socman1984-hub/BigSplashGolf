@@ -15,7 +15,6 @@ using namespace otg::ui;
 namespace
 {
 	constexpr double MinSpanM = 2, MaxSpanM = 150;
-	constexpr double EndLiftM = 0.03;   // (the deck's top at an end: just over the ground, so the ball rolls on)
 }
 
 void SOTGBridgeDesigner::Construct(const FArguments&)
@@ -94,8 +93,7 @@ void SOTGBridgeDesigner::Finish(double X, double Z)
 	if (Span > MaxSpanM) { Status = FString::Printf(TEXT("Too long (%d m): no more than %d m"), FMath::RoundToInt(Span), int32(MaxSpanM)); return; }
 	FOTGBridge B = Style;
 	B.AX = FirstX; B.AZ = FirstZ; B.BX = X; B.BZ = Z;
-	B.AY = Course->GroundHeightAt(B.AX, B.AZ) + EndLiftM;
-	B.BY = Course->GroundHeightAt(B.BX, B.BZ) + EndLiftM;
+	B.StandOn([this](double PX, double PZ) { return Course->GroundHeightAt(PX, PZ); });
 	B.Rise = FOTGBridge::RiseFor(Span);
 	Edit.Bridges.Add(B);
 	Sel = Edit.Bridges.Num() - 1;

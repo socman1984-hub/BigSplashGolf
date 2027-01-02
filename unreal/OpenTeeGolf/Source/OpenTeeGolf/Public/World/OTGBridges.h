@@ -15,14 +15,13 @@ struct FMeshDescription;
 
 struct FOTGBridge
 {
-	// The ends (course metres: x east, z north) and the deck's top there (y up)
+	// The ends (course metres: x east, z north) and the deck's top there (y up: always on the ground as it
+	// is now - StandOn. The heights in the file are for older versions of the game: they're metres over the
+	// lowest ground of the land the course was built with, which a new download of it can change)
 	double AX = 0, AZ = 0, BX = 0, BZ = 0;
 	double AY = 0, BY = 0;
 	bool bArch = false;             // (flat: straight from end to end; arched: rising Rise in the middle)
 	bool bRails = true;
-	// (its ends stand on the ground, as high as that turns out to be: one the player's AI assistant put up,
-	// lib/coursebuild.js - the runtime course sets AY and BY when it draws it)
-	bool bOnGround = false;
 	FString Look = TEXT("wood");    // wood, stone, white, japanese (the Fab stone arch: always arched, with its parapets)
 	float Width = 2.6f;             // m (the deck's)
 	float Rise = 1.2f;              // m (an arch's, over the straight line between the ends)
@@ -30,6 +29,11 @@ struct FOTGBridge
 
 	static const TArray<FString>& Looks();
 	static FString LookLabel(const FString& Look);
+
+	// Its ends put on the ground (GroundAt: course metres -> metres), the deck's top there EndLiftM over it,
+	// so the ball rolls on
+	static constexpr double EndLiftM = 0.03;
+	void StandOn(TFunctionRef<double(double, double)> GroundAt) { AY = GroundAt(AX, AZ) + EndLiftM; BY = GroundAt(BX, BZ) + EndLiftM; }
 
 	double Span() const { return FVector2D(BX - AX, BZ - AZ).Size(); }
 	// (the arch a bridge this long gets at first: a tenth of its span, 0.5..3 m)

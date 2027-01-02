@@ -164,6 +164,9 @@ public:
 	// (the bridges' decks for the ball: FillPlayCourse does it, and the round again when they change)
 	void FillBridges(otg::PlayCourse& Out) const;
 
+	// (their ends put on the ground as it is now: as they're loaded and drawn, and when the ground's shaped)
+	void StandBridges();
+
 	// The course's bridges, as its course designer left them (bridges.json; changed live by it)
 	FOTGBridgeDesign Bridges;
 	// What the player put on the course by hand - buildings, fences, roads, train tracks (structures.json,

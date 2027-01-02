@@ -11,6 +11,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Course/OTGCourseData.h"
+#include "Physics/OTGPlayCourse.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
 
@@ -320,7 +322,6 @@ TSharedRef<FJsonObject> FOTGBridge::ToJson() const
 	};
 	O->SetArrayField(TEXT("a"), Arr(AX, AZ, AY));
 	O->SetArrayField(TEXT("b"), Arr(BX, BZ, BY));
-	if (bOnGround) O->SetBoolField(TEXT("ground"), true);
 	O->SetStringField(TEXT("shape"), bArch ? TEXT("arch") : TEXT("flat"));
 	O->SetBoolField(TEXT("rails"), bRails);
 	O->SetStringField(TEXT("look"), Look);
@@ -336,8 +337,7 @@ bool FOTGBridge::FromJson(const TSharedPtr<FJsonObject>& O, FOTGBridge& Out)
 	const TArray<TSharedPtr<FJsonValue>>* B = nullptr;
 	if (!O->TryGetArrayField(TEXT("a"), A) || !O->TryGetArrayField(TEXT("b"), B) || A->Num() < 2 || B->Num() < 2) return false;
 	FOTGBridge Br;
-	O->TryGetBoolField(TEXT("ground"), Br.bOnGround);
-	if (!Br.bOnGround && (A->Num() < 3 || B->Num() < 3)) return false;
+	// (heights or none - one the player's AI assistant put up, lib/coursebuild.js, has none: StandOn sets them)
 	Br.AX = (*A)[0]->AsNumber(); Br.AZ = (*A)[1]->AsNumber(); Br.AY = A->Num() > 2 ? (*A)[2]->AsNumber() : 0;
 	Br.BX = (*B)[0]->AsNumber(); Br.BZ = (*B)[1]->AsNumber(); Br.BY = B->Num() > 2 ? (*B)[2]->AsNumber() : 0;
 	if (!FMath::IsFinite(Br.AX + Br.AZ + Br.AY + Br.BX + Br.BZ + Br.BY) || Br.Span() < 0.5) return false;
@@ -599,19 +599,44 @@ void otg::BridgeMarkerMesh(FMeshDescription& MD, double HeightCm)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
-// A bridge the player's AI assistant put up (lib/coursebuild.js) says where its ends are and not how high:
-// read, and still so once the designer has saved it. Any other without heights is left out
+// A bridge's ends stand on the ground as it is now, whatever heights were saved with it: the land downloaded
+// again can count them from another lowest point (bridges stood metres up in the air). One the player's AI
+// assistant put up (lib/coursebuild.js) has no heights at all
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGBridgeGroundTest, "OpenTeeGolf.Course.BridgeOnGround", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FOTGBridgeGroundTest::RunTest(const FString&)
 {
 	auto Read = [](const TCHAR* T, FOTGBridge& Out) { TSharedPtr<FJsonObject> O; return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(T), O) && FOTGBridge::FromJson(O, Out); };
 	FOTGBridge A, B, C;
 	TestTrue(TEXT("read without heights"), Read(TEXT("{\"a\":[-63.6,-30.8],\"b\":[-58.3,-49.9],\"ground\":true,\"look\":\"wood\",\"shape\":\"flat\",\"width\":2.8}"), A));
-	TestTrue(TEXT("its ends stand on the ground"), A.bOnGround);
 	TestEqual(TEXT("where it ends"), A.BZ, -49.9, 0.01);
-	TestTrue(TEXT("saved and read again"), FOTGBridge::FromJson(A.ToJson(), B) && B.bOnGround);
-	TestFalse(TEXT("one with no heights and nothing said"), Read(TEXT("{\"a\":[0,0],\"b\":[10,0]}"), C));
-	TestTrue(TEXT("one with its heights"), Read(TEXT("{\"a\":[0,0,5],\"b\":[10,0,6]}"), C) && !C.bOnGround && FMath::IsNearlyEqual(C.BY, 6.0));
+	TestTrue(TEXT("saved and read again"), FOTGBridge::FromJson(A.ToJson(), B) && FMath::IsNearlyEqual(B.BZ, -49.9, 0.01));
+	TestTrue(TEXT("one with its heights"), Read(TEXT("{\"a\":[0,0,5],\"b\":[10,0,6]}"), C) && FMath::IsNearlyEqual(C.BY, 6.0));
+
+	// a course whose ground (2 m at the west edge up to 12 m at the east) no longer counts from where it did
+	// when its bridges were saved: 8 m too high, 8 m too low, and with no heights
+	UOTGCourseData* D = NewObject<UOTGCourseData>();
+	D->HeightSamples = 101; D->MetresPerSample = 1; D->HeightX0 = -50; D->HeightZ1 = 50; D->HeightBase = 2; D->HeightRange = 10;
+	D->Heights.SetNumUninitialized(101 * 101);
+	for (int32 j = 0; j < 101; j++) for (int32 i = 0; i < 101; i++) D->Heights[j * 101 + i] = uint16(FMath::RoundToInt(i * 655.35));
+	FOTGBridge High, Low, None;
+	TestTrue(TEXT("saved too high"), Read(TEXT("{\"a\":[-20,0,13.03],\"b\":[0,0,15.03],\"look\":\"stone\",\"shape\":\"arch\",\"rise\":2}"), High));
+	TestTrue(TEXT("saved too low"), Read(TEXT("{\"a\":[-20,20,-2.97],\"b\":[0,20,-0.97]}"), Low));
+	TestTrue(TEXT("saved with none"), Read(TEXT("{\"a\":[-20,-20],\"b\":[0,-20]}"), None));
+	D->Bridges.Bridges = { High, Low, None };
+	D->StandBridges();
+	for (const FOTGBridge& P : D->Bridges.Bridges)
+	{
+		TestEqual(TEXT("its first end on the ground"), P.AY, 5.03, 0.01);
+		TestEqual(TEXT("its other end on the ground"), P.BY, 7.03, 0.01);
+	}
+	TestEqual(TEXT("its rise kept"), D->Bridges.Bridges[0].TopAt(0.5), 8.03, 0.01);
+	otg::PlayCourse Ball;
+	D->FillBridges(Ball);
+	TestTrue(TEXT("the ball's decks with them"), Ball.decks.size() == 3 && FMath::IsNearlyEqual(Ball.decks[0].ay, 5.03, 0.01) && FMath::IsNearlyEqual(Ball.decks[1].by, 7.03, 0.01));
+	// (and after the ground's shaped)
+	for (uint16& H : D->Heights) H = uint16(H / 2);
+	D->StandBridges();
+	TestEqual(TEXT("moved with the ground"), D->Bridges.Bridges[0].BY, 4.53, 0.01);
 	return true;
 }
 #endif

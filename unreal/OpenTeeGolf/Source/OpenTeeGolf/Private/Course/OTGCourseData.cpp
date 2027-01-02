@@ -209,6 +209,7 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 	RoughEdits = FOTGRoughEdits::Load(Dir, *this);
 	for (const auto& P : RoughEdits.Cells) if (Surfaces.IsValidIndex(P.Key)) Surfaces[P.Key] = P.Value;
 	RoughEditsSaved = RoughEdits;
+	StandBridges();
 	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %s, %d holes, %d trees, heights %d^2, surfaces %dx%d, %d ground samples shaped, %d surface cells painted"), *CourseName, Holes.Num(), Trees.Num(), HeightSamples, SurfaceW, SurfaceH, GroundEdits.Units.Num(), RoughEdits.Cells.Num());
 	return true;
 }
@@ -312,6 +313,11 @@ void UOTGCourseData::FillStructures(otg::PlayCourse& Out) const
 				}
 		}
 	}
+}
+
+void UOTGCourseData::StandBridges()
+{
+	for (FOTGBridge& B : Bridges.Bridges) B.StandOn([this](double X, double Z) { return GroundAt(X, Z); });
 }
 
 void UOTGCourseData::FillBridges(otg::PlayCourse& Out) const
