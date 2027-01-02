@@ -1472,6 +1472,24 @@ return clamp(delta, max(-CutWeight, RoughWeight - 1.), min(RoughWeight, 1. - Cut
             m["fringe"] = op(unreal.MaterialExpressionMultiply, collar_turf, ng, -1500, 2950)
     except Exception:
         warn("The collar up to the greens skipped:" + chr(10) + traceback.format_exc())
+    # Where a bunker comes within a mask pixel or so of a mown cut, the strip of rough between them is
+    # thinner than the masks can hold: blended between pixels, the sand, the cut and the rough all came
+    # out just under 0.5 there, so nothing was drawn and the ground was black in patches along the
+    # bunker's edge (Pebble Beach's 1st green). The rough takes what the others leave - only there.
+    if all(k in m for k in ("bunker", "rough", "fairway", "green", "tee")):
+        cuts = [k for k in ("fairway", "green", "tee", "fringe") if k in m]
+        rest = custom("""
+float mown = max(max(Fairway,Green),max(Tee,Fringe));
+float strip = smoothstep(.2,.35,Sand)*smoothstep(.2,.35,mown)*smoothstep(.35,.45,Rough);
+return RoughW + strip*saturate(1.-RoughW-SandW-FairwayW-GreenW-TeeW-FringeW);
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                      [("Sand", raw["bunker"], "R"), ("Rough", raw["rough"], "R"),
+                       ("SandW", m["bunker"], ""), ("RoughW", m["rough"], "")]
+                      + [(k.capitalize(), raw[k], "R") for k in cuts]
+                      + [(k.capitalize() + "W", m[k], "") for k in cuts]
+                      + ([] if "fringe" in m else [("Fringe", const(0.0, -1800, 1000), ""), ("FringeW", const(0.0, -1800, 1040), "")]),
+                      -1700, 900)
+        m["rough"] = rest
     # Some courses (including the range) have unbroken fairway under the
     # bunker. Keep its colour, stripes and grass normals out of the sand.
     turf_limit = E(unreal.MaterialExpressionOneMinus, -1650, 950)
