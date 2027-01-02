@@ -92,14 +92,56 @@
 .golf tr > :first-child { text-align: left; position: sticky; left: 0; background: white; padding-left: 0 }
 .golf tbody th { font-weight: 650 }
 .golf .narrow { max-width: 420px }
-.card th, .card td { text-align: center; padding: 7px 1px }
-.card tr > :first-child { max-width: 50px; overflow: hidden; text-overflow: ellipsis }
-.scroll + .scroll { margin-top: 18px }
-.mark { display: inline-grid; place-items: center; width: 23px; height: 23px; font-weight: 650 }
+
+/* the scorecard: as a printed one, its totals in columns of their own */
+.scorecard { --rule: #cfd8cb; background: white; border: 1px solid #a7b7a8; border-radius: 12px; overflow: hidden }
+.card-head { background: #0d291f; color: white; padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px }
+.card-head h2 { font-size: 20px; letter-spacing: -.02em }
+.card-head p { font-size: 14px; color: #d5dfd3 }
+.golf .card { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px }
+.golf .card :is(th, td) { text-align: center; padding: 0 1px; height: 32px; border-bottom: 1px solid var(--rule); border-right: 1px solid var(--rule) }
+.golf .card tr > :last-child { border-right: 0 }
+.golf .card tr > :first-child { width: 112px; padding: 0 8px 0 14px; text-align: left; overflow: hidden; text-overflow: ellipsis; background: inherit }
+.golf .card thead tr { background: #245b41 }
+.golf .card thead th { color: white; font-size: 14px; font-weight: 700; border-color: #47755f }
+.golf .card tbody tr { background: white }
+.golf .card tbody th { font-weight: 600; font-size: 14px }
+.golf .card .tee, .golf .card .index { color: var(--muted) }
+.golf .card :is(.tee, .index) td { font-size: 13px }
+.golf .card .par { background: #e9eee3 }
+.golf .card .par :is(th, td) { font-weight: 700 }
+.golf .card .player :is(th, td) { height: 44px; font-size: 17px; font-weight: 600 }
+.golf .card .player th { font-size: 15px }
+.golf .card .chosen th { font-weight: 750 }
+.golf .card .stat { color: var(--muted) }
+.golf .card .stat :is(th, td) { height: 28px; font-size: 13px; font-weight: 500 }
+.golf .card .stat td { color: var(--ink) }
+.golf .card .stat th { padding-left: 24px }
+.golf .card tbody tr:last-child > * { border-bottom: 0 }
+.golf .card tbody .sum { background: #e9eee3; font-weight: 700; color: var(--ink) }
+.golf .card tbody .total { background: #d8e2d1 }
+.golf .card thead .sum { background: #17432f }
+.golf .card thead .total { background: #0d291f }
+.golf .card .sum { width: 48px }
+.golf .card .total { width: 58px }
+.golf .card .player .sum { font-size: 18px; font-weight: 750 }
+.golf .card .player .total { font-size: 20px; font-weight: 800 }
+.swatch { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 7px; border: 1px solid #6d7f74 }
+.swatch.black { background: #1b1b1b } .swatch.blue { background: #2f6db5 } .swatch.white { background: white } .swatch.gold { background: #c99a2e } .swatch.yellow { background: #f0d03c } .swatch.red { background: #c8443a } .swatch.green { background: #2f7a4d } .swatch.silver { background: #b9c0c4 }
+.card .short { display: none }
+.mark { display: inline-grid; place-items: center; width: 26px; height: 26px; line-height: 1; font-weight: 650 }
 .birdie, .eagle { border: 1.5px solid #c8443a; border-radius: 50% }
 .bogey, .double { border: 1.5px solid #4c78b8 }
 .eagle, .double { outline: 1.5px solid; outline-offset: 1.5px; transform: scale(.85) }
 .eagle { outline-color: #c8443a } .double { outline-color: #4c78b8 }
+.card-key { list-style: none; margin: 0; padding: 11px 18px; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--rule) }
+.card-key li { display: flex; align-items: center; gap: 8px }
+.card-key .mark { width: 15px; height: 15px }
+.scorecard .scroll + .scroll { margin-top: 0 }
+.totals { border-top: 3px solid #0d291f }
+.totals .card .sum { width: auto }
+.eighteen { display: none }
+@media (min-width: 900px) { .eighteen { display: block } .nine { display: none } }
 
 /* rounds */
 .rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px }
@@ -159,9 +201,6 @@
 
 @media (min-width: 640px) {
   .pick { flex: 0 1 170px }
-  .card th, .card td { padding: 9px 8px }
-  .card tr > :first-child { max-width: 160px }
-  .mark { width: 27px; height: 27px }
 }
 @media (min-width: 760px) {
   .pair, .games { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
@@ -177,13 +216,27 @@
 }
 @media (max-width: 759px) { .games { display: grid; gap: 14px } }
 @media (max-width: 639px) {
-  /* nine holes and two totals across a phone, without scrolling */
-  .scroll:has(.card) { margin-inline: -10px }
-  .golf .card { table-layout: fixed; font-size: 13px }
-  .golf .card thead th { font-size: 11px }
-  .golf .card tr > :first-child { width: 42px; font-size: 12px }
-  .golf .card tbody tr:nth-child(2) td { font-size: 10px; letter-spacing: -.3px }
-  .mark { width: 21px; height: 21px }
+  /* nine holes and their total across a phone, without scrolling */
+  .card-head, .card-key { padding-inline: 12px }
+  .golf .card tr > :first-child { padding: 0 3px 0 8px }
+  .golf .card tbody th, .golf .card .player th { font-size: 12px }
+  .golf .card :is(.tee, .index) td { font-size: 10.5px; letter-spacing: -.2px }
+  .golf .card .stat :is(th, td) { font-size: 12px }
+  .golf .card .stat th { padding-left: 8px }
+  .golf .card thead th { font-size: 12px }
+  .golf .card .sum { width: 36px }
+  .golf .card thead .to-par { font-size: 10px; letter-spacing: -.2px }
+  .golf .card .player .total { font-size: 16px }
+  .golf .totals .card thead .to-par { font-size: 12px }
+  .golf .totals .card .player .total { font-size: 20px }
+  .golf .card .player :is(th, td) { height: 40px }
+  .golf .card .player td { font-size: 15px }
+  .golf .totals .card tr > :first-child { width: 30% }
+  .golf .totals .card .sum { width: auto }
+  .card .long { display: none } .card .short { display: inline }
+  .swatch { width: 8px; height: 8px; margin-right: 4px }
+  .mark { width: 20px; height: 20px }
+  .golf .card tr > :first-child { width: 50px }
   .hole > .picks { gap: 8px }
   .hole > .picks .go { padding-inline: 14px }
   .hole > .picks .pick { flex-basis: 90px }
