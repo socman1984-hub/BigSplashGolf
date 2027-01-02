@@ -288,7 +288,7 @@ function roundPage(R, unitsPick) {
         st.closest !== null && ['Closest approach', units.short(st.closest)],
         st.sg && ['Strokes gained', signed(st.sg.tee + st.sg.approach + st.sg.short + st.sg.putt), 'against a tour player'],
       ]) : h('p', {}, 'No holes finished.'),
-      panel('Scorecard', null, card(R)),
+      card(R, p),
       R.holes.length > 0 && shotsPanel(R, p, at, gained, v => { at = v; })].filter(Boolean));
   };
   draw();
@@ -300,21 +300,71 @@ function roundPage(R, unitsPick) {
     body);
 }
 
-function card(R) {
-  const mark = d => ['eagle', 'birdie', '', 'bogey', 'double'][Math.max(-2, Math.min(2, d)) + 2];
-  const sum = (f, a, b) => R.holes.slice(a, b).reduce((n, H) => n + Math.max(0, f(H) ?? 0), 0);
-  const halves = R.holes.length > 9 ? [[0, 9, 'Out'], [9, R.holes.length, 'In']] : [[0, R.holes.length, 'Total']];
-  // (a nine to a table, so a phone needn't scroll across eighteen holes)
-  return halves.map(([a, b, name], k) => {
-    const last = k === halves.length - 1 && k > 0, H = R.holes.slice(a, b), ends = f => [String(sum(f, a, b)), ...(last ? [String(sum(f, 0))] : [])];
-    const rows = [['Par', ...H.map(x => String(x.par)), ...ends(x => x.par)], [units.metric ? 'Meters' : 'Yards', ...H.map(x => String(Math.round(units.value(x.length)))), ...ends(x => Math.round(units.value(x.length)))]];
-    R.players.forEach((p, i) => {
-      const strokes = x => x.scores[i]?.strokes;
-      rows.push([p.name || 'Score', ...H.map(x => (strokes(x) >= 0 ? h('td', {}, h('span', { class: `mark ${mark(strokes(x) - x.par)}` }, String(strokes(x)))) : '–')), ...ends(strokes)]);
-      if (H.some(x => x.scores[i]?.putts > 0)) rows.push(['Putts', ...H.map(x => (x.scores[i]?.putts >= 0 ? String(x.scores[i].putts) : '–')), ...ends(x => x.scores[i]?.putts)]);
-    });
-    return table(`Scorecard, holes ${H[0].number} to ${H.at(-1).number}`, ['Hole', ...H.map(x => String(x.number)), name, ...(last ? ['Total'] : [])], rows, 'card');
+// Laid out as a printed card is: holes across, Out, In and Total in their own shaded columns. p: whose fairways,
+// greens and putts are under their score
+function card(R, p) {
+  const holes = R.holes, nines = [];
+  for (let a = 0; a < holes.length; a += 9) nines.push([a, Math.min(a + 9, holes.length)]);
+  if (!nines.length) return null;
+  const all = [0, holes.length], long = x => Math.round(units.value(x.length)), unit = units.metric ? 'meters' : 'yards';
+  const add = (f, [a, b]) => holes.slice(a, b).reduce((n, H) => n + f(H), 0);
+  const nineName = k => (nines.length === 1 ? 'Total' : ['Out', 'In'][k] ?? `Nine ${k + 1}`);
+  const word = (sign, means) => h('span', { role: 'img', 'aria-label': means, title: means }, sign);
+  const none = () => word('–', 'None');
+
+  const had = (i, H) => H.scores[i]?.strokes >= 0;
+  const strokes = (i, span) => (holes.slice(...span).some(H => had(i, H)) ? String(add(H => (had(i, H) ? H.scores[i].strokes : 0), span)) : '–');
+  const against = (i, span) => (holes.slice(...span).some(H => had(i, H)) ? toPar(add(H => (had(i, H) ? H.scores[i].strokes - H.par : 0), span)) : '–');
+  const marked = (i, H) => {
+    if (!had(i, H)) return none();
+    const d = H.scores[i].strokes - H.par, k = Math.max(-2, Math.min(2, d)) + 2;
+    return h('span', { class: `mark ${['eagle', 'birdie', '', 'bogey', 'double'][k]}`, title: ['Eagle or better', 'Birdie', 'Par', 'Bogey', 'Double bogey or worse'][k] }, String(H.scores[i].strokes));
+  };
+  // (a hole a team played as one has no fairways, greens or putts of a player's own)
+  const own = (H, what) => { const sc = H.scores[p]; return sc && sc.strokes >= 0 && !sc.shared && sc[what] >= 0 ? sc[what] : null; };
+  const share = (what, hit) => span => { const of = holes.slice(...span).map(H => own(H, what)).filter(v => v !== null); return of.length ? `${of.filter(v => v === hit).length}/${of.length}` : '–'; };
+  const any = what => holes.some(H => own(H, what) !== null);
+
+  // each row: its name, what a hole has, what a span of holes adds up to, and its score to par
+  const tee = R.players[p]?.tee || R.tee, teeColor = ['black', 'blue', 'white', 'gold', 'yellow', 'red', 'green', 'silver'].find(c => tee.toLowerCase().split(/\W+/).includes(c));
+  const rows = [
+    { cls: 'tee', swatch: teeColor, name: tee || (units.metric ? 'Meters' : 'Yards'), short: units.metric ? 'm' : 'Yds', hole: H => String(long(H)), sum: span => add(long, span).toLocaleString('en-US') },
+    holes.some(H => H.index > 0) && { cls: 'index', name: 'Handicap', short: 'Hcp', hole: H => (H.index > 0 ? String(H.index) : ''), sum: () => '' },
+    { cls: 'par', name: 'Par', hole: H => String(H.par), sum: span => String(add(H => H.par, span)) },
+  ];
+  R.players.forEach((who, i) => {
+    rows.push({ cls: `player${i === p ? ' chosen' : ''}`, name: who.name || 'Score', hole: H => marked(i, H), sum: span => strokes(i, span), toPar: span => against(i, span) });
+    if (i !== p) return;
+    if (any('fairway')) rows.push({ cls: 'stat', name: 'Fairways', short: 'Fwy', hole: H => { const v = own(H, 'fairway'); return v === null ? '' : v === 0 ? word('✓', 'Hit') : v === 1 ? word('←', 'Missed left') : word('→', 'Missed right'); }, sum: share('fairway', 0) });
+    if (any('gir')) rows.push({ cls: 'stat', name: 'Greens', short: 'Grn', hole: H => { const v = own(H, 'gir'); return v === null ? '' : v === 1 ? word('✓', 'Hit') : word('·', 'Missed'); }, sum: share('gir', 1) });
+    if (any('putts')) rows.push({ cls: 'stat', name: 'Putts', hole: H => String(own(H, 'putts') ?? ''), sum: span => String(add(H => own(H, 'putts') ?? 0, span)) });
   });
+
+  const ofHole = H => ({ head: String(H.number), cell: r => r.hole(H) });
+  const ofSum = (head, span, cls = 'sum') => ({ head, cls, cell: r => r.sum(span) });
+  const ofPar = { head: 'To par', cls: 'sum total to-par', cell: r => r.toPar?.(all) ?? '' };
+  const grid = (caption, cls, cols, which = rows) => h('div', { class: `scroll ${cls}`, tabIndex: 0, role: 'region', 'aria-label': caption }, h('table', { class: 'card' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, cols[0].cls ? '' : 'Hole'), cols.map(c => h('th', { scope: 'col', class: c.cls }, c.head)))),
+    h('tbody', {}, which.map(r => h('tr', { class: r.cls }, h('th', { scope: 'row' }, r.swatch && h('i', { class: `swatch ${r.swatch}` }), r.short ? [h('span', { class: 'long' }, r.name), h('span', { class: 'short' }, r.short)] : r.name), cols.map(c => h('td', { class: c.cls }, c.cell(r))))))));
+  const blank = { head: '', cell: () => '' };   // (a nine that wasn't finished keeps its width)
+  const total = [ofSum('Total', all, 'sum total'), ofPar];
+  const sums = nines.map((span, k) => ofSum(nineName(k), span));
+
+  let grids;
+  if (nines.length === 1) grids = [grid('Scorecard', '', [...holes.map(ofHole), ...total])];
+  else {
+    // (a phone has a nine to a table and the totals in one of their own, so it needn't scroll across eighteen holes)
+    const narrow = nines.length === 2 ? 'nine' : '';
+    grids = [
+      nines.length === 2 && grid('Scorecard', 'eighteen', [...nines.flatMap(([a, b], k) => [...holes.slice(a, b).map(ofHole), sums[k]]), ...total]),
+      ...nines.map(([a, b], k) => grid(`Scorecard, holes ${holes[a].number} to ${holes[b - 1].number}`, narrow, [...holes.slice(a, b).map(ofHole), ...Array(9 - (b - a)).fill(blank), sums[k]])),
+      grid('Scorecard totals', `${narrow} totals`, [...sums, ...total], rows.filter(r => r.cls === 'par' || r.toPar))];
+  }
+  return h('section', { class: 'scorecard' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Scorecard'),
+      h('p', {}, [tee && `${tee} tees`, `Par ${add(H => H.par, all)}`, `${add(long, all).toLocaleString('en-US')} ${unit}`].filter(Boolean).join(' · '))),
+    grids,
+    h('ul', { class: 'card-key', 'aria-label': 'What the marks mean' }, [['eagle', 'Eagle or better'], ['birdie', 'Birdie'], ['bogey', 'Bogey'], ['double', 'Double or worse']].map(([cls, words]) => h('li', {}, h('i', { class: `mark ${cls}` }), words))));
 }
 
 function shotsPanel(R, p, at, gained, moved) {
