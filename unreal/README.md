@@ -247,6 +247,16 @@ Everything the golf needs runs inside the game, in C++.
   `UOTGCourseData::ForEachDesignedTree` applies them, so the ball meets the trees as drawn.
   `-editortestforest=X,Z[,<preset>] [-editortestbiome=<biome>]` (with `-editortest=<id>`) marks a
   forest there and draws an area of that biome round it (140 m square), saved for the game.
+- Plants and pine straw put down by hand (the course editor's Plants tab, and Tall grass, pine straw):
+  in the course's real.json as `beds` (the AI assistant's groups and, marked `mine`, the player's:
+  `FOTGCourseSource::Plant`, a grid fixed to the course so going over it again adds none) and
+  `pineStraw` (strokes, as `tallGrass`). lib/groundcover.js checks both. Save copies them into
+  `trees_design.json` (`PutRocksInGame`: `beds`, `straw`, in the level's metres), so no export is
+  needed. The straw is drawn by the ground's material: `UpdateForestFloor` puts it in the
+  `ForestFloor` picture's alpha, upside down, and turns the material's `PineStraw` on; the `PineStraw`
+  mask keeps the rough and tall grass's blades off it. Deep rough and tall grass under it play as
+  rough (`LoadFromExport`). `-editortestplants=X,Z [-editortestpines]` (with `-editortest=<id>`, and
+  `-editortestquick` to save) plants and paints there.
 - Finding and building a course (the menu's Course builder page, `SOTGCourseBuilder`, phase 3): a world
   map (`SOTGWorldMap`: OpenStreetMap or Esri's aerial photos, tiles fetched and kept on disk by the
   helper, `/api/helper/tile`), the world's mapped courses as dots (`/api/builder/world`, paged while

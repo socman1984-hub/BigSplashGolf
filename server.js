@@ -42,6 +42,7 @@ import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto
 import { refsState, refFile, addPhoto, updatePhoto, removePhoto, markSuggestions, findPhotos, lookAtPhotos, wishlistText, clearWishlist, holeList, builtThings } from './lib/photoref.js';
 import { createCourseMcp, serveMcp } from './lib/coursemcp.js';
 import { createHistory } from './lib/history.js';
+import { cleanBeds, cleanStrokes } from './lib/groundcover.js';
 import { ensureCanopy } from './lib/canopy.js';
 import { ensureFarLand, farHalfFor } from './lib/farland.js';
 import { listProjects, readProject, createProject, saveProject, deleteProject, alignment, photoFile, finishLost, tidyLost } from './lib/lostcourse.js';
@@ -708,16 +709,16 @@ async function updateCourse(id, log) {
   let heights = null;
   try {
     const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
-    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, rocks: old.rocks, beds: old.beds, cartpath: old.features?.cartpath, parking: old.features?.parking };
+    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, rocks: old.rocks, beds: old.beds, pineStraw: old.pineStraw, cartpath: old.features?.cartpath, parking: old.features?.parking };
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
     keepShapes.water = handWater(old.features?.water);
     heights = keptHeights(old, cd);
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null, ...(heights ? { heights, frame: b.frame || null } : {}) }, log);
-    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.rocks?.length || keep.beds?.length || keep.cartpath || keep.parking) {
+    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.rocks?.length || keep.beds?.length || keep.pineStraw?.length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
-      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [], ...(keep.rocks?.length ? { rocks: keep.rocks } : {}), ...(keep.beds?.length ? { beds: keep.beds } : {}) });
+      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [], ...(keep.rocks?.length ? { rocks: keep.rocks } : {}), ...(keep.beds?.length ? { beds: keep.beds } : {}), ...(keep.pineStraw?.length ? { pineStraw: keep.pineStraw } : {}) });
       // (and the cart paths and car parks drawn or moved in the course editor)
       if (keep.cartpath || keep.parking) nr.features = { ...nr.features, ...(keep.cartpath ? { cartpath: keep.cartpath } : {}), ...(keep.parking ? { parking: keep.parking } : {}) };
       fs.writeFileSync(rfNew, JSON.stringify(nr));
@@ -1752,6 +1753,9 @@ const httpServer = http.createServer(async (req, res) => {
           real.tallGrass = b.tallGrass.filter((a) => Array.isArray(a?.pts) && a.pts.length >= 1 && a.pts.length <= 20000 && a.pts.every((p) => fin(p?.[0]) && fin(p?.[1])) && fin(a.r) && a.r > 0 && a.r <= 50).slice(0, 5000)
             .map((a) => ({ pts: a.pts.map((p) => [r2(p[0]), r2(p[1])]), r: r2(a.r), ...(a.clear ? { clear: true } : {}) }));
         }
+        // (plants and pine straw put down in the editor: lib/groundcover.js)
+        if (Array.isArray(b.beds)) real.beds = cleanBeds(b.beds);
+        if (Array.isArray(b.pineStraw)) real.pineStraw = cleanStrokes(b.pineStraw, 30000);
         // (building types picked in the editor: { "x,z": type })
         if (b.buildingTypes && typeof b.buildingTypes === 'object') {
           real.buildingTypes = Object.fromEntries(Object.entries(b.buildingTypes)

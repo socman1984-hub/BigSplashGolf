@@ -293,7 +293,8 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 			}
 		}
 	const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
-	if (Real.IsValid() && Real->TryGetArrayField(TEXT("tallGrass"), Arr))
+	for (const TCHAR* Brushed : { TEXT("tallGrass"), TEXT("pineStraw") })
+		if (Real.IsValid() && Real->TryGetArrayField(Brushed, Arr))
 		for (const TSharedPtr<FJsonValue>& V : *Arr)
 		{
 			const TSharedPtr<FJsonObject> A = V->AsObject();
@@ -305,7 +306,7 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 			G.Pts = ReadPairs(Pts);
 			G.R = R;
 			A->TryGetBoolField(TEXT("clear"), G.bErase);
-			TallGrass.Add(MoveTemp(G));
+			if (G.Pts.Num()) (FCString::Strcmp(Brushed, TEXT("pineStraw")) ? TallGrass : Straw).Add(MoveTemp(G));
 		}
 	if (Real.IsValid() && Real->TryGetArrayField(TEXT("treeAreas"), Arr))
 		for (const TSharedPtr<FJsonValue>& V : *Arr)
@@ -782,16 +783,23 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 		Areas.Add(MakeShared<FJsonValueObject>(A));
 	}
 	Body->SetArrayField(TEXT("treeAreas"), Areas);
-	TArray<TSharedPtr<FJsonValue>> Grass;
-	for (const FOTGGrassStroke& G : TallGrass)
-	{
-		const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
-		O->SetArrayField(TEXT("pts"), WritePairs(G.Pts));
-		O->SetNumberField(TEXT("r"), G.R);
-		if (G.bErase) O->SetBoolField(TEXT("clear"), true);
-		Grass.Add(MakeShared<FJsonValueObject>(O));
-	}
-	Body->SetArrayField(TEXT("tallGrass"), Grass);
+	auto Strokes = [](const TArray<FOTGGrassStroke>& L) {
+		TArray<TSharedPtr<FJsonValue>> Out;
+		for (const FOTGGrassStroke& G : L)
+		{
+			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+			O->SetArrayField(TEXT("pts"), WritePairs(G.Pts));
+			O->SetNumberField(TEXT("r"), G.R);
+			if (G.bErase) O->SetBoolField(TEXT("clear"), true);
+			Out.Add(MakeShared<FJsonValueObject>(O));
+		}
+		return Out;
+	};
+	Body->SetArrayField(TEXT("tallGrass"), Strokes(TallGrass));
+	Body->SetArrayField(TEXT("pineStraw"), Strokes(Straw));
+	TArray<TSharedPtr<FJsonValue>> Planted;
+	for (const FOTGBed& B : Beds) Planted.Add(MakeShared<FJsonValueObject>(B.ToJson()));
+	Body->SetArrayField(TEXT("beds"), Planted);
 	Body->SetArrayField(TEXT("removedTrees"), WritePairs(RemovedTrees));
 	const TSharedRef<FJsonObject> Bt = MakeShared<FJsonObject>();
 	for (const auto& KV : BuildingTypes) Bt->SetStringField(KV.Key, KV.Value);
@@ -801,6 +809,110 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 	Body->SetArrayField(TEXT("removedRoads"), Roads);
 	return Body;
 }
+
+// ------------------------------------------------------------------ the plant tool
+
+int32 FOTGCourseSource::PlantCount() const
+{
+	int32 N = 0;
+	for (const FOTGBed& B : Beds) N += B.Plants.Num();
+	return N;
+}
+
+bool FOTGCourseSource::CanPlant(const FVector2D& P) const
+{
+	static const TSet<FString> Off = { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("water"), TEXT("parking") };
+	TSet<FString> In, Cut;   // (the kinds it's in, and those it's in a cut-out of)
+	for (const FOTGSourceShape& S : Shapes)
+	{
+		if (S.IsLine())
+		{
+			for (int32 k = 0; k + 1 < S.Pts.Num(); k++)
+				if (FVector2D::Distance(P, FMath::ClosestPointOnSegment2D(P, S.Pts[k], S.Pts[k + 1])) < S.Width / 2 + 0.3) return false;
+		}
+		else if (Off.Contains(S.Kind) && PondInside(S.Pts, P)) (S.bInner ? Cut : In).Add(S.Kind);
+	}
+	for (const FString& K : In) if (!Cut.Contains(K)) return false;
+	return true;
+}
+
+int32 FOTGCourseSource::Plant(const FString& Kind, const TArray<FColor>& Colours, const FVector2D& P, double R, float Size)
+{
+	if (FOTGBed::Mesh(Kind).IsEmpty() || !Colours.Num()) return 0;
+	Size = FMath::Clamp(Size, FOTGBed::SizeLo, FOTGBed::SizeHi);
+	int32 Left = MaxPlants - PlantCount();
+	// (those already near: none is put on top of them)
+	struct FNear { FVector2D P; float Size; };
+	TArray<FNear> Near;
+	const double Reach = R + Size + FOTGBed::SizeHi;
+	for (const FOTGBed& B : Beds)
+		for (const FOTGBed::FPlant& Q : B.Plants)
+			if (FMath::Abs(Q.X - P.X) < Reach && FMath::Abs(Q.Z - P.Y) < Reach) Near.Add({ FVector2D(Q.X, Q.Z), Q.Size });
+	FOTGBed* Bed = nullptr;
+	int32 N = 0;
+	auto Put = [&](const FVector2D& Q, double Apart) {
+		if (Left <= 0 || !CanPlant(Q)) return;
+		const float Sz = FMath::RoundToFloat(Size * float(0.85 + 0.3 * FOTGTreeDesign::Hash01(Q.X, Q.Y, 41)) * 100) / 100;
+		if (Near.ContainsByPredicate([&](const FNear& O) { return FVector2D::Distance(O.P, Q) < (O.Size + Sz) * 0.5 * Apart; })) return;
+		if (!Bed) Bed = Beds.FindByPredicate([&](const FOTGBed& B) { return B.bMine && B.Plant == Kind && B.Colours == Colours; });
+		if (!Bed) { Bed = &Beds.AddDefaulted_GetRef(); Bed->Plant = Kind; Bed->Colours = Colours; Bed->bMine = true; }
+		const int32 C = FMath::Min(Colours.Num() - 1, int32(FOTGTreeDesign::Hash01(Q.X, Q.Y, 43) * Colours.Num()));
+		Bed->Plants.Add({ Q.X, Q.Y, FMath::Clamp(Sz, FOTGBed::SizeLo, FOTGBed::SizeHi), C });
+		Near.Add({ Q, Sz });
+		Left--; N++;
+	};
+	auto Cm = [](const FVector2D& Q) { return FVector2D(FMath::RoundToDouble(Q.X * 100) / 100, FMath::RoundToDouble(Q.Y * 100) / 100); };
+	if (R <= 0) { Put(Cm(P), 0.5); return N; }
+	// (the brush: a grid that stays put on the course, each a little off it, so a drag fills evenly)
+	const double Step = Size * 0.85, RowStep = Step * 0.87;
+	for (int32 j = FMath::FloorToInt32((P.Y - R) / RowStep); j <= FMath::CeilToInt32((P.Y + R) / RowStep); j++)
+		for (int32 i = FMath::FloorToInt32((P.X - R) / Step) - 1; i <= FMath::CeilToInt32((P.X + R) / Step); i++)
+		{
+			const FVector2D Q((i + ((j & 1) ? 0.5 : 0.0) + 0.25 * (FOTGTreeDesign::Hash01(i, j, 47) - 0.5)) * Step, (j + 0.25 * (FOTGTreeDesign::Hash01(i, j, 53) - 0.5)) * RowStep);
+			if (FVector2D::Distance(Q, P) <= R) Put(Cm(Q), 0.6);
+		}
+	return N;
+}
+
+int32 FOTGCourseSource::Unplant(const FVector2D& P, double R)
+{
+	int32 N = 0;
+	for (FOTGBed& B : Beds) N += B.Plants.RemoveAll([&](const FOTGBed::FPlant& Q) { return FVector2D::Distance(FVector2D(Q.X, Q.Z), P) <= R + Q.Size * 0.5; });
+	if (N) Beds.RemoveAll([](const FOTGBed& B) { return !B.Plants.Num(); });
+	return N;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGPlantToolTest, "OpenTeeGolf.Course.PlantTool", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FOTGPlantToolTest::RunTest(const FString&)
+{
+	FOTGCourseSource S;
+	FOTGSourceShape G;
+	G.Kind = TEXT("green");
+	G.Pts = { FVector2D(0, 0), FVector2D(20, 0), FVector2D(20, 20), FVector2D(0, 20) };
+	S.Shapes.Add(G);
+	FOTGBed Theirs;
+	Theirs.Plant = TEXT("blossom"); Theirs.Colours = { FColor::White }; Theirs.Plants.Add({ -50, -50, 1.f, 0 });
+	S.Beds.Add(Theirs);
+	const TArray<FColor> Mix = { FColor(247, 244, 240), FColor(236, 130, 170) };
+	TestEqual(TEXT("one"), S.Plant(TEXT("blossom"), Mix, FVector2D(-5, 5), 0, 1.2f), 1);
+	TestEqual(TEXT("not on top of it"), S.Plant(TEXT("blossom"), Mix, FVector2D(-5.1, 5), 0, 1.2f), 0);
+	TestEqual(TEXT("not on the green"), S.Plant(TEXT("blossom"), Mix, FVector2D(10, 10), 0, 1.2f), 0);
+	TestEqual(TEXT("no such plant"), S.Plant(TEXT("cactus"), Mix, FVector2D(-9, 9), 0, 1.2f), 0);
+	const int32 N = S.Plant(TEXT("blossom"), Mix, FVector2D(0, 30), 12, 1.2f);
+	TestTrue(TEXT("the brush fills"), N > 100 && N < 500);
+	TestEqual(TEXT("over it again: none"), S.Plant(TEXT("blossom"), Mix, FVector2D(0, 30), 12, 1.2f), 0);
+	TestEqual(TEXT("one group of the player's, the assistant's left alone"), S.Beds.Num(), 2);
+	TestEqual(TEXT("the assistant's"), S.Beds[0].Plants.Num(), 1);
+	int32 Pink = 0, On = 0;
+	for (const FOTGBed::FPlant& P : S.Beds[1].Plants) { Pink += P.Colour; On += P.X > 0 && P.Z < 20 && P.Z > 0 ? 1 : 0; }
+	TestTrue(TEXT("both colours"), Pink > N / 4 && Pink < N * 3 / 4);
+	TestEqual(TEXT("none on the green"), On, 0);
+	TestEqual(TEXT("taken out"), S.Unplant(FVector2D(0, 30), 15), N);
+	TestEqual(TEXT("the one alone stays"), S.PlantCount(), 2);
+	return true;
+}
+#endif
 
 FString FOTGCourseSource::Summary() const
 {

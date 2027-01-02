@@ -600,6 +600,28 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			if (A.Num() >= 2) StructTest(FVector2D(FCString::Atod(*A[0]), FCString::Atod(*A[1])));
 			TestAt = FPlatformTime::Seconds() + 8;
 		}
+		// (-editortestplants=X,Z: azaleas brushed and pine straw painted beside there, straw under the pines; then saved, with -editortestquick)
+		else if (FString Pl; TestStep == 1 && !bPlantTested && FParse::Value(FCommandLine::Get(), TEXT("editortestplants="), Pl, false))
+		{
+			bPlantTested = true;
+			FString Px, Pz;
+			Pl.Split(TEXT(","), &Px, &Pz);
+			const FVector2D P(FCString::Atod(*Px), FCString::Atod(*Pz));
+			SetMode(EMode::Plant); bPlantBrush = true; PlantR = 3;
+			Change();
+			for (int32 k = -4; k <= 4; k++) PlantAt(P + FVector2D(k * 2, 0));
+			const int32 N = Src.PlantCount();
+			SetMode(EMode::Unplant); PlantR = 1;
+			Change(); PlantAt(P); const int32 Out = N - Src.PlantCount(); Undo();
+			Change(); FOTGGrassStroke St; St.Pts = { P + FVector2D(-12, -8), P + FVector2D(12, -8) }; St.R = 6; Src.Straw.Add(St);
+			if (FParse::Param(FCommandLine::Get(), TEXT("editortestpines"))) StrawUnderPines();
+			UE_LOG(LogTemp, Display, TEXT("editortest: plants: %d put in, %d taken out and undone (%d), %d strokes of straw (%s); changes: %s; the game needs: %s"), N, Out, Src.PlantCount(), Src.Straw.Num(), *Status,
+				*FString::Join(ChangeList(), TEXT(" | ")), *FString::Join(otg::FullNeedsFor(Saved, Src), TEXT(", ")));
+			SetMode(EMode::None);
+			Canvas->Cx = P.X; Canvas->Cz = P.Y; Canvas->Scale = 12; Tab = FParse::Param(FCommandLine::Get(), TEXT("editortestpines")) ? 3 : 6;
+			Changed();
+			TestAt = FPlatformTime::Seconds() + 3;
+		}
 		else if (FString Fo; TestStep == 1 && !bForestTested && FParse::Value(FCommandLine::Get(), TEXT("editortestforest="), Fo, false))
 		{
 			bForestTested = true;
@@ -892,6 +914,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 				return EActiveTimerReturnType::Continue;
 			}
 			if (FParse::Param(FCommandLine::Get(), TEXT("editortestprogress"))) { Quick(); TestStep = 4; TestAt = FPlatformTime::Seconds() + 0.1; return EActiveTimerReturnType::Continue; }
+			if (bPlantTested && FParse::Param(FCommandLine::Get(), TEXT("editortestquick"))) { TestStep = 3; return EActiveTimerReturnType::Continue; }
 			if (!FParse::Param(FCommandLine::Get(), TEXT("editortestfix"))) { TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); return EActiveTimerReturnType::Continue; }
 			for (int32 i = 0; i < Src.Holes.Num(); i++)
 				if (Src.Holes[i].Par >= 10)

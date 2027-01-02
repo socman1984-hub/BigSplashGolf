@@ -86,13 +86,6 @@ struct OPENTEEGOLF_API FOTGSourceTree
 	FString Kind = TEXT("auto");                  // species (TREE_SPECIES, TREE_MIXES)
 };
 
-struct OPENTEEGOLF_API FOTGGrassStroke
-{
-	TArray<FVector2D> Pts;
-	double R = 4;                                 // brush radius, m
-	bool bErase = false;
-};
-
 class OPENTEEGOLF_API FOTGCourseSource
 {
 public:
@@ -124,7 +117,19 @@ public:
 	// course's). Read only here: the editor's Save copies them into the game (trees_design.json)
 	struct FRock { FVector2D P = FVector2D::ZeroVector; float Size = 1.f; FString Look; float Lift = -1.f, Face = 0.f; };   // (Lift, Face: FOTGRockEdit)
 	TArray<FRock> Rocks;
-	TArray<FOTGBed> Beds;                         // (its planting, lib/coursemcp.js setPlants: in course metres here)
+	// What's planted, in course metres: the assistant's (lib/coursemcp.js setPlants) and the player's own,
+	// put down with the Plants tab's tools (FOTGBed::bMine). The editor's Save copies them into the game
+	TArray<FOTGBed> Beds;
+	static constexpr int32 MaxPlants = 20000;     // (lib/groundcover.js MAX_PLANTS)
+	int32 PlantCount() const;
+	// Whether a plant may stand there: not on the mown grass, sand, water, a cart path or a car park
+	bool CanPlant(const FVector2D& P) const;
+	// The plant tool at P: one plant (R 0), or the brush's circle filled. None on top of another, or where
+	// CanPlant says no. Going over the same ground again adds nothing. How many went in
+	int32 Plant(const FString& Kind, const TArray<FColor>& Colours, const FVector2D& P, double R, float Size);
+	int32 Unplant(const FVector2D& P, double R);  // (the plants within R taken out; how many)
+	// Pine straw painted on the ground (real.json's pineStraw, as the tall grass's strokes)
+	TArray<FOTGGrassStroke> Straw;
 	TMap<FString, FString> BuildingTypes;         // "x,z" -> type, or "removed": taken out of the game
 	TSet<FString> RemovedRoads;                   // the public roads taken out (public/js/roads.js roadKey)
 	// The cart paths and car parks: the course's own once saved from the editor (real.json's

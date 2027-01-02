@@ -54,7 +54,7 @@ void SOTGCourseEditor::Rebuild()
 	if (!Side.IsValid()) return;
 	if (!bLoaded) { Side->SetContent(SNullWidget::NullWidget); return; }
 	// the tabs: one section at a time, no scrolling past the others
-	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads"), TEXT("AI assistant"), TEXT("Versions") };
+	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass, pine straw"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads"), TEXT("AI assistant"), TEXT("Versions") };
 	TSharedRef<SWrapBox> Tabs = SNew(SWrapBox).UseAllottedSize(true);
 	for (int32 t = 0; t < UE_ARRAY_COUNT(Names); t++)
 		Tabs->AddSlot().Padding(0, 0, 4, 4)[Button(Names[t], [this, t]() { Tab = t; if (t == HistoryTab) bHistKnown = false; Changed(); }, 13, Tab == t)];
@@ -69,10 +69,10 @@ void SOTGCourseEditor::Rebuild()
 	case 0: Add(HolePanel()); break;
 	case 1: if (ReviewCount(true)) Add(ReviewPanel()); Add(ShapePanel()); break;
 	case 2: Add(ForestPanel()); Add(TreePanel()); break;
-	case 3: Add(BiomePanel()); Add(GrassPanel()); break;
+	case 3: Add(BiomePanel()); Add(GrassPanel()); Add(StrawPanel()); break;
 	case 4: Add(CoursePanel()); break;
 	case 5: Add(TurfPanel()); break;
-	case 6: Add(PlantPanel()); break;
+	case 6: Add(PlantToolPanel()); Add(PlantPanel()); break;
 	case AssistTab: Add(AssistantPanel()); break;
 	case HistoryTab: Add(HistoryPanel()); break;
 	default: Add(BuildingPanel()); break;
@@ -106,6 +106,11 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 		case EMode::Cut: return FString::Printf(TEXT("Remove trees: click or drag over them (%.0f m wide)  (Esc when done)"), CutR * 2);
 		case EMode::Paint: return FString::Printf(TEXT("Paint tall grass: hold the button and drag (%.0f m wide); right-drag moves the map  (Esc when done)"), BrushR * 2);
 		case EMode::Erase: return FString::Printf(TEXT("Rub tall grass out: hold the button and drag (%.0f m wide)  (Esc when done)"), BrushR * 2);
+		case EMode::Straw: return FString::Printf(TEXT("Paint pine straw: hold the button and drag (%.0f m wide); right-drag moves the map  (Esc when done)"), BrushR * 2);
+		case EMode::StrawErase: return FString::Printf(TEXT("Rub pine straw out: hold the button and drag (%.0f m wide)  (Esc when done)"), BrushR * 2);
+		case EMode::Plant: return !Status.IsEmpty() ? Status : bPlantBrush ? FString::Printf(TEXT("Plant with the brush: hold the button and drag (%.0f m wide); right-drag moves the map  (Esc when done)"), PlantR * 2)
+			: FString(TEXT("Click the map to plant, one per click  (Esc when done)"));
+		case EMode::Unplant: return FString::Printf(TEXT("Take plants out: click or drag over them (%.0f m wide)  (Esc when done)"), PlantR * 2);
 		case EMode::Forest: return SelMany.Num()
 			? FString::Printf(TEXT("%d trees picked: shift-click or shift-drag picks more, Enter makes them a forest  (Esc to cancel)"), SelMany.Num())
 			: FString(TEXT("Click inside a group of trees: they're marked as one forest. Or shift-click / shift-drag to pick trees, then Enter  (Esc to cancel)"));
@@ -1451,6 +1456,44 @@ TSharedRef<SWidget> SOTGCourseEditor::TreePanel()
 	return Section(TEXT("Trees"), V);
 }
 
+// The plant tool: shrubs and flowers put on the map by hand (Src.Beds), drawn by the Unreal game
+TSharedRef<SWidget> SOTGCourseEditor::PlantToolPanel()
+{
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	static const TArray<FString> Kinds = { TEXT("blossom"), TEXT("shrub"), TEXT("flowers"), TEXT("spikes"), TEXT("grass") };
+	static const TArray<FString> Blooms = { TEXT("whitepink"), TEXT("white"), TEXT("pink"), TEXT("deeppink"), TEXT("red"), TEXT("purple"), TEXT("yellow") };
+	auto KindName = [](const FString& K) -> FString {
+		return K == TEXT("blossom") ? TEXT("Azalea (flowering shrub)") : K == TEXT("shrub") ? TEXT("Green shrub") : K == TEXT("flowers") ? TEXT("Flowers, low") : K == TEXT("spikes") ? TEXT("Flower spikes") : TEXT("Ornamental grass"); };
+	auto ColourName = [](const FString& K) -> FString {
+		return K == TEXT("whitepink") ? TEXT("White and pink") : K == TEXT("white") ? TEXT("White") : K == TEXT("pink") ? TEXT("Pink") : K == TEXT("deeppink") ? TEXT("Deep pink") : K == TEXT("red") ? TEXT("Red") : K == TEXT("purple") ? TEXT("Purple") : TEXT("Yellow"); };
+	V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Plant"), Dropdown(Kinds, PlantKind, KindName, [this](const FString& K) {
+		PlantKind = K;
+		const bool bBlooms = K != TEXT("shrub") && K != TEXT("grass");
+		if (!bBlooms) PlantColour = K == TEXT("shrub") ? TEXT("green") : TEXT("straw");
+		else if (PlantColour == TEXT("green") || PlantColour == TEXT("straw")) PlantColour = TEXT("whitepink");
+		PlantSize = K == TEXT("blossom") ? 1.2f : K == TEXT("flowers") ? 0.5f : K == TEXT("spikes") ? 0.6f : 1.f;
+		Changed();
+	}))];
+	if (Blooms.Contains(PlantColour)) V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Color"), Dropdown(Blooms, PlantColour, ColourName, [this](const FString& K) { PlantColour = K; Changed(); }))];
+	auto Slide = [&](const TCHAR* Label, TFunction<float()> Get, TFunction<void(float)> Set, TFunction<FString()> Says) {
+		V->AddSlot().AutoHeight().Padding(0, 2)[Row(Label, SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SSlider).Value_Lambda([Get]() { return Get(); }).OnValueChanged_Lambda([Set](float X) { Set(X); })]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).Text_Lambda([Says]() { return FText::FromString(Says()); })])];
+	};
+	Slide(TEXT("Size"), [this]() { return (PlantSize - 0.3f) / 2.2f; }, [this](float X) { PlantSize = FMath::RoundToFloat((0.3f + 2.2f * X) * 10) / 10; }, [this]() { return FString::Printf(TEXT("%.1f m"), PlantSize); });
+	Slide(TEXT("Brush"), [this]() { return float((PlantR - 0.5) / 9.5); }, [this](float X) { PlantR = FMath::RoundToDouble((0.5 + 9.5 * X) * 2) / 2; }, [this]() { return FString::Printf(TEXT("%.0f m"), PlantR * 2); });
+	auto Tool = [this](bool bBrush) { const bool bOn = Mode == EMode::Plant && bPlantBrush == bBrush; bPlantBrush = bBrush; Status.Reset(); SetMode(bOn ? EMode::None : EMode::Plant); };
+	V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Plant one at a time"), [Tool]() { Tool(false); }, 12, Mode == EMode::Plant && !bPlantBrush)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Plant with the brush"), [Tool]() { Tool(true); }, 12, Mode == EMode::Plant && bPlantBrush)]
+		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Take out"), [this]() { SetMode(Mode == EMode::Unplant ? EMode::None : EMode::Unplant); }, 12, Mode == EMode::Unplant)]
+	];
+	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d plants on the course. They show with the trees (Trees tab > Shown), and nothing is planted on mown grass, sand, water or paths."), Src.PlantCount()))];
+	return Section(TEXT("Plant shrubs and flowers"), V);
+}
+
 TSharedRef<SWidget> SOTGCourseEditor::PlantPanel()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
@@ -1499,6 +1542,27 @@ TSharedRef<SWidget> SOTGCourseEditor::GrassPanel()
 	];
 	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d strokes (amber: painted, grey: rubbed out), on top of the tall grass the game finds in the aerial photo. Rubbed-out grass plays as ordinary rough."), Src.TallGrass.Num()))];
 	return Section(TEXT("Tall grass"), V);
+}
+
+TSharedRef<SWidget> SOTGCourseEditor::StrawPanel()
+{
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	V->AddSlot().AutoHeight().Padding(0, 4, 0, 2)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Paint pine straw"), [this]() { SetMode(Mode == EMode::Straw ? EMode::None : EMode::Straw); }, 12, Mode == EMode::Straw)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Rub out"), [this]() { SetMode(Mode == EMode::StrawErase ? EMode::None : EMode::StrawErase); }, 12, Mode == EMode::StrawErase)]
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SSlider).Value_Lambda([this]() { return float((BrushR - 0.5) / 29.5); }).OnValueChanged_Lambda([this](float X) { BrushR = FMath::RoundToDouble((0.5 + 29.5 * X) * 2) / 2; })]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("%.0f m"), BrushR * 2)); })]
+	];
+	V->AddSlot().AutoHeight().Padding(0, 2)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Put it under every pine"), [this]() { StrawUnderPines(); }, 12)]
+		+ SHorizontalBox::Slot().AutoWidth()[Src.Straw.Num() ? Button(TEXT("Clear it all"), [this]() { Change(); Src.Straw.Reset(); Changed(); }, 12) : SNullWidget::NullWidget]
+	];
+	V->AddSlot().AutoHeight()[Note(TEXT("Brown on the map. It covers rough and tall grass, never mown grass, sand, water or paths. The ball plays from it as from ordinary rough."))];
+	return Section(TEXT("Pine straw"), V);
 }
 
 // A choice from a list, dropped down (the biomes and forests made in the Course builder): the labels
@@ -1772,6 +1836,23 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 		if (Painted) Out.Add(FString::Printf(TEXT("Tall grass: %d stroke%s painted"), Painted, Painted == 1 ? TEXT("") : TEXT("s")));
 		if (Rubbed) Out.Add(FString::Printf(TEXT("Tall grass: %d stroke%s rubbed out"), Rubbed, Rubbed == 1 ? TEXT("") : TEXT("s")));
 		if (A.TallGrass.Num() > Same) Out.Add(FString::Printf(TEXT("Tall grass: %d earlier strokes taken back"), A.TallGrass.Num() - Same));
+	}
+	// the pine straw, and the plants
+	{
+		int32 Same = 0;
+		auto Alike = [](const FOTGGrassStroke& X, const FOTGGrassStroke& Y) { return X.Pts == Y.Pts && X.bErase == Y.bErase && X.R == Y.R; };
+		while (Same < A.Straw.Num() && Same < B.Straw.Num() && Alike(A.Straw[Same], B.Straw[Same])) Same++;
+		const int32 New = B.Straw.Num() - Same, Gone = A.Straw.Num() - Same;
+		if (New) Out.Add(FString::Printf(TEXT("Pine straw: %d stroke%s painted or rubbed out"), New, New == 1 ? TEXT("") : TEXT("s")));
+		if (Gone) Out.Add(FString::Printf(TEXT("Pine straw: %d earlier stroke%s taken back"), Gone, Gone == 1 ? TEXT("") : TEXT("s")));
+		TMap<FIntVector, int32> Left;
+		auto At = [](const FOTGBed::FPlant& P) { return FIntVector(FMath::RoundToInt(P.X * 100), FMath::RoundToInt(P.Z * 100), FMath::RoundToInt(P.Size * 100)); };
+		for (const FOTGBed& Q : A.Beds) for (const FOTGBed::FPlant& P : Q.Plants) Left.FindOrAdd(At(P))++;
+		int32 Put = 0, Taken = 0;
+		for (const FOTGBed& Q : B.Beds) for (const FOTGBed::FPlant& P : Q.Plants) { int32* N = Left.Find(At(P)); if (N && *N > 0) (*N)--; else Put++; }
+		for (const auto& P : Left) Taken += P.Value;
+		if (Put) Out.Add(FString::Printf(TEXT("Plants: %d put in"), Put));
+		if (Taken) Out.Add(FString::Printf(TEXT("Plants: %d taken out"), Taken));
 	}
 	// the buildings
 	for (const auto& P : B.BuildingTypes)

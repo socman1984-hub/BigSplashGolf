@@ -330,6 +330,12 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// cm inside the outline; the blades of tufts just outside still lean over it and are cut there)
 	if (Mask(TEXT("bunker"), X, Y) > 0.5f + 0.04f / 6.f) return 0.f;
 	if (UnderBridge(X, Y) || KeptOff(X, Y)) return 0.f;
+	// (pine straw the player painted: a tuft here and there along its edge, none further in. The mown cuts run on)
+	if (!K.bMown)
+	{
+		static const FString PineStraw(TEXT("PineStraw"));
+		P *= 1.f - FMath::SmoothStep(0.15f, 0.6f, Mask(PineStraw, X, Y));
+	}
 	// The underlying turf must still shade the gaps along the cliff edge.
 	if (Coast.Num())
 	{

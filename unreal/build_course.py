@@ -2545,6 +2545,13 @@ return lerp(Mud,Rock,gravel);
             for i, key in enumerate(k for k in MASK_KEYS if k not in ("rough", "native")):
                 exclusion = raw[key] if i == 0 else op(unreal.MaterialExpressionMax, exclusion, raw[key],
                                                      -1900+i*80, 9300, "R" if i == 1 else "", "R")
+            # Pine straw the player painted: the cover's alpha, upside down, and only
+            # once the game has said there is some (the default texture has no alpha to go by).
+            has_straw = E(unreal.MaterialExpressionScalarParameter, -1700, 9990)
+            has_straw.set_editor_property("parameter_name", "PineStraw")
+            has_straw.set_editor_property("default_value", 0.0)
+            straw = custom("return saturate(1-A)*saturate(On);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                           [("A", trees, "A"), ("On", has_straw, "")], -1300, 9900)
             floor_mask = custom("""
 float edge = 1-smoothstep(.33,.46,Protected);
 // rock_color's linear green is around .09, mostly between .065 and .125.
@@ -2552,12 +2559,15 @@ float fleck = saturate((dot(Patch,float3(.3,.59,.11))-.048)*11)-.5;
 float wide = saturate((Wide.g-.05)*11);
 // R is the local fall of litter, G conifer influence, B exposed soil.
 float shade = saturate(Cover.r*(1.21+.53*fleck)+.29*Cover.b);
+// Straw lies over moss and stones, its edge broken up by the same flecks.
+float lain = step(.002,Straw)*smoothstep(.28,.62,Straw+.3*fleck*(1-Straw));
+shade = max(shade,lain);
 float stony = 1-smoothstep(.015,.26,wide+.42*fleck-.36*(1-Up));
 float moss = smoothstep(.19,.63,wide+.44*fleck+.28*(shade-.5))*(1-stony);
-return float4(edge*smoothstep(.065,.89,shade),moss*(1-.87*Cover.b),stony*(1-.8*Cover.b),shade);
+return float4(edge*smoothstep(.065,.89,shade),moss*(1-.87*Cover.b)*(1-lain),stony*(1-.8*Cover.b)*(1-lain),shade);
 """, unreal.CustomMaterialOutputType.CMOT_FLOAT4,
                     [("Protected", exclusion, ""), ("Cover", trees, "RGB"), ("Patch", patches, "RGB"),
-                     ("Wide", silt_p, "RGB"), ("Up", nz, "")], -950, 9070)
+                     ("Wide", silt_p, "RGB"), ("Up", nz, ""), ("Straw", straw, "")], -950, 9070)
             base = custom("""
 // World-anchored flecks disappear when they are smaller than a pixel.
 float footprint = max(length(ddx(P)),length(ddy(P)));
@@ -2582,6 +2592,8 @@ float3 earth = (float3(.032,.024,.017)*grain + .05*Soil)*SoilTone;
 float3 green = float3(.026,.047,.016)*grain;
 float3 c = lerp(lerp(earth,green,F.y),Pebbles*float3(.29,.31,.33),F.z);
 float needles = saturate(Canopy.g/max(Canopy.r,.01));
+float lain = smoothstep(.3,.6,Straw);
+needles = max(needles,lain);
 c = lerp(c,earth*float3(1.16,.94,.76),.33*needles+.41*Canopy.b);
 if (footprint < .045) {
     // An irregular scatter of pointed leaves and longer, narrow needles.
@@ -2607,11 +2619,51 @@ if (footprint < .045) {
         c = lerp(c,litter*(.82+.3*step(0,y)),a);
     }
 }
-c *= lerp(.92,.48,F.w);
+[branch] if (lain > .001) {
+    // Pine straw: a thick mat of long needles, red-brown where it's fresh and
+    // greyer where it has lain. Each layer is its own slanted cells, one needle in each.
+    float drift = .5+.5*sin(P.x*.53+1.7*sin(P.y*.37))*sin(P.y*.61+1.3*sin(P.x*.29));
+    float3 mat = lerp(float3(.034,.0165,.0095),float3(.054,.024,.0115),drift)*clamp(.55+.5*grain,.6,1.3);
+    // (raked and blown into clumps, which still show where single needles don't)
+    float clump = 0, weight = 0;
+    [unroll] for (int o=0; o<3; ++o) {
+        float f = o == 0 ? 1.9 : o == 1 ? 5.3 : 14.7;
+        float2 g = mul(float2x2(.8,-.6,.6,.8),P*float2(1,1.35)+.09*sin(P.yx*3.1+o))*f, i = floor(g), u = frac(g);
+        u = u*u*(3-2*u);
+        float4 h = frac(sin(float4(dot(i,float2(12.99,78.23)),dot(i+float2(1,0),float2(12.99,78.23)),dot(i+float2(0,1),float2(12.99,78.23)),dot(i+1,float2(12.99,78.23)))+o*3.7)*4375.85);
+        float w = saturate(1.5-2.5*footprint*f);
+        clump += w*(lerp(lerp(h.x,h.y,u.x),lerp(h.z,h.w,u.x),u.y)-.5); weight += w;
+    }
+    clump = weight > 0 ? clump/sqrt(weight) : 0;
+    mat *= 1+1.15*clump;
+    if (footprint < .03) {
+        float near = 1-smoothstep(.004,.03,footprint);
+        [unroll] for (int n=0; n<8; ++n) {
+            float turn = 2.4*n+.35, sn, cs;
+            sincos(turn,sn,cs);
+            // (bent this way and that, or a layer's needles lie side by side as in a woven mat)
+            float2 bent = P+.045*float2(sin(P.y*5.3+1.9*n)+.5*sin(P.x*11.7+n),sin(P.x*4.7+2.7*n)+.5*sin(P.y*12.9-n));
+            float across = 78.0+7*n;
+            float2 q = mul(float2x2(cs,-sn,sn,cs),bent)*float2(5.0,across)+float2(3.1,7.7)*n;
+            q.x += .618*floor(q.y);
+            float3 r = frac(floor(q).xyx*float3(.1031,.1030,.0973));
+            r += dot(r,r.yzx+33.33);
+            r = frac((r.xxy+r.yzz)*r.zyx);
+            float2 v = frac(q)-.5;
+            v.y += (r.x-.5)*1.1*v.x+(r.y-.5)*.3;
+            float aa = max(.05,footprint*across);
+            float a = saturate((.15-abs(v.y))/aa+.5)*step(abs(v.x),.36+.13*r.z)*step(.3,r.y)*near;
+            float3 needle = lerp(float3(.022,.011,.007),float3(.115,.057,.027),r.z*r.z)*(1+.7*clump);
+            mat = lerp(mat*(1-.05*near),needle,.85*a);
+        }
+    }
+    c = lerp(c,mat,lain);
+}
+c *= lerp(.92,.48,F.w*(1-lain));
 return lerp(meadow,c,.92*F.x);
 """, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                     [("Ground", base, ""), ("F", floor_mask, ""), ("Canopy", trees, "RGB"), ("P", coords(1.0 / meta["metresPerSample"], 9600), ""),
-                     ("SoilTone", region_soil, ""), ("Climate", region_air, ""), ("Uncut", nat_w, ""),
+                     ("SoilTone", region_soil, ""), ("Climate", region_air, ""), ("Uncut", nat_w, ""), ("Straw", straw, ""),
                      ("Thatch", duff_maps[0], "RGB"), ("Pebbles", small, "RGB"), ("Soil", mud, "RGB")], -620, 9050)
             normal = custom("""
 return lerp(Ground,lerp(Duff,Stones,F.z),F.x*.84);

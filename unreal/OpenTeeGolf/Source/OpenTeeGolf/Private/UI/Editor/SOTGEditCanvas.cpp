@@ -369,10 +369,11 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 	}
 	// the tall grass the game found in the photo, then what's painted (amber) and rubbed out (grey)
 	if (Ed->bShowGrass && Ed->HeatherBrush.IsValid()) Picture(Ed->HeatherBrush.Get(), Ed->HeatherX0, Ed->HeatherZ1, Ed->HeatherW, Ed->HeatherH, FLinearColor::White);
-	if (Ed->bShowGrass)
-		for (const FOTGGrassStroke& St : S.TallGrass)
+	// (and the pine straw: red-brown)
+	if (Ed->bShowGrass) for (const TArray<FOTGGrassStroke>* List : { &S.TallGrass, &S.Straw })
+		for (const FOTGGrassStroke& St : *List)
 		{
-			const FLinearColor C = St.bErase ? FLinearColor(0.5f, 0.5f, 0.5f, 0.45f) : FLinearColor(0.95f, 0.65f, 0.15f, 0.45f);
+			const FLinearColor C = St.bErase ? FLinearColor(0.5f, 0.5f, 0.5f, 0.45f) : List == &S.Straw ? FLinearColor(0.62f, 0.22f, 0.06f, 0.5f) : FLinearColor(0.95f, 0.65f, 0.15f, 0.45f);
 			const float W = FMath::Max(2.f, float(St.R * 2 * Scale));
 			if (St.Pts.Num() == 1) Dot(Out, L, G, ToScreen(St.Pts[0]), W / 2, C, false);
 			else PolyLine(Out, L, G, St.Pts, C, W, false);
@@ -402,6 +403,15 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 	L += 2;
 	PaintPlaced(Out, L, G);
 	L += 5;
+	// the plants, each in its colour
+	if (Ed->bShowTrees)
+		for (const FOTGBed& B : S.Beds)
+			for (const FOTGBed::FPlant& Q : B.Plants)
+			{
+				const FVector2D P = ToScreen(FVector2D(Q.X, Q.Z));
+				if (P.X < -10 || P.Y < -10 || P.X > Size.X + 10 || P.Y > Size.Y + 10) continue;
+				Dot(Out, L, G, P, FMath::Max(1.5f, float(Q.Size * 0.5 * Scale)), B.Colours.IsValidIndex(Q.Colour) ? FLinearColor(B.Colours[Q.Colour]) : FLinearColor::White, Scale > 4);
+			}
 	// the trees: found (dark), removed (a cross), your own (bright, sized)
 	if (Ed->bShowTrees)
 	{
@@ -517,9 +527,11 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		PolyLine(Out, L, G, P, FLinearColor::Yellow, 2, false);
 		for (const FVector2D& Q : Ed->DrawPts) Dot(Out, L + 1, G, ToScreen(Q), 3.5f, FLinearColor::Yellow);
 	}
-	if (Hover.X >= 0 && (Ed->Mode == SOTGCourseEditor::EMode::Cut || Ed->Mode == SOTGCourseEditor::EMode::Paint || Ed->Mode == SOTGCourseEditor::EMode::Erase))
+	using EMd = SOTGCourseEditor::EMode;
+	const bool bPlants = Ed->Mode == EMd::Plant || Ed->Mode == EMd::Unplant;
+	if (Hover.X >= 0 && (bPlants || Ed->Mode == EMd::Cut || Ed->Mode == EMd::Paint || Ed->Mode == EMd::Erase || Ed->Mode == EMd::Straw || Ed->Mode == EMd::StrawErase))
 	{
-		const double R = (Ed->Mode == SOTGCourseEditor::EMode::Cut ? Ed->CutR : Ed->BrushR) * Scale;
+		const double R = (Ed->Mode == EMd::Cut ? Ed->CutR : !bPlants ? Ed->BrushR : Ed->Mode == EMd::Plant && !Ed->bPlantBrush ? Ed->PlantSize / 2 : Ed->PlantR) * Scale;
 		TArray<FVector2f> C;
 		for (int32 k = 0; k <= 32; k++) C.Add(FVector2f(Hover + FVector2D(FMath::Cos(k * PI / 16), FMath::Sin(k * PI / 16)) * R));
 		FSlateDrawElement::MakeLines(Out, L + 2, G.ToPaintGeometry(), C, ESlateDrawEffect::None, Ed->Mode == SOTGCourseEditor::EMode::Cut ? FLinearColor(1, 0.3f, 0.25f, 1) : FLinearColor(1, 0.75f, 0.2f, 1), true, 1.5f);
@@ -661,11 +673,12 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 		return Reply;
 	}
 	case EM::Cut: Ed->Change(); Ed->CutTrees(W); Drag = EDrag::Cut; return Reply;
-	case EM::Paint: case EM::Erase:
+	case EM::Plant: case EM::Unplant: Ed->Change(); Ed->PlantAt(W); Drag = EDrag::Plants; return Reply;
+	case EM::Paint: case EM::Erase: case EM::Straw: case EM::StrawErase:
 	{
 		Ed->Change();
-		FOTGGrassStroke St; St.Pts = { W }; St.R = Ed->BrushR; St.bErase = Ed->Mode == EM::Erase;
-		S.TallGrass.Add(St);
+		FOTGGrassStroke St; St.Pts = { W }; St.R = Ed->BrushR; St.bErase = Ed->Mode == EM::Erase || Ed->Mode == EM::StrawErase;
+		(Ed->Mode == EM::Straw || Ed->Mode == EM::StrawErase ? S.Straw : S.TallGrass).Add(St);
 		Drag = EDrag::Brush;
 		return Reply;
 	}
@@ -810,14 +823,15 @@ FReply SOTGEditCanvas::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 		if (bMoved && S.UserTrees.IsValidIndex(DragIndex)) S.UserTrees[DragIndex].P = W;
 		break;
 	case EDrag::Cut: Ed->CutTrees(W); break;
+	case EDrag::Plants: if (Ed->bPlantBrush || Ed->Mode == SOTGCourseEditor::EMode::Unplant) Ed->PlantAt(W); break;
 	case EDrag::Scribble:
 		if (bMoved && Ed->DrawPts.Num() && FVector2D::Distance(ToScreen(Ed->DrawPts.Last()), L) >= 3) Ed->DrawPts.Add(W);
 		break;
 	case EDrag::Brush:
-		if (S.TallGrass.Num())
+		if (TArray<FOTGGrassStroke>& List = Ed->Mode == SOTGCourseEditor::EMode::Straw || Ed->Mode == SOTGCourseEditor::EMode::StrawErase ? S.Straw : S.TallGrass; List.Num())
 		{
 			// (a point every third of the brush's width or so)
-			FOTGGrassStroke& St = S.TallGrass.Last();
+			FOTGGrassStroke& St = List.Last();
 			if (FVector2D::Distance(St.Pts.Last(), W) >= FMath::Max(0.5, St.R / 3)) St.Pts.Add(W);
 		}
 		break;
@@ -835,6 +849,7 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 	FOTGCourseSource& S = Ed->Src;
 	const EDrag Was = Drag;
 	Drag = EDrag::None;
+	if (Was == EDrag::Plants) Ed->PlantDone();
 	if (!bMoved) Ed->Settle();   // (a tree or a shape's corner pressed on, and not moved)
 	if (Was == EDrag::Scribble)
 	{
